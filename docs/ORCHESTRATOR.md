@@ -135,8 +135,12 @@ post-effect barrier; older-than-baseline remote versions defer. NoOp still perfo
 ## Current work and pending verification
 
 Public `SynchronizationStatus.work` contains independent local/remote collection telemetry
-and the last item actually passed to Analyzer (name/path, kind, observation origin and analysis
-count). The status supervisor consumes a scoped Detectors activity inbox and projects local
+and the last completed Analyzer result (name/path, kind, observation origin and analysis
+count). The worker projects this item and count from the Analyzer's terminal summary. The
+supervisor handles sampled Analyzer notifications for internal diagnostics.
+[Analyzer observability](ANALYZER.md#snapshot-contract)
+
+The status supervisor consumes a scoped Detectors activity inbox and projects local
 and remote scan summaries while the worker executes operations. The functional queue carries
 coverage and the other evidence needed for decisions. [Detector observability](OBSERVATION_SOURCES.md#detector-observability)
 

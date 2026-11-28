@@ -5,6 +5,7 @@
 - [Engine](engine/README.md)
 - [Observation sources](OBSERVATION_SOURCES.md)
 - [Orchestrator and status](ORCHESTRATOR.md)
+- [Analyzer](ANALYZER.md)
 - [Operations](OPERATIONS.md)
 - [Inventory](INVENTORY.md)
 - [Setup and configuration](SETUP_COMPLETION.md)
