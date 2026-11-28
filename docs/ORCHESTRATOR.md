@@ -86,11 +86,133 @@ presentation. This remains a coalescing feed, not a complete operation history. 
 Folder changes stop and replace the prior
 scope before activating the newly saved one.
 
-The status supervisor also consumes the account/root-scoped Operations inbox. It can
-inspect active execution and recovery activities while both Detectors sources report
-progress. This mailbox has its own notification. The functional queue carries evidence and
-lifecycle commands. The public projection derives `SynchronizationStatus.work` and `pending`
-from its existing inputs. See [Operations observability](OPERATIONS.md#operations-observability).
+## Internal synchronization snapshots
+
+The sequential worker still owns admission, ordering, leases, dependencies, receipts and
+the existing functional blocker map. A root-local supervisor reads the four module
+contracts and publishes an immutable `RootSnapshot`. `Engine::synchronization_snapshots`
+composes the current connection roster into account views. Each account currently owns one
+configured root. Stopped sessions remain inspectable while present in the roster. Replacing a
+session creates new revisions and activity namespaces for that root. Other accounts retain
+their snapshots and counters.
+
+The root view combines lifecycle, functional coordination, current and recent coordination
+activities, pending items, plan dependencies, progress coverage, source summaries and the
+latest completed audit requested in that session. Operational activity can coexist with
+verification waits, blockers and attention conditions. For example, an execution heading
+toward persistence can appear alongside a source retry and an unrelated pending conflict.
+The worker records preparation, ownership, recovery, source updates, admission, analysis
+dispatch, execution coordination, conflict persistence, refresh requests and evaluation.
+The modules report the work they perform, including transfers, verification, recovery,
+queries, mutex waits, leases and writes.
+
+The coordinator gives its activities a session-scoped `ActivityReference`. A detector
+delivery is correlated with analysis when the delivery reference is available. The
+analysis dispatch span is the Analyzer's parent and the completed analysis can correlate
+one or more subsequent operation steps. Each step's coordination span parents the
+Operations execution. Operations activities retain their own hierarchy and pass their
+references to related Inventory work. References can outlive bounded records. A new
+observation is related to a previous operation only when the originating contract carries
+that relationship.
+
+### Functional interpretation and progress
+
+Pending entries are read from the existing worker map. Their typed reasons and original
+timestamps survive equivalent re-evaluations. The view includes a bounded sample of
+pending details and counts the full map. Item identifiers are omitted for invalid input,
+which may have arrived with a different scope. Source reports and complete-capture flags
+come from the worker. Resource waits are available in the corresponding activity record,
+such as ownership, provider response or Inventory mutex. A functional blocker can coexist
+with an admitted plan for another item.
+
+Queue depth is sampled from occupied command-channel capacity. It includes source and
+capture commands along with files. A command being handled, including one waiting for the
+ownership lease, is outside that count. Analysis plans are distinct from operations
+admitted after the source gate. The worker tracks admitted, dispatched, verified and
+persisted, dispatched without a confirming receipt, and abandoned before dispatch.
+During a plan the snapshot shows its exact size, confirmed steps, the dispatched step
+and waiting-step count. Pending dependency counts inspect the functional plan and
+the `completed` receipt list. Step and dependency details are bounded. There is no
+separate backlog of Analyzer decisions or operation candidates.
+
+Plans have determinate operation-count progress during execution. Collection pages,
+item counts, transfer bytes, verification, application and persistence remain in their
+source records with their own units and optional totals. Root-level work is dynamic.
+Its progress is partially known when a plan or a module exposes measured activity,
+indeterminate otherwise, and unavailable after closure. There is no root-level percentage,
+combined count across units or ETA.
+
+An idle worker can have unproven whole-tree convergence. The state reflects current
+functional coordination and source health. A positive `SynchronizationAudit.initial_complete`
+attests convergence at the audit's captured horizon. The supervisor preserves that evidence
+separately, including the audit epoch and monotonic request time. Its presence alone does
+not assert that subsequent observations are covered. The existing audit entry point has
+all the original checks and remains the only producer of this evidence. The supervisor
+issues no audit or Inventory queries. A result for a replaced worker cannot update the new
+session. The public `SynchronizationStatus`, `work`, `pending`, subscriptions and recent
+activities retain their existing projection paths.
+
+### Publication and retention
+
+The supervisor reuses the 100 ms maintenance tick, sampling consolidated updates at about
+200 ms. Readiness, stop requests and terminal publication bypass ordinary sampling.
+A single latest-value subscription coalesces revisions for absent or slow consumers. An
+internal reader receives an `Arc` and cannot hold the underlying watch borrow. Workers
+never await consumers. Unchanged source views are shared across revisions. Sequence
+numbers in module contracts continue to order records within their respective producers.
+Root revisions and timestamps are monotonic within one session. Source snapshots carry
+their own revisions and read times. These are independent observations, so a consolidated
+revision does not establish an atomic cut across modules or across accounts.
+
+The coordinator keeps one active span and the latest 32 terminal spans. Detector and
+Operations views retain 32 terminal records each. Inventory exposes terminal records still
+present in its bounded publication ring. The Analyzer exposes its last decision, current
+analyses and finite distributions. Source omissions and evictions describe diagnostic
+coverage, independent of the worker's functional discard counts. Pending and dependency
+details are capped at 32 entries. Snapshot retention inside the supervisor stays constant
+with the number of processed items. Consumers control how long they hold older immutable
+snapshots.
+
+`DRIVESYNC_TRACE_ORCHESTRATOR=1` reports revisions, lifecycle, coordination phase, queue
+depth, blocker count, refresh state and coordination-history evictions. The shared
+diagnostic writer bounds outstanding stderr work. The trace uses an opaque session
+number and excludes scope identifiers, paths, credentials, provider responses and payloads.
+
+### Responsibility matrix
+
+| Information | Owner | Unit and scope | Form | Aggregation and availability | Completion |
+| --- | --- | --- | --- | --- | --- |
+| Lifecycle and coordination | Orchestrator | Activities per root session | Current and recent | Account and Engine compose root views. Brief spans may appear only in history. | Coordination span returned or was interrupted. |
+| Queue, plan and dependencies | Orchestrator | Commands and operation steps per root | Instantaneous | Capacity occupancy is sampled. Plan counts are available during dispatch. | A confirmed step requires the verified effect and advancing committed receipt. |
+| Operation admission and receipts | Orchestrator | Steps per root session | Cumulative | Each step enters each applicable counter once. Recovery remains separate. | Receipt counts use the functional verification rule. |
+| Blockers and pending evidence | Orchestrator | Items per root session | Instantaneous | Full counts and bounded details, with original wait time. | Worker evidence resolves or closes the condition. |
+| Capture, context and scans | Detectors | Activities, items and pages per source generation | Current and recent | Local, remote and shared records retain their identities. Scans and totals may be unavailable. | A source activity ended. Functional coverage uses the worker's complete-capture evidence. |
+| Analysis and decision distributions | Analyzer | Invocations and decisions per root session | Current and cumulative | Bounded distributions and last result. Planned steps are reported separately from admission. | Analyzer produced a decision. |
+| Transfer, execution and recovery | Operations | Stage-specific units per operation and root session | Current and recent | Bytes, pages and counts stay in their own records. Some totals are unknown. | Transfer, effect, persistence and terminal execution state are distinct. |
+| Lookup, mutex, lease, and persistence | Inventory | Lookups, transactions and records per root session | Current, recent and cumulative lookup totals | Lookup results can exist without a promoted activity. A result can be unavailable or evicted. | Inventory reports the actual read outcome or transaction result. |
+| Convergence proof | Functional audit | Captured horizon per root session | Latest requested audit | Absent until an existing consumer requests an audit and it returns. No cross-root proof is inferred. | `initial_complete` applies to the audited horizon. |
+
+### Performance fixture
+
+In the GNOME SDK 50 development sandbox on an Intel Core i5-13420H, the ignored
+`consolidated_publication_cost` fixture runs 4,096 identical Analyzer invocations and stages
+two detector scans every 128 invocations. Each mode uses one warm-up and seven measured
+trials. Durations are elapsed wall time in a debug build with no real provider or database
+I/O. There are 32 sampled publications in each consolidated trial. The active reader clones
+the latest immutable snapshot after each publication.
+
+| Mode | Median | Minimum–maximum |
+| --- | ---: | ---: |
+| Module contracts | 49.84 ms | 49.71–51.81 ms |
+| Consolidation without reads | 50.70 ms | 50.06–51.24 ms |
+| Consolidation with reads | 50.23 ms | 49.65–52.56 ms |
+| Consolidation with reads and diagnostics | 50.66 ms | 50.47–50.88 ms |
+
+The measured medians differ from the module-only baseline by approximately 0.8–1.7%.
+The ranges overlap. This fixture isolates sampled composition and reading from the
+existing module instrumentation. It does not measure the cost of production coordination
+spans, asynchronous provider transfer, contention across active accounts, blocked stderr
+completion, CPU, peak memory or allocation counts.
 
 ## Current acceptance boundary
 
