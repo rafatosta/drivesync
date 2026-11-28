@@ -5,6 +5,7 @@
 - [Engine](engine/README.md)
 - [Observation sources](OBSERVATION_SOURCES.md)
 - [Orchestrator and status](ORCHESTRATOR.md)
+- [Public synchronization API](SYNCHRONIZATION_API.md)
 - [Analyzer](ANALYZER.md)
 - [Operations](OPERATIONS.md)
 - [Inventory](INVENTORY.md)

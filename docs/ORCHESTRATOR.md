@@ -90,9 +90,9 @@ scope before activating the newly saved one.
 
 The sequential worker still owns admission, ordering, leases, dependencies, receipts and
 the existing functional blocker map. A root-local supervisor reads the four module
-contracts and publishes an immutable `RootSnapshot`. `Engine::synchronization_snapshots`
-composes the current connection roster into account views. Each account currently owns one
-configured root. Stopped sessions remain inspectable while present in the roster. Replacing a
+contracts and publishes an immutable `RootSnapshot`. The connection projects each accepted
+root revision into shared account and Engine views. Each account currently owns one
+configured root. See the [public synchronization API](SYNCHRONIZATION_API.md). Stopped sessions remain inspectable while present in the roster. Replacing a
 session creates new revisions and activity namespaces for that root. Other accounts retain
 their snapshots and counters.
 
@@ -164,8 +164,8 @@ Root revisions and timestamps are monotonic within one session. Source snapshots
 their own revisions and read times. These are independent observations, so a consolidated
 revision does not establish an atomic cut across modules or across accounts.
 
-The coordinator keeps one active span and the latest 32 terminal spans. Detector and
-Operations views retain 32 terminal records each. Inventory exposes terminal records still
+The coordinator keeps one active span, the latest 32 terminal spans and a separate bounded
+history of 32 dispatch receipts. Detector and Operations views retain 32 terminal records each. Inventory exposes terminal records still
 present in its bounded publication ring. The Analyzer exposes its last decision, current
 analyses and finite distributions. Source omissions and evictions describe diagnostic
 coverage, independent of the worker's functional discard counts. Pending and dependency
