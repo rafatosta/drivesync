@@ -55,7 +55,7 @@ pub(crate) struct OrchestratorHandle {
     finished: watch::Receiver<bool>,
     status: watch::Receiver<SynchronizationStatus>,
     snapshots: Snapshots,
-    coordinator: Arc<Coordinator>,
+    pub(crate) coordinator: Arc<Coordinator>,
     #[cfg(test)]
     analyzer_activities: AnalyzerInbox,
     detector_activities: ActivityInbox,
@@ -109,10 +109,6 @@ impl OrchestratorHandle {
 
     pub(crate) fn snapshot(&self) -> Arc<consolidation::RootSnapshot> {
         self.snapshots.latest()
-    }
-
-    pub(crate) fn record_audit(&self, audit: SynchronizationAudit, requested: std::time::Instant) {
-        self.coordinator.record_audit(audit, requested);
     }
 
     #[cfg(test)]
@@ -292,7 +288,8 @@ fn start_guarded(
     let (stop, stop_rx) = watch::channel(false);
     let (finished, finished_rx) = watch::channel(false);
     let (files, files_rx) = mpsc::channel(capacity);
-    let capture_epoch = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let coordinator = Coordinator::new(&config);
+    let capture_epoch = coordinator.epoch.clone();
     let local_refresh = Arc::new(tokio::sync::Notify::new());
     let remote_refresh = Arc::new(tokio::sync::Notify::new());
     let operation_activities = OperationsInbox::new(OperationsScope {
@@ -303,7 +300,6 @@ fn start_guarded(
         account: config.roots.account_id.clone(),
         root: config.sync_root_id.clone(),
     });
-    let coordinator = Coordinator::new(&config);
     let (consolidator, snapshots) = Consolidator::new(
         coordinator.clone(),
         detector_activities.clone(),
@@ -1325,9 +1321,19 @@ impl Orchestrator {
                     total,
                 );
             }
-            let execution = self
-                .coordinator
-                .begin(Phase::Execution, correlation.clone());
+            let execution = self.coordinator.begin_with_dispatch(
+                Phase::Execution,
+                correlation.clone(),
+                Some(consolidation::Dispatch {
+                    action: operation.action,
+                    item: item.clone(),
+                    kind: match file.local.kind {
+                        Evidence::Known(kind) => Some(kind),
+                        _ => None,
+                    },
+                    outcome: None,
+                }),
+            );
             dispatched += 1;
             self.operation_counts.dispatched += 1;
             self.coordinator.update(
@@ -1386,7 +1392,6 @@ impl Orchestrator {
                     }),
                 )
                 .await;
-            drop(execution);
             let confirmed = result.operation_id == expected_id
                 && result.item_id == expected_item
                 && result.action == expected_action
@@ -1398,6 +1403,7 @@ impl Orchestrator {
                             .revision
                             .is_some_and(|revision| revision > file.inventory_revision.unwrap_or(0))
                 });
+            execution.finish_dispatch(confirmed, result.status);
             if confirmed {
                 self.operation_counts.confirmed += 1;
                 if let Some(effect) = &result.effect {

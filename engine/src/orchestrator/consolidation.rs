@@ -41,9 +41,19 @@ pub(crate) struct Coordination {
     pub(crate) phase: Phase,
     pub(crate) started: Instant,
     pub(crate) ended: Option<Instant>,
+    pub(crate) dispatch: Option<Dispatch>,
+}
+
+#[derive(Clone)]
+pub(crate) struct Dispatch {
+    pub(crate) action: OperationAction,
+    pub(crate) item: SynchronizationItem,
+    pub(crate) kind: Option<crate::models::FileKind>,
+    pub(crate) outcome: Option<OperationResultStatus>,
 }
 
 struct Journal {
+    results: Recent<Coordination>,
     next: u64,
     current: Option<Coordination>,
     recent: Recent<Coordination>,
@@ -51,12 +61,14 @@ struct Journal {
     revision: u64,
 }
 
-pub(super) struct Coordinator {
+pub(crate) struct Coordinator {
     scope: Scope,
     session: u64,
     journal: Mutex<Journal>,
     frame: Mutex<Arc<Functional>>,
-    audit: Mutex<Option<Arc<AuditEvidence>>>,
+    pub(super) epoch: Arc<AtomicU64>,
+    pub(crate) horizon: Mutex<Option<watch::Receiver<crate::detectors::CaptureHorizon>>>,
+    pub(crate) audit: Mutex<AuditState>,
     active: AtomicBool,
     pub(super) ready: tokio::sync::Notify,
 }
@@ -73,12 +85,15 @@ impl Coordinator {
             journal: Mutex::new(Journal {
                 next: 0,
                 current: None,
+                results: Recent::new(DETAIL_LIMIT),
                 recent: Recent::new(DETAIL_LIMIT),
                 overwritten: 0,
                 revision: 0,
             }),
             frame: Mutex::new(Arc::new(Functional::default())),
-            audit: Mutex::new(None),
+            audit: Mutex::default(),
+            epoch: Arc::default(),
+            horizon: Mutex::default(),
             active: AtomicBool::new(false),
             ready: tokio::sync::Notify::new(),
         })
@@ -97,6 +112,15 @@ impl Coordinator {
         self: &Arc<Self>,
         phase: Phase,
         correlation: Option<CorrelationReference>,
+    ) -> Span {
+        self.begin_with_dispatch(phase, correlation, None)
+    }
+
+    pub(super) fn begin_with_dispatch(
+        self: &Arc<Self>,
+        phase: Phase,
+        correlation: Option<CorrelationReference>,
+        dispatch: Option<Dispatch>,
     ) -> Span {
         let mut journal = self.journal.lock().unwrap();
         debug_assert!(journal.current.is_none());
@@ -120,6 +144,7 @@ impl Coordinator {
             phase,
             started: Instant::now(),
             ended: None,
+            dispatch,
         });
         Span {
             coordinator: self.clone(),
@@ -127,14 +152,13 @@ impl Coordinator {
         }
     }
 
-    pub(super) fn record_audit(&self, audit: SynchronizationAudit, requested: Instant) {
-        let mut previous = self.audit.lock().unwrap();
-        if previous
+    fn horizon(&self) -> crate::detectors::CaptureHorizon {
+        self.horizon
+            .lock()
+            .unwrap()
             .as_ref()
-            .is_none_or(|previous| previous.requested <= requested)
-        {
-            *previous = Some(Arc::new(AuditEvidence { audit, requested }));
-        }
+            .map(|h| *h.borrow())
+            .unwrap_or_default()
     }
 
     pub(super) fn update(&self, worker: &Orchestrator, plan: Option<Plan>) {
@@ -147,6 +171,17 @@ impl Coordinator {
                 .cloned()
                 .collect(),
             blocked_count: worker.blockers.len(),
+            conflicts: worker
+                .blockers
+                .values()
+                .filter(|(_, issue)| issue.kind == SynchronizationIssueKind::Conflict)
+                .count(),
+            failures: worker
+                .blockers
+                .values()
+                .filter(|(_, issue)| is_failure(issue.kind))
+                .count(),
+            intervention: worker.blockers.values().any(|(_, issue)| !issue.retryable),
             source_issues: worker.sources.clone(),
             verification: worker.verification(),
             awaiting_refresh: worker.refresh_after.is_some() || worker.affected.pending(),
@@ -166,12 +201,30 @@ pub(super) struct Span {
     pub(super) identity: ActivityReference,
 }
 
+impl Span {
+    pub(super) fn finish_dispatch(self, confirmed: bool, status: OperationResultStatus) {
+        let mut journal = self.coordinator.journal.lock().unwrap();
+        if let Some(dispatch) = journal.current.as_mut().and_then(|c| c.dispatch.as_mut()) {
+            dispatch.outcome = Some(
+                if !confirmed && status == OperationResultStatus::Succeeded {
+                    OperationResultStatus::Unconfirmed
+                } else {
+                    status
+                },
+            );
+        }
+    }
+}
+
 impl Drop for Span {
     fn drop(&mut self) {
         let mut journal = self.coordinator.journal.lock().unwrap();
         if let Some(mut record) = journal.current.take() {
             record.ended = Some(Instant::now());
             journal.revision += 1;
+            if record.dispatch.is_some() {
+                journal.results.push(record.clone());
+            }
             journal.overwritten += u64::from(journal.recent.push(record));
         }
     }
@@ -182,6 +235,9 @@ pub(crate) struct Functional {
     pub(crate) pending_count: usize,
     pub(crate) pending: Vec<SynchronizationPending>,
     pub(crate) blocked_count: usize,
+    pub(crate) conflicts: usize,
+    pub(crate) failures: usize,
+    pub(crate) intervention: bool,
     pub(crate) source_issues: BTreeMap<Source, Option<SynchronizationIssue>>,
     pub(crate) verification: SynchronizationVerification,
     pub(crate) awaiting_refresh: bool,
@@ -196,6 +252,9 @@ impl Default for Functional {
             pending_count: 0,
             pending: Vec::new(),
             blocked_count: 0,
+            conflicts: 0,
+            failures: 0,
+            intervention: false,
             source_issues: BTreeMap::new(),
             verification: SynchronizationVerification {
                 local_read: false,
@@ -248,10 +307,18 @@ pub(crate) enum ProgressCoverage {
     PartiallyKnown,
 }
 
-/// Evidence from an explicitly requested audit of its captured horizon.
+#[derive(Clone, Default)]
+pub(crate) struct AuditState {
+    pub(crate) running: bool,
+    pub(crate) failed: bool,
+    pub(crate) evidence: Option<Arc<AuditEvidence>>,
+}
+
+/// Evidence belongs to the captured horizon at admission.
 pub(crate) struct AuditEvidence {
     pub(crate) audit: SynchronizationAudit,
     pub(crate) requested: Instant,
+    pub(crate) horizon: u64,
 }
 
 /// Sources are read independently. `observed` is the supervisor read time.
@@ -273,7 +340,12 @@ pub(crate) struct RootSnapshot {
     pub(crate) coordination: Option<Coordination>,
     journal_revision: u64,
     pub(crate) recent: Arc<[Coordination]>,
+    pub(crate) results: Arc<[Coordination]>,
     pub(crate) audit: Option<Arc<AuditEvidence>>,
+    pub(crate) audit_running: bool,
+    pub(crate) audit_failed: bool,
+    pub(crate) horizon: crate::detectors::CaptureHorizon,
+    pub(crate) epoch: u64,
     pub(crate) overwritten: u64,
     pub(crate) work: Arc<Functional>,
     pub(crate) detectors: Arc<Observed<crate::detectors::activity::Snapshot>>,
@@ -328,8 +400,13 @@ impl Consolidator {
             queued_commands: Some(0),
             coordination: None,
             recent: Arc::from([]),
+            results: Arc::from([]),
             journal_revision: 0,
             audit: None,
+            audit_running: false,
+            audit_failed: false,
+            horizon: coordinator.horizon(),
+            epoch: 0,
             overwritten: 0,
             work: coordinator.frame.lock().unwrap().clone(),
             detectors: observed(at, detectors.snapshot()),
@@ -460,8 +537,14 @@ impl Consolidator {
     ) {
         let previous = &self.latest;
         let work = self.coordinator.frame.lock().unwrap().clone();
-        let audit = self.coordinator.audit.lock().unwrap().clone();
-        let (coordination, journal_revision, recent, overwritten) = {
+        let AuditState {
+            running: audit_running,
+            failed: audit_failed,
+            evidence: audit,
+        } = self.coordinator.audit.lock().unwrap().clone();
+        let horizon = self.coordinator.horizon();
+        let epoch = self.coordinator.epoch.load(Ordering::SeqCst);
+        let (coordination, journal_revision, recent, results, overwritten) = {
             let journal = self.coordinator.journal.lock().unwrap();
             let recent = if journal.revision == previous.journal_revision {
                 previous.recent.clone()
@@ -472,6 +555,11 @@ impl Consolidator {
                 journal.current.clone(),
                 journal.revision,
                 recent,
+                if journal.revision == previous.journal_revision {
+                    previous.results.clone()
+                } else {
+                    Arc::from(journal.results.snapshot())
+                },
                 journal.overwritten,
             )
         };
@@ -547,6 +635,10 @@ impl Consolidator {
         if lifecycle == previous.lifecycle
             && state == previous.state
             && queued_commands == previous.queued_commands
+            && horizon == previous.horizon
+            && epoch == previous.epoch
+            && audit_running == previous.audit_running
+            && audit_failed == previous.audit_failed
             && journal_revision == previous.journal_revision
             && match (&audit, &previous.audit) {
                 (Some(current), Some(previous)) => Arc::ptr_eq(current, previous),
@@ -573,7 +665,12 @@ impl Consolidator {
             coordination,
             journal_revision,
             recent,
+            results,
             audit,
+            audit_running,
+            audit_failed,
+            horizon,
+            epoch,
             overwritten,
             work,
             detectors,

@@ -1,4 +1,5 @@
 //! Application account connection lifecycle, independent of GTK.
+mod audit;
 mod conflicts;
 mod models;
 mod remote_folders;

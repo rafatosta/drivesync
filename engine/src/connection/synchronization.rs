@@ -11,6 +11,7 @@ use std::{os::unix::ffi::OsStrExt, path::PathBuf};
 
 pub(super) struct Session {
     detectors: Arc<Detectors>,
+    audits: Arc<super::audit::Audits>,
     pub(super) orchestrator: Arc<OrchestratorHandle>,
     sources: Option<crate::detectors::sources::SourceTasks>,
     writer: std::sync::Mutex<Option<Arc<super::scope::WriterLease>>>,
@@ -357,6 +358,7 @@ impl Engine {
                         .map_err(error)?;
                         Ok::<_, EngineError>(Session {
                             detectors: Arc::new(detectors),
+                            audits: Arc::default(),
                             orchestrator: Arc::new(orchestrator),
                             sources: None,
                             writer: std::sync::Mutex::new(Some(writer)),
@@ -364,6 +366,9 @@ impl Engine {
                     })
                     .await
                     .map_err(|_| EngineError::new(EngineErrorKind::Internal))??;
+                    session
+                        .audits
+                        .observe(session.detectors.clone(), &session.orchestrator);
                     if sources_enabled {
                         session.sources = Some(crate::detectors::sources::start(
                             session.orchestrator.config().clone(),
@@ -417,7 +422,7 @@ impl Engine {
         account_id: AccountId,
     ) -> EngineResult<SynchronizationAudit> {
         let requested = std::time::Instant::now();
-        let (detectors, orchestrator, epoch, identity) = {
+        let (detectors, worker, audits) = {
             let sessions = self.inner.synchronizations.lock().await;
             let session = sessions
                 .get(&account_id)
@@ -426,28 +431,13 @@ impl Engine {
             (
                 session.detectors.clone(),
                 Arc::downgrade(&session.orchestrator),
-                session.orchestrator.collection_epoch(),
-                session
-                    .orchestrator
-                    .config()
-                    .expected_root_identity
-                    .clone()
-                    .ok_or_else(|| error(SynchronizationErrorKind::InvalidConfiguration))?,
+                session.audits.clone(),
             )
         };
-        let audit = self
-            .runtime()
-            .spawn_blocking(move || detectors.audit(epoch, &identity))
+        self.runtime()
+            .spawn(async move { audits.run(&detectors, &worker, None, requested).await })
             .await
             .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
-            .map_err(|_| error(SynchronizationErrorKind::InventoryUnavailable))?;
-        if let Some(orchestrator) = orchestrator
-            .upgrade()
-            .filter(|worker| !worker.is_finished())
-        {
-            orchestrator.record_audit(audit.clone(), requested);
-        }
-        Ok(audit)
     }
 
     /// Returns the newest confirmed user-visible effects for the account's configured roots.

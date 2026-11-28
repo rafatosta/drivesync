@@ -168,6 +168,15 @@ impl Context {
             .as_ref()
             .is_some_and(|previous| same_evidence(previous, &capture, trace));
         *previous = Some(capture);
+        let complete_epoch = captures
+            .local
+            .as_ref()
+            .zip(captures.remote.as_ref())
+            .filter(|(local, remote)| {
+                local.coverage == ObservationCoverage::Complete
+                    && remote.coverage == ObservationCoverage::Complete
+            })
+            .map(|(local, remote)| local.collect_epoch.min(remote.collect_epoch));
         if unchanged
             && captures
                 .local
@@ -180,11 +189,23 @@ impl Context {
         {
             if let Some((previous, files)) = &captures.consolidated {
                 if *previous == snapshots {
+                    self.horizon.send_if_modified(|h| {
+                        if h.complete_epoch == complete_epoch {
+                            return false;
+                        }
+                        h.complete_epoch = complete_epoch;
+                        h.revision += 1;
+                        true
+                    });
                     let _sample = crate::performance::Sample::begin("context_capture_reuse");
                     return Ok(captures.republish(files.clone(), trace));
                 }
             }
         }
+        self.horizon.send_modify(|h| {
+            h.revision += 1;
+            h.complete_epoch = complete_epoch;
+        });
         // Per-item cache entries from a previous generation must not survive capture invalidation.
         *trace
             .wait(Resource::Context, || self.cache.lock())

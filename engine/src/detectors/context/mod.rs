@@ -33,6 +33,7 @@ pub(crate) struct Context {
     cache: std::sync::Mutex<cache::Cache>,
     captures: std::sync::Mutex<capture::Captures>,
     rounds: std::sync::Mutex<()>,
+    pub(super) horizon: tokio::sync::watch::Sender<super::CaptureHorizon>,
 }
 
 impl Context {
@@ -64,6 +65,7 @@ impl Context {
             cache: std::sync::Mutex::new(cache::Cache::default()),
             captures: std::sync::Mutex::new(capture::Captures::default()),
             rounds: std::sync::Mutex::new(()),
+            horizon: Default::default(),
         })
     }
 

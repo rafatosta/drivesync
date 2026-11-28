@@ -18,6 +18,13 @@ pub(crate) use observation::{
 };
 pub(crate) use observation::{Observation, ObservationCoverage};
 use std::sync::Arc;
+/// Revision of the captured evidence and inventory facts used by the functional audit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CaptureHorizon {
+    pub(crate) revision: u64,
+    pub(crate) complete_epoch: Option<u64>,
+}
+
 /// Consolidation facade consumed by the synchronization lifecycle, without analysis or execution.
 pub(crate) struct Detectors {
     context: Context,
@@ -34,6 +41,10 @@ impl Detectors {
             activities,
         })
     }
+    pub(crate) fn horizon(&self) -> tokio::sync::watch::Receiver<CaptureHorizon> {
+        self.context.horizon.subscribe()
+    }
+
     pub(crate) fn activity_inbox(&self) -> activity::ActivityInbox {
         self.activities.inbox()
     }
