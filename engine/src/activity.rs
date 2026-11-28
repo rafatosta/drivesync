@@ -22,6 +22,7 @@ pub(crate) enum ActivityModule {
     Operations,
     Inventory,
     Analyzer,
+    Orchestrator,
 }
 
 /// Unambiguous activity identity; IDs alone are local to their producer inbox.

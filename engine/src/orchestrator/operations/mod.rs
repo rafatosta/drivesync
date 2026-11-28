@@ -16,7 +16,9 @@ use crate::{
     inventory::{models::*, Inventory},
     models::*,
 };
-pub(super) use activity::{Activity, ActivityInbox, Scope as ActivityScope};
+#[cfg(test)]
+pub(super) use activity::Activity;
+pub(super) use activity::{ActivityInbox, ActivitySnapshot, Scope as ActivityScope};
 use activity::{Effect, Kind, Outcome, Phase, Span, State, Wait};
 #[cfg(test)]
 pub(super) use activity::{
@@ -888,6 +890,7 @@ mod tests;
 pub(super) async fn test_response(
     request: &ExecuteOperationRequest,
     work: impl std::future::Future<Output = ()>,
+    persist: impl std::future::Future<Output = ()>,
 ) {
-    activity::test_response(request, work).await;
+    activity::test_response(request, work, persist).await;
 }

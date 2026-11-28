@@ -1124,9 +1124,17 @@ async fn active_account_scopes_reject_overlapping_local_trees_and_stop_independe
     root_b.local_root = fixture.directory.join("independent-root");
     std::fs::create_dir(&root_b.local_root).unwrap();
     fixture.engine.start_synchronization(root_b).await.unwrap();
+    let active = fixture.engine.synchronization_snapshots().await;
+    assert_eq!(active.accounts.len(), 2);
+    let a = &active.accounts[&account_a.id].root;
+    let b = &active.accounts[&account_b.id].root;
+    assert_ne!(a.session, b.session);
+    assert_ne!(a.scope.root, b.scope.root);
+    assert_eq!(a.scope.account, account_a.id);
+    assert_eq!(b.scope.account, account_b.id);
     fixture
         .engine
-        .stop_synchronization(account_a.id)
+        .stop_synchronization(account_a.id.clone())
         .await
         .unwrap();
     assert_eq!(
@@ -1138,6 +1146,28 @@ async fn active_account_scopes_reject_overlapping_local_trees_and_stop_independe
             .state,
         crate::SynchronizationState::Waiting
     );
+    let stopped = fixture.engine.synchronization_snapshots().await;
+    assert_eq!(
+        stopped.accounts[&account_a.id].root.lifecycle,
+        crate::orchestrator::consolidation::Lifecycle::Closed
+    );
+    assert_ne!(
+        stopped.accounts[&account_b.id].root.lifecycle,
+        crate::orchestrator::consolidation::Lifecycle::Closed
+    );
+    assert_eq!(stopped.accounts[&account_b.id].root.session, b.session);
+    fixture.engine.start_synchronization(root_a).await.unwrap();
+    let restarted = fixture.engine.synchronization_snapshots().await;
+    let replacement = &restarted.accounts[&account_a.id].root;
+    assert_eq!(replacement.scope, a.scope);
+    assert_ne!(replacement.session, a.session);
+    assert_eq!(replacement.work.operations.admitted, 0);
+    assert!(replacement.audit.is_none());
+    fixture
+        .engine
+        .stop_synchronization(account_a.id)
+        .await
+        .unwrap();
     fixture
         .engine
         .stop_synchronization(account_b.id)
@@ -1708,6 +1738,27 @@ async fn download_refreshes_both_sources_without_restarting_the_google_cursor() 
         }
     })
     .await;
+    let worker = fixture.engine.inner.synchronizations.lock().await[&account.id]
+        .orchestrator
+        .clone();
+    let mut updates = worker.subscribe_snapshots();
+    let confirmed = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        let mut snapshot = updates.latest();
+        loop {
+            if snapshot.queued_commands == Some(0)
+                && snapshot
+                    .audit
+                    .as_ref()
+                    .is_some_and(|proof| proof.audit.initial_complete)
+            {
+                break snapshot;
+            }
+            snapshot = updates.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("positive audit was not consolidated");
+    assert_eq!(confirmed.audit.as_ref().unwrap().audit.converged_items, 1);
     fixture
         .engine
         .stop_synchronization(account.id)

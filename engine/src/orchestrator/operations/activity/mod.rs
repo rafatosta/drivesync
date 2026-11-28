@@ -28,7 +28,22 @@ use tokio::sync::Notify;
 const ACTIVE_LIMIT: usize = 128;
 const UPDATE_LIMIT: usize = 256;
 
+/// Bounded execution view, independent of diagnostic draining.
+pub(crate) struct ActivitySnapshot {
+    pub(crate) session: u64,
+    pub(crate) revision: u64,
+    pub(crate) closed: bool,
+    pub(crate) current: Vec<Activity>,
+    pub(crate) recent: Vec<Activity>,
+    pub(crate) omitted: u64,
+    pub(crate) overwritten: u64,
+}
+
 struct Latest {
+    revision: u64,
+    recent: Recent<Activity>,
+    activities_omitted: u64,
+    results_overwritten: u64,
     closed: bool,
     next: u64,
     active: Vec<Activity>,
@@ -106,6 +121,7 @@ impl Latest {
     }
 
     fn publish(&mut self, record: Activity) {
+        self.revision += 1;
         self.overwritten += u64::from(self.updates.push(record));
     }
 
@@ -124,6 +140,7 @@ impl Latest {
         record.trace = true;
         record.updated = Instant::now();
         record.sequence += 1;
+        self.results_overwritten += u64::from(self.recent.push(record.clone()));
         self.publish(record);
         true
     }
@@ -153,6 +170,10 @@ impl ActivityInbox {
             label: NEXT_SCOPE.fetch_add(1, Ordering::Relaxed),
             trace,
             latest: Mutex::new(Latest {
+                revision: 0,
+                recent: Recent::new(32),
+                activities_omitted: 0,
+                results_overwritten: 0,
                 closed: false,
                 next: 0,
                 active: Vec::new(),
@@ -165,19 +186,40 @@ impl ActivityInbox {
     }
 
     /// Install the Operations sink for one functional future without spawning a task.
+    #[cfg(test)]
     pub(in crate::orchestrator) async fn observe<F: Future>(&self, work: F) -> F::Output {
         self.observe_correlated(None, work).await
     }
 
+    #[cfg(test)]
     pub(in crate::orchestrator) async fn observe_correlated<F: Future>(
         &self,
         correlation: Option<CorrelationReference>,
         work: F,
     ) -> F::Output {
+        self.observe_with_context(
+            ActivityContext {
+                parent: None,
+                correlation,
+            },
+            work,
+        )
+        .await
+    }
+
+    pub(in crate::orchestrator) async fn observe_with_context<F: Future>(
+        &self,
+        upstream: ActivityContext,
+        work: F,
+    ) -> F::Output {
         let context = self.0.as_ref().map(|channel| Context {
             channel: channel.clone(),
             parent: None,
-            correlation: correlation.filter(|reference| {
+            upstream_parent: upstream.parent.filter(|reference| {
+                reference.account == channel.scope.account
+                    && reference.root.as_ref() == Some(&channel.scope.root)
+            }),
+            correlation: upstream.correlation.filter(|reference| {
                 reference.0.account == channel.scope.account
                     && reference.0.root.as_ref() == Some(&channel.scope.root)
             }),
@@ -196,6 +238,7 @@ impl ActivityInbox {
         let Some(channel) = &self.0 else { return };
         let mut latest = channel.latest.lock().unwrap_or_else(|e| e.into_inner());
         latest.closed = true;
+        latest.revision += 1;
         while let Some(record) = latest.active.first() {
             let id = record.id;
             latest.retire(id, Outcome::Cancelled, None);
@@ -204,6 +247,30 @@ impl ActivityInbox {
         channel.changed.notify_one();
     }
 
+    pub(in crate::orchestrator) fn snapshot(&self) -> Option<ActivitySnapshot> {
+        self.snapshot_if_changed(None).flatten()
+    }
+
+    pub(in crate::orchestrator) fn snapshot_if_changed(
+        &self,
+        revision: Option<u64>,
+    ) -> Option<Option<ActivitySnapshot>> {
+        let channel = self.0.as_ref()?;
+        let latest = channel.latest.lock().unwrap_or_else(|e| e.into_inner());
+        (Some(latest.revision) != revision).then(|| {
+            Some(ActivitySnapshot {
+                session: channel.label,
+                revision: latest.revision,
+                closed: latest.closed,
+                current: latest.active.clone(),
+                recent: latest.recent.snapshot(),
+                omitted: latest.activities_omitted,
+                overwritten: latest.results_overwritten,
+            })
+        })
+    }
+
+    #[cfg(test)]
     /// Read a consistent active view without draining ordered updates or consulting work status.
     pub(in crate::orchestrator) fn current(&self) -> Vec<Activity> {
         self.0.as_ref().map_or_else(Vec::new, |channel| {
@@ -372,6 +439,7 @@ impl Channel {
 struct Context {
     channel: Arc<Channel>,
     parent: Option<ActivityId>,
+    upstream_parent: Option<ActivityReference>,
     correlation: Option<CorrelationReference>,
 }
 
@@ -474,6 +542,8 @@ impl Span {
         };
         if latest.active.len() >= ACTIVE_LIMIT {
             latest.omitted += 1;
+            latest.activities_omitted += 1;
+            latest.revision += 1;
             return Self::default();
         }
         let id = ActivityId(latest.next + 1);
@@ -495,6 +565,7 @@ impl Span {
         let record = Activity {
             id,
             parent: context.parent,
+            upstream_parent: context.upstream_parent.clone(),
             correlation: context.correlation.clone(),
             execution,
             phase,
@@ -518,6 +589,7 @@ impl Span {
             context: Some(Context {
                 channel: channel.clone(),
                 parent: Some(id),
+                upstream_parent: None,
                 correlation: context.correlation.clone(),
             }),
             reporter: ActivityReporter::default(),
@@ -797,6 +869,7 @@ pub(super) async fn page<T, E>(
 pub(super) async fn test_response(
     request: &super::ExecuteOperationRequest,
     work: impl Future<Output = ()>,
+    persist: impl Future<Output = ()>,
 ) {
     let mut root = CONTEXT
         .try_with(|context| {
@@ -821,7 +894,24 @@ pub(super) async fn test_response(
     root.within(async {
         let mut span = Span::start(Phase::Upload, State::Running);
         span.response(Phase::Upload, work).await;
+        span.progress(
+            Progress::Bytes(Bytes {
+                total: Some(16),
+                submitted: Some(16),
+                read: None,
+                received: None,
+                written: None,
+                submitted_this_attempt: Some(16),
+                confirmed: None,
+                hashed: None,
+                algorithm: None,
+            }),
+            true,
+        );
         span.finish(Outcome::Complete);
+        root.phase(Phase::PersistEffect, State::Waiting(Wait::Inventory));
+        root.effect(Effect::Applied, false);
+        persist.await;
     })
     .await;
     root.finish(Outcome::Complete);

@@ -1,5 +1,7 @@
 //! Account-scoped coordination of pure analysis, ordered execution, and status publication.
 mod analyzer;
+pub(crate) mod consolidation;
+use consolidation::{Consolidator, Coordinator, OperationCounts, Phase, Plan, Snapshots};
 mod evidence;
 mod models;
 mod operations;
@@ -10,8 +12,8 @@ use crate::{
     activity::{ActivityContext, CorrelationReference, Scope},
     detectors::{activity::ActivityInbox, File, ObservationCoverage},
     inventory::{
-        models::WriteStatus, Activity as InventoryActivity, ActivityInbox as InventoryInbox,
-        ActivityLookupSummary, ActivityOrigin, Inventory, InventoryConfig,
+        models::WriteStatus, ActivityInbox as InventoryInbox, ActivityOrigin, Inventory,
+        InventoryConfig,
     },
     models::{DateTime, Evidence, Id},
     providers::google::GoogleDriveClient,
@@ -28,15 +30,14 @@ use operations::{
         ExecuteOperationRequest, OperationAction, OperationResultStatus, OperatorConfig,
         OperatorErrorKind,
     },
-    Activity as OperationActivity, ActivityInbox as OperationsInbox,
-    ActivityScope as OperationsScope, Operator, OperatorFactory,
+    ActivityInbox as OperationsInbox, ActivityScope as OperationsScope, Operator, OperatorFactory,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::Read,
     path::PathBuf,
     sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::{mpsc, watch, RwLock};
 const QUEUE_CAPACITY: usize = 32;
@@ -53,8 +54,12 @@ pub(crate) struct OrchestratorHandle {
     stop: watch::Sender<bool>,
     finished: watch::Receiver<bool>,
     status: watch::Receiver<SynchronizationStatus>,
+    snapshots: Snapshots,
+    coordinator: Arc<Coordinator>,
+    #[cfg(test)]
     analyzer_activities: AnalyzerInbox,
     detector_activities: ActivityInbox,
+    #[cfg(test)]
     operation_activities: OperationsInbox,
     inventory_activities: InventoryInbox,
     capture_epoch: Arc<std::sync::atomic::AtomicU64>,
@@ -97,30 +102,25 @@ impl OrchestratorHandle {
     pub(crate) fn status(&self) -> SynchronizationStatus {
         self.status.borrow().clone()
     }
-    /// Internal diagnostic snapshot, independent of the public status projection.
-    #[allow(dead_code)]
-    fn operation_activity(&self) -> Vec<OperationActivity> {
+    #[allow(dead_code)] // Available to internal consumers independently of public status.
+    pub(crate) fn subscribe_snapshots(&self) -> Snapshots {
+        self.snapshots.clone()
+    }
+
+    pub(crate) fn snapshot(&self) -> Arc<consolidation::RootSnapshot> {
+        self.snapshots.latest()
+    }
+
+    pub(crate) fn record_audit(&self, audit: SynchronizationAudit, requested: std::time::Instant) {
+        self.coordinator.record_audit(audit, requested);
+    }
+
+    #[cfg(test)]
+    fn operation_activity(&self) -> Vec<operations::Activity> {
         self.operation_activities.current()
     }
 
-    /// Internal Inventory snapshot for coordination diagnostics; never enters public status.
-    #[allow(dead_code)]
-    fn inventory_activity(
-        &self,
-    ) -> (
-        Vec<InventoryActivity>,
-        Vec<InventoryActivity>,
-        ActivityLookupSummary,
-    ) {
-        (
-            self.inventory_activities.current(),
-            self.inventory_activities.recent(),
-            self.inventory_activities.lookup_summary(),
-        )
-    }
-
-    /// Consolidated Analyzer work for this worker's account, root, and session.
-    #[allow(dead_code)]
+    #[cfg(test)]
     fn analyzer_activity(&self) -> AnalyzerSnapshot {
         self.analyzer_activities.snapshot()
     }
@@ -303,7 +303,17 @@ fn start_guarded(
         account: config.roots.account_id.clone(),
         root: config.sync_root_id.clone(),
     });
+    let coordinator = Coordinator::new(&config);
+    let (consolidator, snapshots) = Consolidator::new(
+        coordinator.clone(),
+        detector_activities.clone(),
+        operation_activities.clone(),
+        inventory_activities.clone(),
+        analyzer_activities.clone(),
+    );
     let mut worker = Orchestrator {
+        coordinator: coordinator.clone(),
+        operation_counts: OperationCounts::default(),
         analyzer_activities: analyzer_activities.clone(),
         operation_activities: operation_activities.clone(),
         _writer: writer,
@@ -328,66 +338,25 @@ fn start_guarded(
     let task = tokio::spawn(async move {
         worker.run(files_rx, ownership).await;
     });
-    let activity_inbox = detector_activities.clone();
-    let operations_inbox = operation_activities.clone();
-    let inventory_inbox = inventory_activities.clone();
-    let analyzer_inbox = analyzer_activities.clone();
-    tokio::spawn(async move {
-        let mut task = task;
-        let mut lookup_promotion = tokio::time::interval(Duration::from_millis(100));
-        lookup_promotion.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let outcome = loop {
-            tokio::select! {
-                biased;
-                result = &mut task => break result,
-                _ = activity_inbox.changed() => {
-                    if activity_inbox.has_scan_changes() {
-                        status.send_if_modified(|status| {
-                            !matches!(status.state, SynchronizationState::Stopped | SynchronizationState::Failed)
-                                && status.account_id == activity_inbox.scope().account
-                                && activity_inbox.project(&mut status.work)
-                        });
-                    }
-                    activity_inbox.flush_diagnostics();
-                }
-                _ = operations_inbox.changed() => operations_inbox.consume(),
-                _ = inventory_inbox.changed() => inventory_inbox.consume(),
-                _ = analyzer_inbox.changed() => analyzer_inbox.consume(),
-                _ = lookup_promotion.tick() => {
-                    inventory_inbox.promote_slow_lookups();
-                    analyzer_inbox.publish_pending();
-                },
-            }
-        };
-        analyzer_inbox.close();
-        analyzer_inbox.consume();
-        operations_inbox.close();
-        operations_inbox.consume();
-        inventory_inbox.close();
-        inventory_inbox.consume();
-        activity_inbox.close();
-        activity_inbox.flush_diagnostics();
-        if outcome.is_err() {
-            let mut failure = status.borrow().clone();
-            failure.state = SynchronizationState::Failed;
-            failure.activity = SynchronizationActivity::None;
-            failure.verification = None;
-            failure.work = SynchronizationWork::default();
-            failure.pending = None;
-            failure.issue = Some(issue(SynchronizationIssueKind::WorkerFailed, false));
-            failure.updated_at = timestamp();
-            status.send_replace(failure);
-        }
-        finished.send_replace(true);
-    });
+    tokio::spawn(consolidator.supervise(
+        task,
+        files.downgrade(),
+        stop.subscribe(),
+        status,
+        finished,
+    ));
     OrchestratorHandle {
         config,
         files,
         stop,
         finished: finished_rx,
         status: status_rx,
+        snapshots,
+        coordinator,
+        #[cfg(test)]
         analyzer_activities,
         detector_activities,
+        #[cfg(test)]
         operation_activities,
         inventory_activities,
         capture_epoch,
@@ -401,6 +370,8 @@ enum Command {
     Capture(Source, Option<u64>),
 }
 struct Orchestrator {
+    coordinator: Arc<Coordinator>,
+    operation_counts: OperationCounts,
     analyzer_activities: AnalyzerInbox,
     operation_activities: OperationsInbox,
     _writer: Option<Arc<dyn Send + Sync>>,
@@ -425,9 +396,12 @@ struct Orchestrator {
 impl Orchestrator {
     async fn run(&mut self, mut files: mpsc::Receiver<Command>, ownership: Arc<RwLock<()>>) {
         {
+            let preparation = self.coordinator.begin(Phase::Preparing, None);
             let _lease = ownership.clone().read_owned().await;
+            drop(preparation);
             self.recover_pending().await;
         }
+        self.coordinator.mark_ready();
         loop {
             let file = tokio::select! {biased;
                 _=self.stop.changed()=>break,
@@ -437,10 +411,16 @@ impl Orchestrator {
                 break;
             }
             // A complete plan holds the connection owner's lease against credential removal.
+            let correlation = match &file {
+                Command::File(_, correlation) => correlation.clone(),
+                _ => None,
+            };
+            let waiting = self.coordinator.begin(Phase::Ownership, correlation);
             let _lease = tokio::select! {biased;
                 _=self.stop.changed()=>break,
                 lease=ownership.clone().read_owned()=>lease,
             };
+            drop(waiting);
             if *self.stop.borrow() {
                 break;
             }
@@ -448,7 +428,10 @@ impl Orchestrator {
                 Command::File(file, correlation) => {
                     self.process_correlated(*file, correlation).await;
                 }
-                Command::Capture(source, epoch) => self.record_capture(source, epoch),
+                Command::Capture(source, epoch) => {
+                    let _update = self.coordinator.begin(Phase::SourceUpdate, None);
+                    self.record_capture(source, epoch);
+                }
                 Command::Source(source, scanning, issue) => {
                     if !scanning && issue.is_some() {
                         self.record_capture(source, None);
@@ -466,12 +449,14 @@ impl Orchestrator {
                     {
                         self.recover_pending().await;
                     }
+                    let source_update = self.coordinator.begin(Phase::SourceUpdate, None);
                     self.sources.insert(source, issue);
                     if scanning {
                         self.scanning_sources.insert(source);
                     } else {
                         self.scanning_sources.remove(&source);
                     }
+                    drop(source_update);
                     if self.refreshing_confirmed_update()
                         && !self.recovery_failed
                         && self.blockers.is_empty()
@@ -479,11 +464,13 @@ impl Orchestrator {
                             || (self.sources.len() == 2
                                 && self.sources.values().all(Option::is_none)))
                     {
+                        self.coordinator.update(self, None);
                         continue;
                     }
                     self.settle();
                 }
             }
+            self.coordinator.update(self, None);
         }
         files.close();
         self.publish(
@@ -505,11 +492,19 @@ impl Orchestrator {
                 None,
             );
         };
-        match self
+        let recovery = self.coordinator.begin(Phase::Recovery, None);
+        let results = self
             .operation_activities
-            .observe(self.operator.recover_with(&checking))
-            .await
-        {
+            .observe_with_context(
+                ActivityContext {
+                    parent: Some(recovery.identity.clone()),
+                    correlation: None,
+                },
+                self.operator.recover_with(&checking),
+            )
+            .await;
+        drop(recovery);
+        match results {
             Ok(results) => {
                 let changed = self.recovery_failed || !results.is_empty();
                 self.recovery_failed = false;
@@ -757,6 +752,8 @@ impl Orchestrator {
             })
     }
     fn settle(&self) {
+        let _evaluation = self.coordinator.begin(Phase::Evaluation, None);
+        self.coordinator.update(self, None);
         if self.recovery_failed {
             self.publish(
                 SynchronizationState::Waiting,
@@ -877,12 +874,16 @@ impl Orchestrator {
             decision: DecisionStatus::InvalidInput,
             results: Vec::new(),
         };
+        let admission = self
+            .coordinator
+            .begin(Phase::Admission, correlation.clone());
         if file.identity.account_id != self.config.roots.account_id
             || file.identity.sync_root_id != self.config.sync_root_id
             || file.environment.local_root.0 != self.config.roots.local_root
             || file.environment.remote_root_id != self.config.roots.remote_root_id
         {
             self.block(item, issue(SynchronizationIssueKind::InvalidInput, false));
+            drop(admission);
             self.settle();
             return outcome;
         }
@@ -897,6 +898,7 @@ impl Orchestrator {
             })
         {
             outcome.decision = DecisionStatus::Defer;
+            drop(admission);
             self.settle();
             return outcome;
         }
@@ -934,6 +936,7 @@ impl Orchestrator {
                         true,
                     ),
                 );
+                drop(admission);
                 self.settle();
                 return outcome;
             }
@@ -955,6 +958,7 @@ impl Orchestrator {
                     .retain(|_, (blocked, _)| !same_item(blocked, &item));
                 self.pending
                     .retain(|_, pending| !same_item(&pending.item, &item));
+                drop(admission);
                 self.settle();
                 outcome.decision = DecisionStatus::NoOp;
                 return outcome;
@@ -968,14 +972,19 @@ impl Orchestrator {
             None,
             None,
         );
+        drop(admission);
+        let dispatch = self
+            .coordinator
+            .begin(Phase::AnalysisDispatch, correlation.clone());
         let (decision, analysis) = self.analyzer_activities.analyze(
             &file,
             item.clone(),
             ActivityContext {
-                parent: None,
+                parent: Some(dispatch.identity.clone()),
                 correlation,
             },
         );
+        drop(dispatch);
         let correlation = analysis.as_ref().map(|analysis| analysis.correlation());
         if let Some(analysis) = analysis {
             self.status.send_modify(|status| {
@@ -1003,15 +1012,21 @@ impl Orchestrator {
             } else {
                 attributes.join(", ")
             };
-            if self
+            let coordination = self
+                .coordinator
+                .begin(Phase::ConflictPersistence, correlation.clone());
+            let result = self
                 .operation_activities
-                .observe_correlated(
-                    correlation.clone(),
+                .observe_with_context(
+                    ActivityContext {
+                        parent: Some(coordination.identity.clone()),
+                        correlation: correlation.clone(),
+                    },
                     self.operator.record_conflict(&file, reason),
                 )
-                .await
-                .is_err()
-            {
+                .await;
+            drop(coordination);
+            if result.is_err() {
                 self.block(item, issue(SynchronizationIssueKind::OperationFailed, true));
                 self.settle();
                 return outcome;
@@ -1124,6 +1139,8 @@ impl Orchestrator {
             return outcome;
         }
         let total = decision.operations.len() as u64;
+        self.operation_counts.admitted += total;
+        let mut dispatched = 0;
         let mut completed = Vec::new();
         let downloads_new_replica = decision
             .operations
@@ -1135,7 +1152,8 @@ impl Orchestrator {
             .any(|op| op.action == OperationAction::Upload);
         let mut registered_remote = false;
         let mut registered_local = false;
-        for mut operation in decision.operations {
+        let mut remaining = decision.operations.into_iter();
+        while let Some(mut operation) = remaining.next() {
             if *self.stop.borrow() {
                 break;
             }
@@ -1307,14 +1325,56 @@ impl Orchestrator {
                     total,
                 );
             }
+            let execution = self
+                .coordinator
+                .begin(Phase::Execution, correlation.clone());
+            dispatched += 1;
+            self.operation_counts.dispatched += 1;
+            self.coordinator.update(
+                self,
+                Some(Plan {
+                    item: item.clone(),
+                    total: total as usize,
+                    confirmed: completed.len(),
+                    executing_step: operation.step,
+                    awaiting_execution: remaining.len(),
+                    awaiting_dependency: remaining
+                        .as_slice()
+                        .iter()
+                        .filter(|op| {
+                            op.depends_on
+                                .iter()
+                                .any(|dependency| !completed.contains(dependency))
+                        })
+                        .count(),
+                    remaining_steps: remaining
+                        .as_slice()
+                        .iter()
+                        .take(consolidation::DETAIL_LIMIT)
+                        .map(|op| {
+                            (
+                                op.step,
+                                op.depends_on
+                                    .iter()
+                                    .take(consolidation::DETAIL_LIMIT)
+                                    .copied()
+                                    .collect(),
+                            )
+                        })
+                        .collect(),
+                }),
+            );
             let step = operation.step;
             let expected_id = execution_id.clone();
             let expected_item = operation.item_ref.clone();
             let expected_action = operation.action;
             let result = self
                 .operation_activities
-                .observe_correlated(
-                    correlation.clone(),
+                .observe_with_context(
+                    ActivityContext {
+                        parent: Some(execution.identity.clone()),
+                        correlation: correlation.clone(),
+                    },
                     self.operator.execute(ExecuteOperationRequest {
                         operation,
                         execution_id,
@@ -1326,6 +1386,7 @@ impl Orchestrator {
                     }),
                 )
                 .await;
+            drop(execution);
             let confirmed = result.operation_id == expected_id
                 && result.item_id == expected_item
                 && result.action == expected_action
@@ -1338,6 +1399,7 @@ impl Orchestrator {
                             .is_some_and(|revision| revision > file.inventory_revision.unwrap_or(0))
                 });
             if confirmed {
+                self.operation_counts.confirmed += 1;
                 if let Some(effect) = &result.effect {
                     if let Some(local) = &effect.local {
                         file.local = local.clone();
@@ -1386,10 +1448,12 @@ impl Orchestrator {
                             self.wait_for_refresh(epoch);
                         }
                     }
+                    let _refresh = self.coordinator.begin(Phase::Refresh, correlation.clone());
                     self.local_refresh.notify_one();
                     self.remote_refresh.notify_one();
                 }
             } else {
+                self.operation_counts.unconfirmed += 1;
                 let kind = match result.status {
                     OperationResultStatus::Unconfirmed => {
                         SynchronizationIssueKind::RecoveryRequired
@@ -1445,8 +1509,11 @@ impl Orchestrator {
                 break;
             }
         }
+        self.operation_counts.abandoned_before_dispatch += total - dispatched;
         if !*self.stop.borrow() {
             self.settle();
+        } else {
+            self.coordinator.update(self, None);
         }
         outcome
     }

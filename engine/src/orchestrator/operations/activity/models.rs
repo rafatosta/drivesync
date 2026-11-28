@@ -11,7 +11,7 @@ use std::{
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::orchestrator) enum Kind {
+pub(crate) enum Kind {
     Execute(OperationAction),
     Recover,
     RecoverItem(OperationAction),
@@ -19,20 +19,20 @@ pub(in crate::orchestrator) enum Kind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::orchestrator) enum Direction {
+pub(crate) enum Direction {
     LocalToRemote,
     RemoteToLocal,
 }
 
 /// A display label is an opaque activity ID, never a path, name or remote identifier.
 #[derive(Debug)]
-pub(in crate::orchestrator) struct Execution {
-    pub(in crate::orchestrator) scope: Arc<Scope>,
-    pub(in crate::orchestrator) id: Option<Id>,
-    pub(in crate::orchestrator) item: Option<ItemId>,
-    pub(in crate::orchestrator) display_item: Option<ActivityId>,
-    pub(in crate::orchestrator) kind: Kind,
-    pub(in crate::orchestrator) direction: Option<Direction>,
+pub(crate) struct Execution {
+    pub(crate) scope: Arc<Scope>,
+    pub(crate) id: Option<Id>,
+    pub(crate) item: Option<ItemId>,
+    pub(crate) display_item: Option<ActivityId>,
+    pub(crate) kind: Kind,
+    pub(crate) direction: Option<Direction>,
 }
 
 impl Kind {
@@ -69,7 +69,7 @@ impl Kind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::orchestrator) enum Phase {
+pub(crate) enum Phase {
     Receive,
     Acquire,
     Validate,
@@ -112,7 +112,7 @@ pub(in crate::orchestrator) enum Phase {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::orchestrator) enum Wait {
+pub(crate) enum Wait {
     OperatorGate,
     Inventory,
     LocalIo,
@@ -123,7 +123,7 @@ pub(in crate::orchestrator) enum Wait {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::orchestrator) enum Effect {
+pub(crate) enum Effect {
     NotApplied,
     Applied,
     Verified,
@@ -131,7 +131,7 @@ pub(in crate::orchestrator) enum Effect {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::orchestrator) enum Outcome {
+pub(crate) enum Outcome {
     Complete,
     Failed,
     Skipped,
@@ -141,20 +141,20 @@ pub(in crate::orchestrator) enum Outcome {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::orchestrator) enum State {
+pub(crate) enum State {
     Running,
     Waiting(Wait),
     Finished(Outcome),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::orchestrator) enum Algorithm {
+pub(crate) enum Algorithm {
     Sha256,
     Md5AndSha256,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::orchestrator) enum Unit {
+pub(crate) enum Unit {
     Requests,
     Pages,
     Items,
@@ -163,20 +163,20 @@ pub(in crate::orchestrator) enum Unit {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(in crate::orchestrator) struct Bytes {
-    pub(in crate::orchestrator) total: Option<u64>,
-    pub(in crate::orchestrator) read: Option<u64>,
-    pub(in crate::orchestrator) received: Option<u64>,
-    pub(in crate::orchestrator) written: Option<u64>,
-    pub(in crate::orchestrator) submitted: Option<u64>,
-    pub(in crate::orchestrator) submitted_this_attempt: Option<u64>,
-    pub(in crate::orchestrator) confirmed: Option<u64>,
-    pub(in crate::orchestrator) hashed: Option<u64>,
-    pub(in crate::orchestrator) algorithm: Option<Algorithm>,
+pub(crate) struct Bytes {
+    pub(crate) total: Option<u64>,
+    pub(crate) read: Option<u64>,
+    pub(crate) received: Option<u64>,
+    pub(crate) written: Option<u64>,
+    pub(crate) submitted: Option<u64>,
+    pub(crate) submitted_this_attempt: Option<u64>,
+    pub(crate) confirmed: Option<u64>,
+    pub(crate) hashed: Option<u64>,
+    pub(crate) algorithm: Option<Algorithm>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::orchestrator) enum Progress {
+pub(crate) enum Progress {
     Bytes(Bytes),
     Count {
         unit: Unit,
@@ -203,26 +203,27 @@ impl Progress {
 
 /// Latest state or terminal record. A child completing never completes its execution.
 #[derive(Debug, Clone)]
-pub(in crate::orchestrator) struct Activity {
-    pub(in crate::orchestrator) id: ActivityId,
-    pub(in crate::orchestrator) parent: Option<ActivityId>,
-    pub(in crate::orchestrator) correlation: Option<crate::activity::CorrelationReference>,
-    pub(in crate::orchestrator) execution: Arc<Execution>,
-    pub(in crate::orchestrator) phase: Phase,
-    pub(in crate::orchestrator) state: State,
-    pub(in crate::orchestrator) progress: Option<Progress>,
-    pub(in crate::orchestrator) effect: Effect,
-    pub(in crate::orchestrator) effect_persisted: bool,
-    pub(in crate::orchestrator) receipt: Option<WriteStatus>,
-    pub(in crate::orchestrator) sequence: u64,
-    pub(in crate::orchestrator) started: Instant,
-    pub(in crate::orchestrator) updated: Instant,
-    pub(in crate::orchestrator) last_wait: Option<(Wait, Duration)>,
+pub(crate) struct Activity {
+    pub(crate) id: ActivityId,
+    pub(crate) parent: Option<ActivityId>,
+    pub(crate) upstream_parent: Option<crate::activity::ActivityReference>,
+    pub(crate) correlation: Option<crate::activity::CorrelationReference>,
+    pub(crate) execution: Arc<Execution>,
+    pub(crate) phase: Phase,
+    pub(crate) state: State,
+    pub(crate) progress: Option<Progress>,
+    pub(crate) effect: Effect,
+    pub(crate) effect_persisted: bool,
+    pub(crate) receipt: Option<WriteStatus>,
+    pub(crate) sequence: u64,
+    pub(crate) started: Instant,
+    pub(crate) updated: Instant,
+    pub(crate) last_wait: Option<(Wait, Duration)>,
     pub(super) trace: bool,
 }
 
 impl Activity {
-    pub(in crate::orchestrator) fn bytes_per_second(&self) -> Option<u64> {
+    pub(crate) fn bytes_per_second(&self) -> Option<u64> {
         self.progress?.rate(self.started, self.updated)
     }
 }

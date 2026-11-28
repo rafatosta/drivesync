@@ -128,7 +128,38 @@ pub(super) fn directory(accounts: &std::path::Path) -> PathBuf {
     name.push(".synchronization");
     accounts.with_file_name(name)
 }
+/// Connection-owned composition of independently published root views.
+#[allow(dead_code)] // Reserved for the next internal consumer.
+pub(crate) struct SynchronizationSnapshots {
+    pub(crate) accounts: std::collections::BTreeMap<AccountId, AccountSnapshot>,
+}
+
+#[allow(dead_code)] // Reserved for the next internal consumer.
+pub(crate) struct AccountSnapshot {
+    // A connection currently permits one synchronization root per account.
+    pub(crate) root: Arc<orchestrator::consolidation::RootSnapshot>,
+}
+
 impl Engine {
+    /// Captures the current session roster without consulting GUI selection or doing I/O.
+    #[allow(dead_code)] // Internal consumer entry point.
+    pub(crate) async fn synchronization_snapshots(&self) -> SynchronizationSnapshots {
+        let sessions = self.inner.synchronizations.lock().await;
+        SynchronizationSnapshots {
+            accounts: sessions
+                .iter()
+                .map(|(account, session)| {
+                    (
+                        account.clone(),
+                        AccountSnapshot {
+                            root: session.orchestrator.snapshot(),
+                        },
+                    )
+                })
+                .collect(),
+        }
+    }
+
     /// Starts one bounded coordination worker for an explicitly configured account.
     /// Identical running configuration is idempotent; changing an active scope requires stopping it.
     /// Read-only producers start immediately; mutations still require an executable Analyzer plan.
@@ -385,7 +416,8 @@ impl Engine {
         &self,
         account_id: AccountId,
     ) -> EngineResult<SynchronizationAudit> {
-        let (detectors, epoch, identity) = {
+        let requested = std::time::Instant::now();
+        let (detectors, orchestrator, epoch, identity) = {
             let sessions = self.inner.synchronizations.lock().await;
             let session = sessions
                 .get(&account_id)
@@ -393,6 +425,7 @@ impl Engine {
                 .ok_or_else(|| error(SynchronizationErrorKind::NotStarted))?;
             (
                 session.detectors.clone(),
+                Arc::downgrade(&session.orchestrator),
                 session.orchestrator.collection_epoch(),
                 session
                     .orchestrator
@@ -402,11 +435,19 @@ impl Engine {
                     .ok_or_else(|| error(SynchronizationErrorKind::InvalidConfiguration))?,
             )
         };
-        self.runtime()
+        let audit = self
+            .runtime()
             .spawn_blocking(move || detectors.audit(epoch, &identity))
             .await
             .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
-            .map_err(|_| error(SynchronizationErrorKind::InventoryUnavailable))
+            .map_err(|_| error(SynchronizationErrorKind::InventoryUnavailable))?;
+        if let Some(orchestrator) = orchestrator
+            .upgrade()
+            .filter(|worker| !worker.is_finished())
+        {
+            orchestrator.record_audit(audit.clone(), requested);
+        }
+        Ok(audit)
     }
 
     /// Returns the newest confirmed user-visible effects for the account's configured roots.

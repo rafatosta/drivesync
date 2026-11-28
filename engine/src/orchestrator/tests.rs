@@ -25,6 +25,9 @@ struct MockOperator {
 struct Pause {
     started: Notify,
     release: Notify,
+    hold_persistence: bool,
+    persistence_started: Notify,
+    persistence_release: Notify,
 }
 impl Operator for MockOperator {
     fn recover_with<'a>(
@@ -40,10 +43,19 @@ impl Operator for MockOperator {
                 panic!("isolated executor panic");
             }
             if let Some(pause) = &self.pause {
-                operations::test_response(&r, async {
-                    pause.started.notify_one();
-                    pause.release.notified().await;
-                })
+                operations::test_response(
+                    &r,
+                    async {
+                        pause.started.notify_one();
+                        pause.release.notified().await;
+                    },
+                    async {
+                        if pause.hold_persistence {
+                            pause.persistence_started.notify_one();
+                            pause.persistence_release.notified().await;
+                        }
+                    },
+                )
                 .await;
             }
             let mut remote = r.remote.clone();
@@ -155,6 +167,8 @@ fn direct(operator: Box<dyn Operator>) -> (Orchestrator, watch::Sender<bool>) {
     let (stop, rx) = watch::channel(false);
     (
         Orchestrator {
+            operation_counts: Default::default(),
+            coordinator: crate::orchestrator::Coordinator::new(&config),
             analyzer_activities: super::AnalyzerInbox::new(crate::activity::Scope {
                 account: config.roots.account_id.clone(),
                 root: config.sync_root_id.clone(),
@@ -943,6 +957,21 @@ async fn repeated_item_wait_keeps_its_age_and_exposes_missing_attributes() {
     assert!(worker.status.borrow().pending.is_none());
 }
 
+async fn consolidated_when(
+    mut updates: Snapshots,
+    predicate: impl Fn(&consolidation::RootSnapshot) -> bool,
+) -> Arc<consolidation::RootSnapshot> {
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        let mut current = updates.latest();
+        while !predicate(&current) {
+            current = updates.changed().await.expect("session closed");
+        }
+        current
+    })
+    .await
+    .expect("consolidated state was not published")
+}
+
 #[tokio::test]
 async fn detector_telemetry_bypasses_a_busy_operator_without_granting_coverage() {
     let calls = Arc::new(Calls::default());
@@ -989,7 +1018,10 @@ async fn detector_telemetry_bypasses_a_busy_operator_without_granting_coverage()
     let last = snapshot.last.unwrap();
     assert_eq!(last.status, DecisionStatus::Ready);
     assert_eq!(last.analysis.context.correlation, Some(delivery));
-    assert!(last.analysis.context.parent.is_none());
+    assert_eq!(
+        last.analysis.context.parent.as_ref().unwrap().module,
+        crate::activity::ActivityModule::Orchestrator
+    );
     assert_eq!(last.analysis.item.display, analysis.item);
     assert_eq!(last.analysis.item.origin, analysis.origin);
     assert_eq!(last.analysis.item.kind, analysis.kind);
@@ -1031,6 +1063,65 @@ async fn detector_telemetry_bypasses_a_busy_operator_without_granting_coverage()
     assert_eq!(status.work.remote.unwrap().retry_at, retry_at);
     assert_eq!(status.work.analysis, Some(analysis));
     assert!(status.verification.is_none());
+    use crate::detectors::activity::{Details, Origin, Phase as DetectorPhase, State};
+    let local_guard = local.publisher().begin(
+        Origin::Local,
+        None,
+        DetectorPhase::Observe,
+        State::Running,
+        Details::default(),
+    );
+    let remote_guard = remote.publisher().begin(
+        Origin::Remote,
+        None,
+        DetectorPhase::Observe,
+        State::Running,
+        Details::default(),
+    );
+    let inventory_wait = handle
+        .inventory_activities
+        .waiting_for_mutex(ActivityOrigin::Operations);
+    handle.submit(fixture()).await.unwrap();
+    let combined = consolidated_when(handle.subscribe_snapshots(), |snapshot| {
+        snapshot.detectors.value.current.len() == 2
+            && snapshot.inventory.value.current.len() == 1
+            && snapshot.work.plan.is_some()
+            && snapshot.queued_commands == Some(1)
+    })
+    .await;
+    assert_eq!(
+        combined.progress,
+        consolidation::ProgressCoverage::PartiallyKnown
+    );
+    let coordinating = combined.coordination.as_ref().unwrap();
+    assert_eq!(coordinating.phase, Phase::Execution);
+    assert_eq!(coordinating.correlation, Some(last.correlation()));
+    let execution = &combined.operations.value.as_ref().unwrap().current[0];
+    assert_eq!(
+        execution.upstream_parent.as_ref(),
+        Some(&coordinating.identity)
+    );
+    assert_eq!(combined.analyzer.value.totals.completed, 1);
+
+    assert_eq!(combined.work.plan.as_ref().unwrap().awaiting_dependency, 1);
+    assert_eq!(
+        combined.work.plan.as_ref().unwrap().remaining_steps,
+        [(2, vec![1])]
+    );
+    assert_eq!(combined.work.operations.admitted, 2);
+    assert_eq!(combined.work.operations.dispatched, 1);
+    assert_eq!(combined.work.operations.confirmed, 0);
+    remote.test_progress(None, 360, 5);
+    let updated = consolidated_when(handle.subscribe_snapshots(), |snapshot| {
+        snapshot.detectors.value.revision > combined.detectors.value.revision
+    })
+    .await;
+    assert!(Arc::ptr_eq(&updated.analyzer, &combined.analyzer));
+    assert_eq!(updated.analyzer.observed, combined.analyzer.observed);
+    let slow_updates = handle.subscribe_snapshots();
+    drop(inventory_wait);
+    drop(local_guard);
+    drop(remote_guard);
     pause.release.notify_one();
     let stopped = handle.stop().await;
     assert_eq!(stopped.work, SynchronizationWork::default());
@@ -1039,6 +1130,331 @@ async fn detector_telemetry_bypasses_a_busy_operator_without_granting_coverage()
     let final_analysis = handle.analyzer_activity();
     assert!(final_analysis.current.is_empty());
     assert_eq!(final_analysis.totals.completed, 1);
+    let closed = slow_updates.latest();
+    assert_eq!(closed.lifecycle, consolidation::Lifecycle::Closed);
+    assert!(closed.revision > combined.revision);
+    assert!(closed.at >= combined.at);
+    assert!(closed.detectors.value.current.is_empty());
+    assert!(closed.operations.value.as_ref().unwrap().current.is_empty());
+    assert_eq!(closed.work.operations.confirmed, 1);
+    assert_eq!(closed.work.operations.abandoned_before_dispatch, 1);
+    assert_eq!(combined.work.operations.confirmed, 0);
     remote.test_progress(Some("late".into()), 1, 0);
     assert_eq!(handle.status().work, SynchronizationWork::default());
+}
+
+#[tokio::test]
+async fn saturated_detector_and_slow_reader_leave_functional_receipts_independent() {
+    use crate::detectors::activity::{Details, Origin, Phase as DetectorPhase, State};
+    let (operator, calls) = mock(OperationResultStatus::Succeeded);
+    let handle = start(config(), operator, Arc::new(RwLock::new(())), 4);
+    let held = handle.snapshot();
+    let local = handle.detector_activities.test_source(Source::Local);
+    let publisher = local.publisher();
+    let guards: Vec<_> = (0..150)
+        .map(|_| {
+            publisher.begin(
+                Origin::Local,
+                None,
+                DetectorPhase::Observe,
+                State::Running,
+                Details::default(),
+            )
+        })
+        .collect();
+    let mut file = changed_file();
+    file.observations.local_epoch = Some(0);
+    file.observations.remote_epoch = Some(0);
+    file.observations.local_coverage = ObservationCoverage::Complete;
+    file.observations.remote_coverage = ObservationCoverage::Complete;
+    handle.submit(file).await.unwrap();
+    let after = consolidated_when(handle.subscribe_snapshots(), |snapshot| {
+        snapshot.work.operations.confirmed == 2 && snapshot.detectors.value.omitted > 0
+    })
+    .await;
+    assert_eq!(calls.requests.lock().unwrap().len(), 2);
+    assert_eq!(after.queued_commands, Some(0));
+    assert!(after.audit.is_none());
+    assert_eq!(
+        after.state,
+        consolidation::FunctionalState::VerificationPending
+    );
+    assert_eq!(after.work.operations.dispatched, 2);
+    assert_eq!(after.detectors.value.current.len(), 128);
+    assert!(after.revision > held.revision);
+    assert_eq!(held.work.operations.confirmed, 0);
+    drop(guards);
+    handle.stop().await;
+    let stopped = handle.snapshot();
+    assert_eq!(stopped.detectors.value.recent.len(), 32);
+    assert!(stopped.detectors.value.closed);
+    assert!(stopped.detectors.value.current.is_empty());
+    assert_eq!(stopped.work.operations.confirmed, 2);
+}
+
+#[tokio::test]
+async fn empty_queue_with_missing_evidence_stays_pending_and_keeps_wait_identity() {
+    let (operator, calls) = mock(OperationResultStatus::Succeeded);
+    let handle = start(config(), operator, Arc::new(RwLock::new(())), 4);
+    let mut missing = fixture();
+    missing.remote.trashed = Evidence::NotCollected;
+    handle.submit(missing.clone()).await.unwrap();
+    let first = consolidated_when(handle.subscribe_snapshots(), |snapshot| {
+        snapshot.work.pending_count == 1
+    })
+    .await;
+    assert_eq!(first.state, consolidation::FunctionalState::WorkPending);
+    assert_eq!(first.queued_commands, Some(0));
+    assert_eq!(
+        first.progress,
+        consolidation::ProgressCoverage::Indeterminate
+    );
+    assert!(first.audit.is_none());
+    assert_eq!(handle.status().pending, first.work.pending.first().cloned());
+    assert!(!first.work.pending[0].missing.is_empty());
+    handle.submit(missing).await.unwrap();
+    let second = consolidated_when(handle.subscribe_snapshots(), |snapshot| {
+        snapshot.analyzer.value.totals.completed == 2
+    })
+    .await;
+    assert_eq!(first.work.pending, second.work.pending);
+    assert_eq!(second.work.operations.admitted, 0);
+    assert!(calls.requests.lock().unwrap().is_empty());
+    handle.stop().await;
+}
+
+#[tokio::test]
+async fn unresolved_conflict_coexists_with_an_independent_plan() {
+    struct ConflictOperator(MockOperator);
+
+    impl Operator for ConflictOperator {
+        fn record_conflict<'a>(
+            &'a self,
+            _: &'a File,
+            _: String,
+        ) -> std::pin::Pin<
+            Box<
+                dyn std::future::Future<Output = Result<(), operations::models::OperatorError>>
+                    + Send
+                    + 'a,
+            >,
+        > {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn recover_with<'a>(
+            &'a self,
+            checking: operations::RecoveryObserver<'a>,
+        ) -> operations::RecoveryFuture<'a> {
+            self.0.recover_with(checking)
+        }
+
+        fn execute(&self, request: ExecuteOperationRequest) -> OperationFuture<'_> {
+            self.0.execute(request)
+        }
+    }
+
+    let pause = Arc::new(Pause::default());
+    let handle = start(
+        config(),
+        Box::new(ConflictOperator(MockOperator {
+            calls: Arc::new(Calls::default()),
+            outcome: OperationResultStatus::Succeeded,
+            pause: Some(pause.clone()),
+            panic: false,
+        })),
+        Arc::new(RwLock::new(())),
+        4,
+    );
+    let mut conflicting = changed_file();
+    let conflicted_id = crate::models::ItemId("conflicting-item".into());
+    conflicting.identity.item_id = Some(conflicted_id.clone());
+    conflicting.remote.checksum = Evidence::Known(Checksum {
+        algorithm: "sha256".into(),
+        value: "divergent-content".into(),
+    });
+    handle.submit(conflicting).await.unwrap();
+    let blocked = consolidated_when(handle.subscribe_snapshots(), |snapshot| {
+        snapshot.work.blocked_count == 1
+    })
+    .await;
+    assert_eq!(blocked.queued_commands, Some(0));
+    assert_eq!(
+        blocked.work.pending[0].item.item_id.as_ref(),
+        Some(&conflicted_id)
+    );
+    assert_eq!(
+        blocked.work.pending[0].issue.kind,
+        SynchronizationIssueKind::Conflict
+    );
+    handle.submit(changed_file()).await.unwrap();
+    let running = consolidated_when(handle.subscribe_snapshots(), |snapshot| {
+        snapshot.operations.value.as_ref().unwrap().current.len() == 2
+    })
+    .await;
+    assert_eq!(running.work.pending, blocked.work.pending);
+    assert_ne!(
+        running.work.plan.as_ref().unwrap().item.item_id.as_ref(),
+        Some(&conflicted_id)
+    );
+    assert_eq!(running.work.plan.as_ref().unwrap().awaiting_dependency, 1);
+    let stop = handle.stop();
+    tokio::pin!(stop);
+    tokio::select! {
+        biased;
+        _ = &mut stop => panic!("worker stopped before the receipt"),
+        _ = consolidated_when(handle.subscribe_snapshots(), |snapshot| snapshot.lifecycle == consolidation::Lifecycle::Stopping) => {},
+    }
+    pause.release.notify_one();
+    stop.await;
+}
+
+#[tokio::test]
+async fn completed_transfer_and_applied_effect_do_not_confirm_a_step_waiting_for_persistence() {
+    let pause = Arc::new(Pause {
+        hold_persistence: true,
+        ..Pause::default()
+    });
+    let handle = start(
+        config(),
+        Box::new(MockOperator {
+            calls: Arc::new(Calls::default()),
+            outcome: OperationResultStatus::Unconfirmed,
+            pause: Some(pause.clone()),
+            panic: false,
+        }),
+        Arc::new(RwLock::new(())),
+        4,
+    );
+    handle.submit(changed_file()).await.unwrap();
+    pause.release.notify_one();
+    let persisting = consolidated_when(handle.subscribe_snapshots(), |snapshot| {
+        snapshot
+            .operations
+            .value
+            .as_ref()
+            .unwrap()
+            .current
+            .iter()
+            .any(|record| record.phase == operations::OperationPhase::PersistEffect)
+    })
+    .await;
+    tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        pause.persistence_started.notified(),
+    )
+    .await
+    .unwrap();
+    let operations = persisting.operations.value.as_ref().unwrap();
+    assert!(operations.recent.iter().any(|record| {
+        record.phase == self::operations::OperationPhase::Upload && record.progress.is_some()
+    }));
+    assert!(!operations.current[0].effect_persisted);
+    assert_eq!(persisting.work.operations.confirmed, 0);
+    assert_eq!(
+        persisting.work.plan.as_ref().unwrap().awaiting_dependency,
+        1
+    );
+    pause.persistence_release.notify_one();
+    let unconfirmed = consolidated_when(handle.subscribe_snapshots(), |snapshot| {
+        snapshot.work.operations.unconfirmed == 1
+    })
+    .await;
+    assert_eq!(unconfirmed.work.operations.confirmed, 0);
+    assert_eq!(unconfirmed.work.operations.abandoned_before_dispatch, 1);
+    assert_eq!(
+        unconfirmed.work.pending[0].issue.kind,
+        SynchronizationIssueKind::RecoveryRequired
+    );
+    handle.stop().await;
+}
+
+#[tokio::test]
+#[ignore = "manual timing fixture for the incremental cost of consolidated snapshot publication"]
+async fn consolidated_publication_cost() {
+    use consolidation::Lifecycle;
+    use std::{hint::black_box, time::Instant};
+
+    // Record the same Analyzer invocation and source progress in each measured run.
+    const ITEMS: usize = 4096;
+    const TRIALS: usize = 7;
+    let file = fixture();
+    let display = SynchronizationItem {
+        item_id: file.identity.item_id.clone(),
+        local_path: None,
+        display_name: None,
+        remote_id: None,
+    };
+    for (name, sample, read, trace) in [
+        ("module contracts", false, false, false),
+        ("consolidated, unread", true, false, false),
+        ("consolidated, read", true, true, false),
+        ("consolidated, diagnostic", true, true, true),
+    ] {
+        let mut times = Vec::with_capacity(TRIALS);
+        for trial in 0..=TRIALS {
+            let coordinator = Coordinator::new(&config());
+            let scope = Scope {
+                account: config().roots.account_id,
+                root: config().sync_root_id,
+            };
+            let detectors = ActivityInbox::test_scope(scope.clone());
+            let inventory = InventoryInbox::new(crate::inventory::ActivityScope {
+                account: scope.account.clone(),
+                root: Some(scope.root.clone()),
+            });
+            let operations = OperationsInbox::new(OperationsScope {
+                account: scope.account.clone(),
+                root: scope.root.clone(),
+            });
+            let analyzer = AnalyzerInbox::new(scope);
+            let local = detectors.test_source(Source::Local);
+            let remote = detectors.test_source(Source::Remote);
+            let (mut consolidator, receiver) = Consolidator::new(
+                coordinator,
+                detectors,
+                operations,
+                inventory,
+                analyzer.clone(),
+            );
+            consolidator.set_test_trace(trace);
+            let start = Instant::now();
+            for item in 1..=ITEMS {
+                black_box(analyzer.analyze(&file, display.clone(), ActivityContext::default()));
+                if item % 128 == 0 {
+                    local.test_progress(None, item as u64, 0);
+                    remote.test_progress(None, item as u64, (item / 128) as u64);
+                    if sample {
+                        consolidator.publish(
+                            Lifecycle::Active,
+                            Some(0),
+                            SynchronizationState::Idle,
+                        );
+                        if read {
+                            black_box(receiver.latest());
+                        }
+                    }
+                }
+            }
+            if trial > 0 {
+                times.push(start.elapsed().as_micros());
+            }
+            if sample {
+                assert_eq!(receiver.latest().revision, (ITEMS / 128) as u64);
+                assert_eq!(
+                    receiver.latest().analyzer.value.totals.completed,
+                    ITEMS as u64
+                );
+            }
+        }
+        times.sort_unstable();
+        eprintln!(
+            "{name}: {} us median, {}–{} us ({} trials; {} items)",
+            times[TRIALS / 2],
+            times[0],
+            times[TRIALS - 1],
+            TRIALS,
+            ITEMS
+        );
+    }
 }

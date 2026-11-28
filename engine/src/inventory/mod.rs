@@ -8,10 +8,9 @@ mod database;
 pub(crate) mod models;
 
 pub(crate) use activity::{
-    Activity, ActivityInbox, LookupOutcome as ActivityLookupOutcome,
-    LookupSummary as ActivityLookupSummary, Origin as ActivityOrigin,
-    Persistence as ActivityPersistence, Phase as ActivityPhase, Scope as ActivityScope,
-    State as ActivityState,
+    ActivityInbox, ActivitySnapshot, LookupOutcome as ActivityLookupOutcome,
+    Origin as ActivityOrigin, Persistence as ActivityPersistence, Phase as ActivityPhase,
+    Scope as ActivityScope, State as ActivityState,
 };
 
 use database::Database;

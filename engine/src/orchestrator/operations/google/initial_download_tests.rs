@@ -150,6 +150,8 @@ async fn assert_initial_download(
     ));
     let (_stop, rx) = tokio::sync::watch::channel(false);
     let mut worker = Orchestrator {
+        operation_counts: Default::default(),
+        coordinator: crate::orchestrator::Coordinator::new(&worker_config),
         analyzer_activities: crate::orchestrator::AnalyzerInbox::new(crate::activity::Scope {
             account: config.account_id.clone(),
             root: config.sync_root_id.clone(),

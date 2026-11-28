@@ -11,7 +11,7 @@ pub(crate) use models::*;
 use std::time::Instant;
 
 use crate::activity::{
-    ActivityModule, ActivityReference, ActivityReporter, DiagnosticWriter, Sample,
+    ActivityModule, ActivityReference, ActivityReporter, DiagnosticWriter, Recent, Sample,
 };
 use crate::synchronization::{SynchronizationScan, SynchronizationScanState, SynchronizationWork};
 use std::{
@@ -80,13 +80,32 @@ struct Active {
     activity: Activity,
 }
 
-#[derive(Default)]
 struct Latest {
+    revision: u64,
+    recent: Recent<Activity>,
+    overwritten: u64,
+    omitted: u64,
     closed: bool,
     last_id: u64,
     sources: [Slot; 2],
     active: BTreeMap<ActivityId, Active>,
     diagnostics: Option<Box<Diagnostics>>,
+}
+
+impl Default for Latest {
+    fn default() -> Self {
+        Self {
+            revision: 0,
+            recent: Recent::new(32),
+            overwritten: 0,
+            omitted: 0,
+            closed: false,
+            last_id: 0,
+            sources: Default::default(),
+            active: BTreeMap::new(),
+            diagnostics: None,
+        }
+    }
 }
 
 impl Latest {
@@ -97,11 +116,16 @@ impl Latest {
 
     fn retire(&mut self, state: State, belongs_to: impl Fn(&Active) -> bool) {
         let diagnostics = &mut self.diagnostics;
+        let recent = &mut self.recent;
+        let revision = &mut self.revision;
+        let overwritten = &mut self.overwritten;
         self.active.retain(|_, active| {
             if !belongs_to(active) {
                 return true;
             }
             finish_record(diagnostics, &mut active.activity, state, 0);
+            *overwritten += u64::from(recent.push(active.activity.clone()));
+            *revision += 1;
             false
         });
     }
@@ -113,10 +137,10 @@ fn finish_record(
     state: State,
     coalesced: u64,
 ) -> bool {
+    activity.state = state;
+    activity.updated = Instant::now();
+    activity.sequence += 1;
     if let Some(diagnostics) = diagnostics {
-        activity.state = state;
-        activity.updated = Instant::now();
-        activity.sequence += 1;
         diagnostics.counts.coalesced += coalesced;
         diagnostics.push(Event::Finished, activity);
         true
@@ -167,6 +191,7 @@ impl ActivityChannel {
                 slot.generation = Some(generation);
                 cleared = slot.scan.take().is_some();
                 slot.dirty |= cleared;
+                latest.revision += 1;
             }
             (
                 generation,
@@ -202,7 +227,11 @@ impl ActivityChannel {
     fn close(&self) {
         let pending = {
             let mut latest = self.latest.lock().unwrap();
+            if latest.closed {
+                return;
+            }
             latest.closed = true;
+            latest.revision += 1;
             latest.retire(State::Cancelled, |_| true);
             latest.sources = Default::default();
             latest
@@ -279,7 +308,11 @@ impl ActivityChannel {
             if slot.generation != Some(generation) {
                 return;
             }
-            apply_scan(source, slot, update)
+            let changed = apply_scan(source, slot, update);
+            if changed {
+                latest.revision += 1;
+            }
+            changed
         };
         if changed {
             self.changed.notify_one();
@@ -291,7 +324,50 @@ impl ActivityChannel {
 #[derive(Clone)]
 pub(crate) struct ActivityInbox(Arc<ActivityChannel>);
 
+/// Coherent root-local activity and source scan view.
+pub(crate) struct Snapshot {
+    pub(crate) revision: u64,
+    pub(crate) closed: bool,
+    pub(crate) producer: u64,
+    pub(crate) current: Vec<Activity>,
+    pub(crate) recent: Vec<Activity>,
+    pub(crate) scans: [Option<SynchronizationScan>; 2],
+    pub(crate) generations: [Option<ActivityId>; 2],
+    pub(crate) overwritten: u64,
+    pub(crate) omitted: u64,
+}
+
+impl Snapshot {
+    pub(crate) fn has_progress(&self) -> bool {
+        self.scans.iter().any(Option::is_some)
+    }
+}
+
 impl ActivityInbox {
+    pub(crate) fn snapshot(&self) -> Snapshot {
+        self.snapshot_if_changed(u64::MAX)
+            .expect("initial snapshot")
+    }
+
+    pub(crate) fn snapshot_if_changed(&self, revision: u64) -> Option<Snapshot> {
+        let latest = self.0.latest.lock().unwrap();
+        (latest.revision != revision).then(|| Snapshot {
+            revision: latest.revision,
+            closed: latest.closed,
+            producer: self.0.session,
+            current: latest
+                .active
+                .values()
+                .map(|entry| entry.activity.clone())
+                .collect(),
+            recent: latest.recent.snapshot(),
+            generations: std::array::from_fn(|index| latest.sources[index].generation),
+            overwritten: latest.overwritten,
+            scans: std::array::from_fn(|index| latest.sources[index].scan.clone()),
+            omitted: latest.omitted,
+        })
+    }
+
     pub(crate) fn scope(&self) -> &Scope {
         &self.0.scope
     }
@@ -509,6 +585,8 @@ impl ActivityPublisher {
                 return self.disabled(origin);
             }
             if latest.active.len() >= MAX_ACTIVE {
+                latest.omitted += 1;
+                latest.revision += 1;
                 if let Some(diagnostics) = &mut latest.diagnostics {
                     diagnostics.counts.capacity += 1;
                     drop(latest);
@@ -519,6 +597,7 @@ impl ActivityPublisher {
             let id = latest.next_id();
             let now = Instant::now();
             let activity = Activity {
+                generation: self.generation,
                 id,
                 parent,
                 origin,
@@ -535,6 +614,7 @@ impl ActivityPublisher {
             } else {
                 false
             };
+            latest.revision += 1;
             latest.active.insert(
                 id,
                 Active {
@@ -570,6 +650,7 @@ impl ActivityPublisher {
             let mut latest = self.channel.latest.lock().unwrap();
             let Latest {
                 active,
+                revision,
                 diagnostics,
                 ..
             } = &mut *latest;
@@ -586,6 +667,7 @@ impl ActivityPublisher {
                 } else {
                     Event::Transition
                 };
+                *revision += 1;
                 activity.sequence = sample.sequence;
                 activity.updated = sample.at;
                 activity.state = sample.value.state;
@@ -625,12 +707,15 @@ impl ActivityPublisher {
         let changed = {
             let mut latest = self.channel.latest.lock().unwrap();
             latest.active.remove(&id).is_some_and(|mut active| {
-                finish_record(
+                let changed = finish_record(
                     &mut latest.diagnostics,
                     &mut active.activity,
                     state,
                     coalesced,
-                )
+                );
+                latest.revision += 1;
+                latest.overwritten += u64::from(latest.recent.push(active.activity));
+                changed
             })
         };
         if changed {

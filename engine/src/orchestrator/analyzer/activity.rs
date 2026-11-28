@@ -26,11 +26,10 @@ use tokio::sync::Notify;
 
 const ACTIVE_LIMIT: usize = 8;
 /// Inclusive upper bounds, in microseconds. The final bucket is unbounded.
-pub(in crate::orchestrator) const LATENCY_BOUNDS_US: [u128; 8] =
-    [1, 5, 10, 25, 100, 500, 2_000, 10_000];
+pub(crate) const LATENCY_BOUNDS_US: [u128; 8] = [1, 5, 10, 25, 100, 500, 2_000, 10_000];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(in crate::orchestrator) enum Reason {
+pub(crate) enum Reason {
     Inventory,
     StaleRemote,
     PendingOperation,
@@ -59,7 +58,7 @@ pub(in crate::orchestrator) enum Reason {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(in crate::orchestrator) enum ConflictDimension {
+pub(crate) enum ConflictDimension {
     Name,
     Content,
     Parent,
@@ -69,13 +68,13 @@ pub(in crate::orchestrator) enum ConflictDimension {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(in crate::orchestrator) enum Side {
+pub(crate) enum Side {
     Local,
     Remote,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(in crate::orchestrator) enum Check {
+pub(crate) enum Check {
     Scope,
     InventoryLookup,
     BaselineSide,
@@ -143,24 +142,24 @@ fn increment<K: Ord>(counts: &mut BTreeMap<K, u64>, key: K) {
 
 /// Cumulative values for one Analyzer session. Distributions have typed, finite keys.
 #[derive(Clone, Default)]
-pub(in crate::orchestrator) struct Totals {
-    pub(in crate::orchestrator) started: u64,
-    pub(in crate::orchestrator) completed: u64,
-    pub(in crate::orchestrator) interrupted: u64,
-    pub(in crate::orchestrator) in_progress: u64,
-    pub(in crate::orchestrator) plans: u64,
-    pub(in crate::orchestrator) omitted: u64,
-    pub(in crate::orchestrator) decisions: BTreeMap<DecisionStatus, u64>,
-    pub(in crate::orchestrator) defer_reasons: BTreeMap<Reason, u64>,
-    pub(in crate::orchestrator) conflict_reasons: BTreeMap<Reason, u64>,
-    pub(in crate::orchestrator) conflict_dimensions: BTreeMap<ConflictDimension, u64>,
-    pub(in crate::orchestrator) indeterminate: BTreeMap<(Side, AttributeName), u64>,
-    pub(in crate::orchestrator) inconsistencies: BTreeMap<Check, u64>,
-    pub(in crate::orchestrator) unmet_preconditions: BTreeMap<Check, u64>,
-    pub(in crate::orchestrator) determined: BTreeMap<OperationAction, u64>,
-    pub(in crate::orchestrator) duration: Duration,
-    pub(in crate::orchestrator) max_duration: Duration,
-    pub(in crate::orchestrator) latency: [u64; LATENCY_BOUNDS_US.len() + 1],
+pub(crate) struct Totals {
+    pub(crate) started: u64,
+    pub(crate) completed: u64,
+    pub(crate) interrupted: u64,
+    pub(crate) in_progress: u64,
+    pub(crate) plans: u64,
+    pub(crate) omitted: u64,
+    pub(crate) decisions: BTreeMap<DecisionStatus, u64>,
+    pub(crate) defer_reasons: BTreeMap<Reason, u64>,
+    pub(crate) conflict_reasons: BTreeMap<Reason, u64>,
+    pub(crate) conflict_dimensions: BTreeMap<ConflictDimension, u64>,
+    pub(crate) indeterminate: BTreeMap<(Side, AttributeName), u64>,
+    pub(crate) inconsistencies: BTreeMap<Check, u64>,
+    pub(crate) unmet_preconditions: BTreeMap<Check, u64>,
+    pub(crate) determined: BTreeMap<OperationAction, u64>,
+    pub(crate) duration: Duration,
+    pub(crate) max_duration: Duration,
+    pub(crate) latency: [u64; LATENCY_BOUNDS_US.len() + 1],
 }
 
 impl Totals {
@@ -231,10 +230,10 @@ impl Totals {
 }
 
 /// Metadata from the supplied File, held only for tracked current work and the last completion.
-pub(in crate::orchestrator) struct Item {
-    pub(in crate::orchestrator) display: SynchronizationItem,
-    pub(in crate::orchestrator) kind: Option<FileKind>,
-    pub(in crate::orchestrator) origin: ObservationOrigin,
+pub(crate) struct Item {
+    pub(crate) display: SynchronizationItem,
+    pub(crate) kind: Option<FileKind>,
+    pub(crate) origin: ObservationOrigin,
 }
 
 impl Item {
@@ -258,33 +257,33 @@ impl Item {
 }
 
 /// One invocation and the compact metadata shared by the active and terminal views.
-pub(in crate::orchestrator) struct Analysis {
-    pub(in crate::orchestrator) reference: ActivityReference,
-    pub(in crate::orchestrator) context: ActivityContext,
-    pub(in crate::orchestrator) item: Item,
-    pub(in crate::orchestrator) started: Instant,
+pub(crate) struct Analysis {
+    pub(crate) reference: ActivityReference,
+    pub(crate) context: ActivityContext,
+    pub(crate) item: Item,
+    pub(crate) started: Instant,
 }
 
 /// A terminal decision may still need intervention or fresh evidence.
 #[derive(Clone)]
-pub(in crate::orchestrator) struct Completion {
-    pub(in crate::orchestrator) analysis: Arc<Analysis>,
-    pub(in crate::orchestrator) at: Instant,
-    pub(in crate::orchestrator) status: DecisionStatus,
-    pub(in crate::orchestrator) execution: ExecutionStatus,
-    pub(in crate::orchestrator) reason: Option<Reason>,
-    pub(in crate::orchestrator) completed_count: u64,
-    pub(in crate::orchestrator) duration: Duration,
+pub(crate) struct Completion {
+    pub(crate) analysis: Arc<Analysis>,
+    pub(crate) at: Instant,
+    pub(crate) status: DecisionStatus,
+    pub(crate) execution: ExecutionStatus,
+    pub(crate) reason: Option<Reason>,
+    pub(crate) completed_count: u64,
+    pub(crate) duration: Duration,
 }
 
 impl Completion {
-    pub(in crate::orchestrator) fn correlation(&self) -> CorrelationReference {
+    pub(crate) fn correlation(&self) -> CorrelationReference {
         CorrelationReference(self.analysis.reference.clone())
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::orchestrator) enum State {
+pub(crate) enum State {
     Idle,
     Running,
     Closed,
@@ -292,25 +291,25 @@ pub(in crate::orchestrator) enum State {
 
 /// Pull view ordered by revision within one session. Notifications may coalesce.
 #[derive(Clone)]
-pub(in crate::orchestrator) struct Snapshot {
-    pub(in crate::orchestrator) scope: Scope,
-    pub(in crate::orchestrator) session: u64,
-    pub(in crate::orchestrator) state: State,
-    pub(in crate::orchestrator) revision: u64,
-    pub(in crate::orchestrator) at: Instant,
-    pub(in crate::orchestrator) current: Vec<Arc<Analysis>>,
-    pub(in crate::orchestrator) last: Option<Completion>,
-    pub(in crate::orchestrator) last_interrupted: Option<(ActivityReference, Instant)>,
-    pub(in crate::orchestrator) last_defer: Option<Reason>,
-    pub(in crate::orchestrator) totals: Totals,
-    pub(in crate::orchestrator) publications: u64,
-    pub(in crate::orchestrator) coalesced: u64,
+pub(crate) struct Snapshot {
+    pub(crate) scope: Scope,
+    pub(crate) session: u64,
+    pub(crate) state: State,
+    pub(crate) revision: u64,
+    pub(crate) at: Instant,
+    pub(crate) current: Vec<Arc<Analysis>>,
+    pub(crate) last: Option<Completion>,
+    pub(crate) last_interrupted: Option<(ActivityReference, Instant)>,
+    pub(crate) last_defer: Option<Reason>,
+    pub(crate) totals: Totals,
+    pub(crate) publications: u64,
+    pub(crate) coalesced: u64,
     opened: Instant,
 }
 
 impl Snapshot {
     /// Mean completion rate since the session opened, including idle time.
-    pub(in crate::orchestrator) fn rate(&self) -> f64 {
+    pub(crate) fn rate(&self) -> f64 {
         let seconds = (self.at - self.opened).as_secs_f64();
         if seconds == 0.0 {
             0.0
@@ -384,6 +383,11 @@ impl ActivityInbox {
 
     pub(in crate::orchestrator) fn snapshot(&self) -> Snapshot {
         self.lock().snapshot.clone()
+    }
+
+    pub(in crate::orchestrator) fn snapshot_if_changed(&self, revision: u64) -> Option<Snapshot> {
+        let latest = self.0.latest.lock().unwrap();
+        (latest.snapshot.revision != revision).then(|| latest.snapshot.clone())
     }
 
     pub(in crate::orchestrator) async fn changed(&self) {

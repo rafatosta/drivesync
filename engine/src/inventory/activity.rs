@@ -154,6 +154,8 @@ struct Latest {
     lookups_notified_at: Option<Instant>,
     next_update: u64,
     diagnostic_cursor: u64,
+    diagnostic_omitted: u64,
+    diagnostic_overwritten: u64,
     diagnostic_lookups: LookupSummary,
     next_lookup: u64,
     lookups_in_flight: Vec<LookupFlight>,
@@ -220,10 +222,60 @@ struct Channel {
     changed: Notify,
 }
 
+/// Coherent Inventory view at one local publication boundary.
+pub(crate) struct ActivitySnapshot {
+    pub(crate) session: u64,
+    pub(crate) revision: u64,
+    pub(crate) closed: bool,
+    pub(crate) current: Vec<Activity>,
+    pub(crate) recent: Vec<Activity>,
+    pub(crate) lookups: LookupSummary,
+    pub(crate) omitted: u64,
+    pub(crate) overwritten: u64,
+}
+
 #[derive(Clone)]
 pub(crate) struct ActivityInbox(Arc<Channel>);
 
 impl ActivityInbox {
+    pub(crate) fn snapshot(&self) -> ActivitySnapshot {
+        self.read_snapshot(None).expect("initial snapshot")
+    }
+
+    pub(crate) fn snapshot_if_changed(
+        &self,
+        previous: &ActivitySnapshot,
+    ) -> Option<ActivitySnapshot> {
+        self.read_snapshot(Some(previous))
+    }
+
+    fn read_snapshot(&self, previous: Option<&ActivitySnapshot>) -> Option<ActivitySnapshot> {
+        let latest = self.0.latest.lock().unwrap_or_else(|e| e.into_inner());
+        let revision = latest
+            .next_update
+            .saturating_add(latest.lookups.total)
+            .saturating_add(latest.omitted)
+            .saturating_add(u64::from(latest.closed));
+        if previous.is_some_and(|previous| previous.revision == revision) {
+            return None;
+        }
+        Some(ActivitySnapshot {
+            session: self.0.label,
+            revision,
+            closed: latest.closed,
+            current: latest.active.clone(),
+            recent: latest
+                .updates
+                .snapshot()
+                .into_iter()
+                .filter(|record| !matches!(record.state, State::Running | State::WaitingForMutex))
+                .collect(),
+            lookups: latest.lookups,
+            omitted: latest.omitted,
+            overwritten: latest.overwritten,
+        })
+    }
+
     pub(crate) fn new(scope: Scope) -> Self {
         static NEXT_SCOPE: AtomicU64 = AtomicU64::new(1);
         Self(Arc::new(Channel {
@@ -241,6 +293,8 @@ impl ActivityInbox {
                 lookups_notified_at: None,
                 next_update: 0,
                 diagnostic_cursor: 0,
+                diagnostic_omitted: 0,
+                diagnostic_overwritten: 0,
                 diagnostic_lookups: LookupSummary::default(),
                 next_lookup: 0,
                 lookups_in_flight: Vec::with_capacity(LOOKUP_LIMIT),
@@ -702,12 +756,16 @@ impl Channel {
     fn flush(&self) {
         let (records, omitted, lookups, diagnostic_lookups, overwritten, cursor) = {
             let mut latest = self.latest.lock().unwrap_or_else(|e| e.into_inner());
+            let omitted = latest.omitted - latest.diagnostic_omitted;
+            let overwritten = latest.overwritten - latest.diagnostic_overwritten;
+            latest.diagnostic_omitted = latest.omitted;
+            latest.diagnostic_overwritten = latest.overwritten;
             (
                 latest.updates.snapshot(),
-                std::mem::take(&mut latest.omitted),
+                omitted,
                 latest.lookups,
                 latest.diagnostic_lookups,
-                std::mem::take(&mut latest.overwritten),
+                overwritten,
                 latest.diagnostic_cursor,
             )
         };

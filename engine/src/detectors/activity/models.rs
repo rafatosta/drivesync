@@ -134,6 +134,7 @@ impl Details {
 
 #[derive(Debug, Clone)]
 pub(crate) struct Activity {
+    pub(crate) generation: ActivityId,
     pub(crate) id: ActivityId,
     pub(crate) parent: Option<ActivityId>,
     pub(crate) origin: Origin,
