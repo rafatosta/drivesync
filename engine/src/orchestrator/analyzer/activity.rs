@@ -407,6 +407,16 @@ impl ActivityInbox {
         (decision, completion)
     }
 
+    #[cfg(test)]
+    pub(in crate::orchestrator) fn test_active_analysis(
+        &self,
+        file: &File,
+        display: SynchronizationItem,
+    ) -> impl Drop + '_ {
+        self.begin(file, display, ActivityContext::default())
+            .expect("matching scope")
+    }
+
     fn begin(
         &self,
         file: &File,

@@ -17,6 +17,7 @@ struct Node {
     purpose: ActionKind,
     direction: Option<Direction>,
     item_kind: Option<FileKind>,
+    analysis_origin: Option<crate::models::ObservationOrigin>,
     step: Step,
 }
 type Nodes = BTreeMap<ActivityKey, Node>;
@@ -51,6 +52,7 @@ impl Input<'_> {
             purpose,
             direction: None,
             item_kind: None,
+            analysis_origin: None,
             step: Step {
                 id: StepId {
                     activity: id,
@@ -79,10 +81,11 @@ impl Input<'_> {
                     .dispatch
                     .as_ref()
                     .map_or(ActionKind::UpdateInformation, |d| operation(d.action).0),
-                StepKind::Apply,
+                StepKind::Dispatch,
             ),
-            SourceUpdate => (ActionKind::Verify, StepKind::ReadInformation),
-            Refresh | Evaluation => (ActionKind::Verify, StepKind::Confirm),
+            SourceUpdate => (ActionKind::Verify, StepKind::UpdateStatus),
+            Refresh => (ActionKind::Verify, StepKind::RequestObservation),
+            Evaluation => (ActionKind::Verify, StepKind::Confirm),
             ConflictPersistence => (ActionKind::RecordConflict, StepKind::Persist),
         };
         let mut n = self.node(
@@ -259,6 +262,7 @@ impl Input<'_> {
                 .as_ref()
                 .and_then(|r| self.reference(&r.0));
             n.item_kind = a.item.kind;
+            n.analysis_origin = Some(a.item.origin);
             add(n);
         }
         let work = &self.0.work;
@@ -488,6 +492,7 @@ impl Input<'_> {
                     .item
                     .clone()
                     .or_else(|| group.iter().find_map(|(_, n)| n.step.item.clone())),
+                analysis_origin: group.iter().find_map(|(_, n)| n.analysis_origin),
                 item_kind: root
                     .item_kind
                     .or_else(|| group.iter().find_map(|(_, n)| n.item_kind)),
@@ -679,6 +684,8 @@ pub(crate) fn project_root(root: &c::RootSnapshot, previous: Option<&RootView>) 
         progress.coverage = Coverage::Partial;
     }
     RootView {
+        updated: root.at,
+        audit_in_progress: root.audit_running,
         account: root.scope.account.clone(),
         root: root.scope.root.clone(),
         session: root.session,
@@ -700,6 +707,8 @@ pub(crate) fn project_root(root: &c::RootSnapshot, previous: Option<&RootView>) 
             .collect(),
         recent: input.results(),
         audit: root.audit.as_ref().map(|p| AuditHorizon {
+            current: fresh.is_some()
+                && !matches!(lifecycle, Lifecycle::Closed | Lifecycle::Stopping),
             epoch: p.audit.epoch,
             capture_revision: p.horizon,
             checked: p.requested,

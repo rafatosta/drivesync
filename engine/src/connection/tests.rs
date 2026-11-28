@@ -1842,7 +1842,8 @@ async fn download_refreshes_both_sources_without_restarting_the_google_cursor() 
         stale_view.state.convergence,
         crate::sync_view::Convergence::Stale
     );
-    assert!(stale_view.audit.unwrap().complete);
+    let proof = stale_view.audit.unwrap();
+    assert!(proof.complete && !proof.current);
     stale.audit_running = true;
     assert_eq!(
         crate::sync_view::project_root(&stale, None)
@@ -2000,4 +2001,35 @@ async fn public_view_publication_cost() {
             times[3], times[0], times[6]
         );
     }
+    // Measure cross-executor notification separately from the inline cursor reads above.
+    let mut cursor = engine
+        .subscribe_account_synchronization_view(&seeds[0].scope.account)
+        .unwrap();
+    let (received, mut acknowledgements) = tokio::sync::mpsc::channel(1);
+    let reader = engine.runtime().spawn(async move {
+        let mut latencies = Vec::new();
+        for _ in 0..256 {
+            let value = cursor.changed().await.unwrap();
+            latencies.push(value.root.as_ref().unwrap().updated.elapsed().as_nanos());
+            received.send(()).await.unwrap();
+        }
+        latencies.sort_unstable();
+        latencies
+    });
+    for _ in 0..256 {
+        seeds[0].revision += 1;
+        seeds[0].at = Instant::now();
+        engine.inner.views.publish(
+            AccountSnapshot {
+                root: Arc::new(seeds[0].clone()),
+            },
+            false,
+        );
+        acknowledgements.recv().await.unwrap();
+    }
+    let latency = reader.await.unwrap();
+    eprintln!(
+        "cross-executor publication latency: {} ns median, {} ns p95",
+        latency[128], latency[243]
+    );
 }

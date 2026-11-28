@@ -416,7 +416,9 @@ async fn public_actions_follow_receipts_and_explicit_parents_across_modules() {
         orchestrator::{consolidation as c, AnalyzerInbox, OrchestratorConfig},
         sync_view as v, StartSynchronizationRequest, SynchronizationItem, SynchronizationState,
     };
-    let config = config("account", "root");
+    let mut file = crate::orchestrator::analyzer::tests::fixture();
+    file.observations.latest_origin = crate::models::ObservationOrigin::Local;
+    let config = config(&file.identity.account_id.0, &file.identity.sync_root_id.0);
     let scope = Scope {
         account: config.account_id.clone(),
         root: config.sync_root_id.clone(),
@@ -439,12 +441,13 @@ async fn public_actions_follow_receipts_and_explicit_parents_across_modules() {
         root: Some(scope.root.clone()),
     });
     let operations = ActivityInbox::for_config(&config);
+    let analyzer = AnalyzerInbox::new(scope);
     let (mut consolidator, read) = c::Consolidator::new(
         coordinator.clone(),
         detectors.clone(),
         operations.clone(),
         inventory.clone(),
-        AnalyzerInbox::new(scope),
+        analyzer.clone(),
     );
     let mut sample = || {
         consolidator.publish(c::Lifecycle::Active, Some(0), SynchronizationState::Running);
@@ -473,12 +476,14 @@ async fn public_actions_follow_receipts_and_explicit_parents_across_modules() {
     assert_eq!(scan.current_step().unwrap().kind, v::StepKind::ReadRemote);
     assert_eq!(scan.progress.quantities[1].processed, 101);
     assert_eq!(scan.progress.quantities[0].processed, 836);
-    let analysis = remote.publisher().begin(
-        d::Origin::Shared,
-        None,
-        d::Phase::Contextualize,
-        d::State::Running,
-        Default::default(),
+    let analysis = analyzer.test_active_analysis(
+        &file,
+        SynchronizationItem {
+            item_id: file.identity.item_id.clone(),
+            local_path: file.local.path.clone(),
+            display_name: None,
+            remote_id: None,
+        },
     );
     for (op, phase, kind, name, processed, total) in [
         (
@@ -540,6 +545,11 @@ async fn public_actions_follow_receipts_and_explicit_parents_across_modules() {
                     transfer.progress(Progress::Bytes(bytes), true);
                     let transferring = sample();
                     assert_eq!(transferring.actions.len(), 3);
+                    assert!(transferring
+                        .actions
+                        .iter()
+                        .any(|a| a.kind == v::ActionKind::Analyze
+                            && a.analysis_origin == Some(crate::models::ObservationOrigin::Local)));
                     let action = transferring.featured.unwrap();
                     assert_eq!(action.id, id);
                     assert_eq!(action.kind, kind);

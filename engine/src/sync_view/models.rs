@@ -70,6 +70,7 @@ categories!(StepKind {
     CheckAccess => "step.check-access", CheckIdentity => "step.check-identity", CheckDestination => "step.check-destination",
     CheckPreconditions => "step.check-preconditions", Analyze => "step.analyze", PrepareTransfer => "step.prepare-transfer",
     Transfer => "step.transfer", Hash => "step.hash", VerifyIntegrity => "step.verify-integrity",
+    Dispatch => "step.dispatch", UpdateStatus => "step.update-status", RequestObservation => "step.request-observation",
     Apply => "step.apply", Publish => "step.publish", Persist => "step.persist", Confirm => "step.confirm",
     CheckPriorEffect => "step.check-prior-effect", Recover => "step.recover", ResolveParents => "step.resolve-parents",
     AwaitConfirmation => "step.await-confirmation", AwaitResource => "step.await-resource",
@@ -218,6 +219,8 @@ pub struct Action {
     pub kind: ActionKind,
     pub item: Option<SynchronizationItem>,
     pub item_kind: Option<FileKind>,
+    /// Source of the item currently submitted to analysis.
+    pub analysis_origin: Option<crate::models::ObservationOrigin>,
     pub direction: Option<Direction>,
     pub state: ActivityState,
     pub started: Instant,
@@ -321,6 +324,8 @@ pub struct State {
 #[derive(Debug, Clone)]
 /// Last successful audit, retained as history when its capture revision or effect epoch expires.
 pub struct AuditHorizon {
+    /// Both the capture revision and effect epoch still match this root sample.
+    pub current: bool,
     pub epoch: u64,
     pub capture_revision: u64,
     pub checked: Instant,
@@ -340,6 +345,9 @@ pub struct UnattachedStep {
 #[derive(Debug, Clone)]
 /// Immutable sample for a configured synchronization scope. Revision restarts with the session.
 pub struct RootView {
+    /// Time of the source publication, on the process monotonic clock.
+    pub updated: Instant,
+    pub audit_in_progress: bool,
     pub root: SyncRootId,
     pub account: AccountId,
     pub session: u64,

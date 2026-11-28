@@ -34,8 +34,9 @@ pub(super) fn operation_step(phase: o::Phase) -> StepKind {
         RecordIntent | PersistEffect | Checkpoint | CheckpointTransfer | RecordConflict => {
             S::Persist
         }
-        Dispatch | WriteLocal | CopyLocal | CreateDirectory | ReplaceLocal | MoveLocal
-        | ArchiveConflict | Trash => S::Apply,
+        Dispatch => S::Dispatch,
+        WriteLocal | CopyLocal | CreateDirectory | ReplaceLocal | MoveLocal | ArchiveConflict
+        | Trash => S::Apply,
         VerifyEffect | Confirm => S::Confirm,
         ReadRecovery | Reconcile => S::CheckPriorEffect,
         Resume => S::Recover,

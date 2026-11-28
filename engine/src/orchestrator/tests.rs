@@ -1334,9 +1334,12 @@ async fn unresolved_conflict_coexists_with_an_independent_plan() {
         algorithm: "sha256".into(),
         value: "divergent-content".into(),
     });
+    let mut other_conflict = conflicting.clone();
+    other_conflict.identity.item_id = Some(crate::models::ItemId("second-conflict".into()));
     handle.submit(conflicting).await.unwrap();
+    handle.submit(other_conflict).await.unwrap();
     let blocked = consolidated_when(handle.subscribe_snapshots(), |snapshot| {
-        snapshot.work.blocked_count == 1
+        snapshot.work.blocked_count == 2
     })
     .await;
     assert_eq!(blocked.queued_commands, Some(0));
@@ -1358,7 +1361,7 @@ async fn unresolved_conflict_coexists_with_an_independent_plan() {
         public.state.summary,
         crate::sync_view::Summary::Synchronizing
     );
-    assert_eq!(public.state.attention.conflicts, 1);
+    assert_eq!(public.state.attention.conflicts, 2);
     assert_eq!(public.pending[0].item.item_id, Some(conflicted_id.clone()));
     assert_eq!(running.work.pending, blocked.work.pending);
     assert_ne!(
@@ -1366,6 +1369,22 @@ async fn unresolved_conflict_coexists_with_an_independent_plan() {
         Some(&conflicted_id)
     );
     assert_eq!(running.work.plan.as_ref().unwrap().awaiting_dependency, 1);
+    pause.release.notify_one();
+    let uploading = consolidated_when(handle.subscribe_snapshots(), |s| {
+        s.work.plan.as_ref().is_some_and(|p| p.executing_step == 2)
+            && s.operations.value.as_ref().unwrap().current.len() == 2
+    })
+    .await;
+    let public = crate::sync_view::project_root(&uploading, Some(&public));
+    assert_eq!(
+        public.featured.unwrap().kind,
+        crate::sync_view::ActionKind::Upload
+    );
+    assert_eq!(public.state.attention.conflicts, 2);
+    assert_eq!(
+        public.state.summary,
+        crate::sync_view::Summary::Synchronizing
+    );
     let stop = handle.stop();
     tokio::pin!(stop);
     tokio::select! {
