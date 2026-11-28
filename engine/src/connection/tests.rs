@@ -1000,6 +1000,11 @@ async fn disconnect_stops_the_account_worker_without_touching_local_files() {
         .subscribe_synchronization(account.id.clone())
         .await
         .unwrap();
+    let mut global = fixture.engine.subscribe_synchronization_view();
+    let mut scoped = fixture
+        .engine
+        .subscribe_account_synchronization_view(&account.id)
+        .unwrap();
     fixture
         .engine
         .disconnect_account(RemoveAccountRequest {
@@ -1007,6 +1012,12 @@ async fn disconnect_stops_the_account_worker_without_touching_local_files() {
         })
         .await
         .unwrap();
+    assert!(global.changed().await.unwrap().accounts.is_empty());
+    assert_eq!(
+        scoped.changed().await.unwrap().state.lifecycle,
+        crate::sync_view::Lifecycle::Closed
+    );
+    assert!(scoped.changed().await.is_none());
     assert_eq!(
         subscription.changed().await.unwrap().state,
         crate::SynchronizationState::Stopped
@@ -1070,7 +1081,18 @@ async fn synchronization_subscription_and_lifecycle_work_without_a_caller_runtim
     let engine = fixture.engine.clone();
     std::thread::spawn(move || {
         assert!(tokio::runtime::Handle::try_current().is_err());
+        let mut global = engine.subscribe_synchronization_view();
+        let mut account_view = engine
+            .subscribe_account_synchronization_view(&account.id)
+            .unwrap();
+        let first = account_view.current();
+        assert_eq!(
+            first.state.lifecycle,
+            crate::sync_view::Lifecycle::NotStarted
+        );
         block_on(engine.start_synchronization(request)).unwrap();
+        assert!(block_on(account_view.changed()).unwrap().revision > first.revision);
+        assert_eq!(block_on(global.changed()).unwrap().active_accounts, 1);
         let mut subscription =
             block_on(engine.subscribe_synchronization(account.id.clone())).unwrap();
         assert_eq!(
@@ -1078,6 +1100,10 @@ async fn synchronization_subscription_and_lifecycle_work_without_a_caller_runtim
             crate::SynchronizationState::Waiting
         );
         block_on(engine.stop_synchronization(account.id)).unwrap();
+        assert_eq!(
+            block_on(account_view.changed()).unwrap().state.lifecycle,
+            crate::sync_view::Lifecycle::Closed
+        );
         assert_eq!(
             block_on(subscription.changed()).unwrap().state,
             crate::SynchronizationState::Stopped
@@ -1092,8 +1118,17 @@ async fn active_account_scopes_reject_overlapping_local_trees_and_stop_independe
     let mut responses = replies("scope-a");
     responses.extend(replies("scope-b"));
     let fixture = Fixture::new(responses).await;
+    let mut roster = fixture.engine.subscribe_synchronization_view();
+    assert!(roster.current().accounts.is_empty());
     let account_a = fixture.connected().await;
+    assert_eq!(roster.changed().await.unwrap().accounts.len(), 1);
     let account_b = fixture.connected().await;
+    let configured = roster.changed().await.unwrap();
+    assert_eq!(configured.accounts.len(), 2);
+    assert_eq!(
+        configured.state.summary,
+        crate::sync_view::Summary::NotStarted
+    );
     let root_a = fixture.sync_request(&account_a);
     fixture
         .engine
@@ -1124,6 +1159,22 @@ async fn active_account_scopes_reject_overlapping_local_trees_and_stop_independe
     root_b.local_root = fixture.directory.join("independent-root");
     std::fs::create_dir(&root_b.local_root).unwrap();
     fixture.engine.start_synchronization(root_b).await.unwrap();
+    let mut slow = fixture
+        .engine
+        .subscribe_account_synchronization_view(&account_a.id)
+        .unwrap();
+    let old = slow.current();
+    let other = fixture
+        .engine
+        .account_synchronization_view(&account_b.id)
+        .unwrap();
+    let global = fixture.engine.synchronization_view();
+    assert_eq!(global.active_accounts, 2);
+    assert_ne!(
+        global.state.convergence,
+        crate::sync_view::Convergence::Confirmed
+    );
+    assert!(Arc::ptr_eq(&global.accounts[&account_b.id], &other));
     let active = fixture.engine.synchronization_snapshots().await;
     assert_eq!(active.accounts.len(), 2);
     let a = &active.accounts[&account_a.id].root;
@@ -1158,6 +1209,12 @@ async fn active_account_scopes_reject_overlapping_local_trees_and_stop_independe
     assert_eq!(stopped.accounts[&account_b.id].root.session, b.session);
     fixture.engine.start_synchronization(root_a).await.unwrap();
     let restarted = fixture.engine.synchronization_snapshots().await;
+    let newest = slow.changed().await.unwrap();
+    assert!(newest.revision > old.revision);
+    assert_ne!(
+        newest.root.as_ref().unwrap().session,
+        old.root.as_ref().unwrap().session
+    );
     let replacement = &restarted.accounts[&account_a.id].root;
     assert_eq!(replacement.scope, a.scope);
     assert_ne!(replacement.session, a.session);
@@ -1759,6 +1816,40 @@ async fn download_refreshes_both_sources_without_restarting_the_google_cursor() 
     .await
     .expect("positive audit was not consolidated");
     assert_eq!(confirmed.audit.as_ref().unwrap().audit.converged_items, 1);
+    let mut views = fixture.engine.subscribe_synchronization_view();
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        while views.current().state.convergence != crate::sync_view::Convergence::Confirmed {
+            views.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("consumer did not receive the audited horizon");
+    assert_eq!(
+        views.current().accounts[&account.id]
+            .root
+            .as_ref()
+            .unwrap()
+            .audit
+            .as_ref()
+            .unwrap()
+            .converged_items,
+        1
+    );
+    let mut stale = (*worker.snapshot()).clone();
+    stale.horizon += 1;
+    let stale_view = crate::sync_view::project_root(&stale, None);
+    assert_eq!(
+        stale_view.state.convergence,
+        crate::sync_view::Convergence::Stale
+    );
+    assert!(stale_view.audit.unwrap().complete);
+    stale.audit_running = true;
+    assert_eq!(
+        crate::sync_view::project_root(&stale, None)
+            .state
+            .convergence,
+        crate::sync_view::Convergence::Checking
+    );
     fixture
         .engine
         .stop_synchronization(account.id)
@@ -1783,4 +1874,130 @@ async fn download_refreshes_both_sources_without_restarting_the_google_cursor() 
     assert!(requests
         .iter()
         .any(|r| r.target.contains("/changes?") && r.target.contains("pageToken=initial")));
+}
+
+#[tokio::test]
+#[ignore = "manual timing fixture for shared public account and Engine publications"]
+async fn public_view_publication_cost() {
+    use crate::{
+        activity::{ActivityId, ActivityModule, ActivityReference},
+        models::OperationAction,
+        orchestrator::consolidation as c,
+        sync_view::project_root,
+    };
+    use std::{hint::black_box, time::Instant};
+    use synchronization::AccountSnapshot;
+    let mut replies_a = replies("public-cost-a");
+    replies_a.extend(replies("public-cost-b"));
+    let fixture = Fixture::new(replies_a).await;
+    let engine = &fixture.engine;
+    let mut seeds = Vec::new();
+    for n in 0..2 {
+        let account = fixture.connected().await;
+        let mut request = fixture.sync_request(&account);
+        request.local_root = fixture.directory.join(format!("cost-scope-{n}"));
+        std::fs::create_dir_all(&request.local_root).unwrap();
+        engine.start_synchronization(request).await.unwrap();
+        engine
+            .stop_synchronization(account.id.clone())
+            .await
+            .unwrap();
+        let inputs = engine.synchronization_snapshots().await;
+        let mut root = (*inputs.accounts[&account.id].root).clone();
+        root.lifecycle = c::Lifecycle::Active;
+        root.state = c::FunctionalState::WorkPending;
+        root.coordination = Some(c::Coordination {
+            identity: ActivityReference {
+                module: ActivityModule::Orchestrator,
+                producer: root.session,
+                session: root.session,
+                account: account.id,
+                root: Some(root.scope.root.clone()),
+                id: ActivityId(5000),
+            },
+            correlation: None,
+            phase: c::Phase::Execution,
+            started: Instant::now(),
+            ended: None,
+            dispatch: Some(c::Dispatch {
+                id: crate::models::Id("test-execution".into()),
+                action: OperationAction::Download,
+                item: crate::SynchronizationItem {
+                    item_id: None,
+                    local_path: None,
+                    display_name: Some("measured.bin".into()),
+                    remote_id: None,
+                },
+                kind: None,
+                outcome: None,
+            }),
+        });
+        seeds.push(root);
+    }
+    const N: usize = 2048;
+    for (mode, account_cursors, global_cursors, read) in [
+        ("projection only", 0, 0, false),
+        ("published without consumers", 0, 0, false),
+        ("one account", 1, 0, true),
+        ("one global", 0, 1, true),
+        ("four account and four global", 4, 4, true),
+        ("eight slow cursors", 4, 4, false),
+    ] {
+        let mut accounts: Vec<_> = (0..account_cursors)
+            .map(|i| {
+                engine
+                    .subscribe_account_synchronization_view(&seeds[i % 2].scope.account)
+                    .unwrap()
+            })
+            .collect();
+        let mut global: Vec<_> = (0..global_cursors)
+            .map(|_| engine.subscribe_synchronization_view())
+            .collect();
+        let mut times = Vec::new();
+        for trial in 0..8 {
+            let before = engine.synchronization_view().revision;
+            let start = Instant::now();
+            for i in 0..N {
+                let seed = &mut seeds[i % 2];
+                seed.revision += 1;
+                if mode == "projection only" {
+                    black_box(project_root(seed, None));
+                } else {
+                    engine.inner.views.publish(
+                        AccountSnapshot {
+                            root: Arc::new(seed.clone()),
+                        },
+                        false,
+                    );
+                    if read {
+                        for (j, sub) in accounts.iter_mut().enumerate() {
+                            if j % 2 == i % 2 {
+                                black_box(sub.changed().await.unwrap());
+                            }
+                        }
+                        for sub in &mut global {
+                            black_box(sub.changed().await.unwrap());
+                        }
+                    }
+                }
+            }
+            if trial > 0 {
+                times.push(start.elapsed().as_nanos() / N as u128);
+            }
+            if mode != "projection only" {
+                assert_eq!(engine.synchronization_view().revision - before, N as u64);
+            }
+            for sub in &mut global {
+                assert_eq!(
+                    sub.current().revision,
+                    engine.synchronization_view().revision
+                );
+            }
+        }
+        times.sort_unstable();
+        eprintln!(
+            "{mode}: {} ns/update median ({}..{}, two accounts, seven trials)",
+            times[3], times[0], times[6]
+        );
+    }
 }

@@ -406,3 +406,229 @@ async fn analyzer_correlation_is_distinct_from_the_inventory_parent() {
         .iter()
         .all(|event| event.correlation.as_ref() == Some(&correlation)));
 }
+
+/// Drive the real reporting inboxes at deliberate observation boundaries without timing sleeps.
+#[tokio::test]
+async fn public_actions_follow_receipts_and_explicit_parents_across_modules() {
+    use crate::{
+        detectors::activity as d,
+        inventory::activity as i,
+        orchestrator::{consolidation as c, AnalyzerInbox, OrchestratorConfig},
+        sync_view as v, StartSynchronizationRequest, SynchronizationItem, SynchronizationState,
+    };
+    let config = config("account", "root");
+    let scope = Scope {
+        account: config.account_id.clone(),
+        root: config.sync_root_id.clone(),
+    };
+    let coordinator = c::Coordinator::new(&OrchestratorConfig {
+        provider_id: config.provider_id.clone(),
+        sync_root_id: scope.root.clone(),
+        roots: StartSynchronizationRequest {
+            account_id: scope.account.clone(),
+            local_root: config.local_root.clone(),
+            remote_root_id: config.remote_root_id.clone(),
+        },
+        expected_root_identity: None,
+        trash_propagation_authorized: false,
+        initial_association_authorized: false,
+    });
+    let detectors = d::ActivityInbox::test_scope(scope.clone());
+    let inventory = i::ActivityInbox::new(i::Scope {
+        account: scope.account.clone(),
+        root: Some(scope.root.clone()),
+    });
+    let operations = ActivityInbox::for_config(&config);
+    let (mut consolidator, read) = c::Consolidator::new(
+        coordinator.clone(),
+        detectors.clone(),
+        operations.clone(),
+        inventory.clone(),
+        AnalyzerInbox::new(scope),
+    );
+    let mut sample = || {
+        consolidator.publish(c::Lifecycle::Active, Some(0), SynchronizationState::Running);
+        v::project_root(&read.latest(), None)
+    };
+    assert_eq!(sample().state.convergence, v::Convergence::Unverified);
+    let remote = detectors.test_source(d::Source::Remote);
+    let scanning = remote.publisher().begin(
+        d::Origin::Remote,
+        None,
+        d::Phase::Collect,
+        d::State::Running,
+        d::Details {
+            progress: [
+                Some(d::Progress::new(d::Unit::ItemsCollected, 836, None)),
+                Some(d::Progress::new(d::Unit::PagesReceived, 101, None)),
+                None,
+                None,
+                None,
+            ],
+            ..Default::default()
+        },
+    );
+    let scan = sample().featured.unwrap();
+    assert_eq!(scan.kind, v::ActionKind::CheckRemote);
+    assert_eq!(scan.current_step().unwrap().kind, v::StepKind::ReadRemote);
+    assert_eq!(scan.progress.quantities[1].processed, 101);
+    assert_eq!(scan.progress.quantities[0].processed, 836);
+    let analysis = remote.publisher().begin(
+        d::Origin::Shared,
+        None,
+        d::Phase::Contextualize,
+        d::State::Running,
+        Default::default(),
+    );
+    for (op, phase, kind, name, processed, total) in [
+        (
+            OperationAction::Download,
+            Phase::Download,
+            v::ActionKind::Download,
+            "report.pdf",
+            64,
+            100,
+        ),
+        (
+            OperationAction::Upload,
+            Phase::Upload,
+            v::ActionKind::Upload,
+            "video.mp4",
+            128,
+            256,
+        ),
+    ] {
+        let dispatch = coordinator.begin_with_dispatch(
+            c::Phase::Execution,
+            None,
+            Some(c::Dispatch {
+                id: Id("attempt".into()),
+                action: op,
+                item: SynchronizationItem {
+                    item_id: Some(ItemId("item".into())),
+                    local_path: None,
+                    display_name: Some(name.into()),
+                    remote_id: None,
+                },
+                kind: None,
+                outcome: None,
+            }),
+        );
+        let context = ActivityContext {
+            parent: Some(dispatch.identity.clone()),
+            correlation: None,
+        };
+        let id = sample().featured.unwrap().id;
+        operations
+            .observe_with_context(context, async {
+                let mut root = Span::execution(
+                    &config,
+                    Kind::Execute(op),
+                    Some(&Id("attempt".into())),
+                    Some(&ItemId("item".into())),
+                    Phase::Prepare,
+                );
+                root.within(async {
+                    let mut transfer = Span::start(phase, State::Running);
+                    let bytes = Bytes {
+                        total: Some(total * 1_000_000),
+                        received: (op == OperationAction::Download)
+                            .then_some(processed * 1_000_000),
+                        submitted: (op == OperationAction::Upload).then_some(processed * 1_000_000),
+                        ..Default::default()
+                    };
+                    transfer.progress(Progress::Bytes(bytes), true);
+                    let transferring = sample();
+                    assert_eq!(transferring.actions.len(), 3);
+                    let action = transferring.featured.unwrap();
+                    assert_eq!(action.id, id);
+                    assert_eq!(action.kind, kind);
+                    assert_eq!(
+                        action.item.as_ref().unwrap().display_name.as_deref(),
+                        Some(name)
+                    );
+                    assert_eq!(
+                        action
+                            .current_step()
+                            .unwrap()
+                            .progress
+                            .primary
+                            .unwrap()
+                            .processed,
+                        processed * 1_000_000
+                    );
+                    assert_eq!(
+                        action.current_step().unwrap().progress.coverage,
+                        v::Coverage::Determined
+                    );
+                    transfer.phase(phase, State::Waiting(Wait::Response));
+                    assert_eq!(
+                        sample().featured.unwrap().state,
+                        v::ActivityState::Waiting(v::WaitReason::Response)
+                    );
+                    transfer.phase(phase, State::Running);
+                    assert_eq!(sample().featured.unwrap().id, id);
+                    transfer.finish(Outcome::Complete);
+                    let mut verify = Span::start(Phase::VerifyContent, State::Running);
+                    let verifying = sample().featured.unwrap();
+                    assert_eq!(verifying.id, id);
+                    assert_eq!(
+                        verifying.current_step().unwrap().kind,
+                        v::StepKind::VerifyIntegrity
+                    );
+                    assert!(verifying.last_transfer.is_some());
+                    verify.finish(Outcome::Complete);
+                    let persist = Span::start(Phase::PersistEffect, State::Running);
+                    let mut writing = inventory
+                        .write(
+                            i::Origin::Operations,
+                            i::Persistence::OperationEffect,
+                            persist.activity_context().as_ref(),
+                        )
+                        .unwrap();
+                    writing.phase(i::Phase::Commit, i::State::Running);
+                    let correlation_only = ActivityContext {
+                        parent: None,
+                        correlation: Some(CorrelationReference(dispatch.identity.clone())),
+                    };
+                    let peer = inventory
+                        .enumerate(i::Origin::Detectors, Some(&correlation_only))
+                        .unwrap();
+                    let saving = sample();
+                    assert_eq!(saving.actions.len(), 4);
+                    assert!(saving
+                        .actions
+                        .iter()
+                        .any(|a| a.related == Some(id) && a.id != id));
+                    let action = saving.featured.unwrap();
+                    assert_eq!(action.id, id);
+                    assert_eq!(action.steps.len(), 4);
+                    assert_eq!(action.current_step().unwrap().kind, v::StepKind::Persist);
+                    assert_eq!(action.progress.coverage, v::Coverage::Indeterminate);
+                    drop(peer);
+                    writing.finish(i::State::Complete);
+                })
+                .await;
+                root.finish(Outcome::Complete);
+            })
+            .await;
+        dispatch.finish_dispatch(true, crate::orchestrator::DispatchStatus::Succeeded);
+        let terminal = sample();
+        assert!(terminal
+            .recent
+            .iter()
+            .any(|r| r.id == id && r.outcome == v::Outcome::Confirmed));
+        assert_ne!(terminal.state.convergence, v::Convergence::Confirmed);
+    }
+    drop(analysis);
+    drop(scanning);
+    let recovery = coordinator.begin(c::Phase::Recovery, None);
+    let recover = sample().featured.unwrap();
+    assert_eq!(recover.kind, v::ActionKind::Recover);
+    assert_eq!(
+        recover.current_step().unwrap().kind,
+        v::StepKind::CheckPriorEffect
+    );
+    drop(recovery);
+    assert!(sample().actions.is_empty());
+}

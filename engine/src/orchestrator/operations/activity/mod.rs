@@ -12,7 +12,7 @@ use crate::{
     inventory::models::{InventoryWriteResult, WriteStatus},
     models::{Id, ItemId},
 };
-pub(in crate::orchestrator) use models::*;
+pub(crate) use models::*;
 use std::{
     future::Future,
     io::Write,
@@ -74,6 +74,8 @@ impl Channel {
         match sample.value {
             Update::Phase(phase, state) => {
                 if record.phase != phase {
+                    record.phase_started = sample.at;
+                    record.transition += 1;
                     record.progress = None;
                     record.receipt = None;
                     record.last_wait = None;
@@ -576,6 +578,8 @@ impl Span {
             receipt: None,
             sequence: 0,
             started: now,
+            phase_started: now,
+            transition: 0,
             updated: now,
             last_wait: None,
             trace: true,

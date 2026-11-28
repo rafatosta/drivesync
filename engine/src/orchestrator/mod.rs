@@ -5,6 +5,9 @@ use consolidation::{Consolidator, Coordinator, OperationCounts, Phase, Plan, Sna
 mod evidence;
 mod models;
 mod operations;
+pub(crate) use operations::{
+    activity as operation_activity, models::OperationResultStatus as DispatchStatus,
+};
 mod refresh;
 pub(crate) use crate::detectors::activity::Source;
 use crate::{
@@ -102,7 +105,6 @@ impl OrchestratorHandle {
     pub(crate) fn status(&self) -> SynchronizationStatus {
         self.status.borrow().clone()
     }
-    #[allow(dead_code)] // Available to internal consumers independently of public status.
     pub(crate) fn subscribe_snapshots(&self) -> Snapshots {
         self.snapshots.clone()
     }
@@ -1325,6 +1327,7 @@ impl Orchestrator {
                 Phase::Execution,
                 correlation.clone(),
                 Some(consolidation::Dispatch {
+                    id: execution_id.clone(),
                     action: operation.action,
                     item: item.clone(),
                     kind: match file.local.kind {

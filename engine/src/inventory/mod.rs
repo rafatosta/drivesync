@@ -3,7 +3,7 @@
 //! The Inventory stores facts and transaction revisions only. It does not collect observations,
 //! analyze synchronization, or execute filesystem or provider operations.
 
-mod activity;
+pub(crate) mod activity;
 mod database;
 pub(crate) mod models;
 

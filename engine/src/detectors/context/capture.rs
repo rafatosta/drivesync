@@ -167,16 +167,10 @@ impl Context {
         let unchanged = previous
             .as_ref()
             .is_some_and(|previous| same_evidence(previous, &capture, trace));
-        *previous = Some(capture);
-        let complete_epoch = captures
-            .local
+        let epoch_changed = previous
             .as_ref()
-            .zip(captures.remote.as_ref())
-            .filter(|(local, remote)| {
-                local.coverage == ObservationCoverage::Complete
-                    && remote.coverage == ObservationCoverage::Complete
-            })
-            .map(|(local, remote)| local.collect_epoch.min(remote.collect_epoch));
+            .is_none_or(|p| p.collect_epoch != capture.collect_epoch);
+        *previous = Some(capture);
         if unchanged
             && captures
                 .local
@@ -189,23 +183,17 @@ impl Context {
         {
             if let Some((previous, files)) = &captures.consolidated {
                 if *previous == snapshots {
-                    self.horizon.send_if_modified(|h| {
-                        if h.complete_epoch == complete_epoch {
-                            return false;
-                        }
-                        h.complete_epoch = complete_epoch;
-                        h.revision += 1;
-                        true
-                    });
+                    if epoch_changed {
+                        self.horizon
+                            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }
                     let _sample = crate::performance::Sample::begin("context_capture_reuse");
                     return Ok(captures.republish(files.clone(), trace));
                 }
             }
         }
-        self.horizon.send_modify(|h| {
-            h.revision += 1;
-            h.complete_epoch = complete_epoch;
-        });
+        self.horizon
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         // Per-item cache entries from a previous generation must not survive capture invalidation.
         *trace
             .wait(Resource::Context, || self.cache.lock())

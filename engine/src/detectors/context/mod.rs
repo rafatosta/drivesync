@@ -33,7 +33,7 @@ pub(crate) struct Context {
     cache: std::sync::Mutex<cache::Cache>,
     captures: std::sync::Mutex<capture::Captures>,
     rounds: std::sync::Mutex<()>,
-    pub(super) horizon: tokio::sync::watch::Sender<super::CaptureHorizon>,
+    pub(super) horizon: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl Context {

@@ -6,6 +6,7 @@ mod remote_folders;
 mod scope;
 mod sign_in;
 mod synchronization;
+mod views;
 use crate::{accounts::*, providers::google::*};
 pub use models::*;
 use std::{
@@ -30,6 +31,7 @@ struct Inner {
     client: GoogleDriveClient,
     oauth: Option<GoogleOAuthConfig>,
     ownership: Arc<ConnectionOwnership>,
+    views: Arc<views::Views>,
     attempts: Mutex<HashMap<GoogleSignInId, Arc<sign_in::Attempt>>>,
     synchronization_directory: std::path::PathBuf,
     synchronizations: tokio::sync::Mutex<HashMap<crate::AccountId, synchronization::Session>>,
@@ -153,12 +155,16 @@ impl Engine {
                 let accounts = tokio::task::spawn_blocking(move || Accounts::new(setup))
                     .await
                     .map_err(|_| EngineError::new(EngineErrorKind::Internal))??;
-                Ok::<_, EngineError>((accounts, client, oauth, ownership))
+                let roster = accounts
+                    .list(ListAccountsRequest { provider: None })?
+                    .accounts;
+                Ok::<_, EngineError>((accounts, client, oauth, ownership, roster))
             })
             .await
             .map_err(|_| EngineError::new(EngineErrorKind::Internal))??;
         Ok(Self {
             inner: Arc::new(Inner {
+                views: Arc::new(views::Views::new(initialized.4)),
                 executor,
                 accounts: initialized.0,
                 client: initialized.1,
@@ -223,6 +229,7 @@ impl Engine {
                     .map_err(EngineError::from);
                 if result.is_ok() {
                     sessions.remove(&account_id);
+                    inner.views.remove(&account_id);
                     ownership.synchronization_changed.send_replace(None);
                 }
                 result

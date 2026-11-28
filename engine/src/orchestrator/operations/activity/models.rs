@@ -217,6 +217,8 @@ pub(crate) struct Activity {
     pub(crate) receipt: Option<WriteStatus>,
     pub(crate) sequence: u64,
     pub(crate) started: Instant,
+    pub(crate) phase_started: Instant,
+    pub(crate) transition: u64,
     pub(crate) updated: Instant,
     pub(crate) last_wait: Option<(Wait, Duration)>,
     pub(super) trace: bool,
@@ -224,6 +226,6 @@ pub(crate) struct Activity {
 
 impl Activity {
     pub(crate) fn bytes_per_second(&self) -> Option<u64> {
-        self.progress?.rate(self.started, self.updated)
+        self.progress?.rate(self.phase_started, self.updated)
     }
 }

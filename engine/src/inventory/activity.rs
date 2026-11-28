@@ -134,6 +134,8 @@ pub(crate) struct Activity {
     pub sequence: u64,
     published_order: u64,
     pub started: Instant,
+    pub phase_started: Instant,
+    pub transition: u64,
     pub updated: Instant,
 }
 
@@ -414,6 +416,8 @@ impl ActivityInbox {
             sequence: 0,
             published_order: 0,
             started,
+            phase_started: started,
+            transition: 0,
             updated: now,
         };
         latest.active.push(activity.clone());
@@ -567,6 +571,8 @@ impl ActivityInbox {
                 progress: None,
                 sequence: 0,
                 published_order: 0,
+                phase_started: started,
+                transition: 0,
                 started,
                 updated: now,
             };
@@ -697,6 +703,10 @@ fn finish_locked(
         return false;
     };
     let mut activity = latest.active.remove(index);
+    if activity.phase != phase {
+        activity.phase_started = at;
+        activity.transition += 1;
+    }
     activity.phase = phase;
     activity.state = state;
     activity.progress = progress;
@@ -743,6 +753,10 @@ impl Channel {
         };
         if sample.sequence <= activity.sequence {
             return;
+        }
+        if activity.phase != sample.value.0 {
+            activity.phase_started = sample.at;
+            activity.transition += 1;
         }
         (activity.phase, activity.state, activity.progress) = sample.value;
         activity.sequence = sample.sequence;

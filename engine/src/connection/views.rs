@@ -1,0 +1,214 @@
+//! One account projection per root revision, shared by account and global watch channels.
+use super::{
+    synchronization::{AccountSnapshot, SynchronizationSnapshots},
+    *,
+};
+use crate::{orchestrator::OrchestratorHandle, sync_view::*};
+use std::collections::BTreeMap;
+use tokio::sync::watch;
+
+struct Publications {
+    inputs: SynchronizationSnapshots,
+    accounts: BTreeMap<AccountId, watch::Sender<Arc<AccountView>>>,
+    global: watch::Sender<Arc<EngineView>>,
+}
+
+pub(super) struct Views(Mutex<Publications>);
+impl Views {
+    pub(super) fn new(accounts: Vec<Account>) -> Self {
+        let accounts: BTreeMap<_, _> = accounts
+            .into_iter()
+            .map(|a| {
+                let view = Arc::new(AccountView {
+                    account: a.id.clone(),
+                    revision: 0,
+                    state: inactive(a.state == AccountState::Connected),
+                    root: None,
+                });
+                (a.id, watch::channel(view).0)
+            })
+            .collect();
+        let initial = compose(
+            0,
+            accounts
+                .iter()
+                .map(|(id, s)| (id.clone(), s.borrow().clone()))
+                .collect(),
+            None,
+        );
+        Self(Mutex::new(Publications {
+            inputs: SynchronizationSnapshots {
+                accounts: BTreeMap::new(),
+            },
+            accounts,
+            global: watch::channel(Arc::new(initial)).0,
+        }))
+    }
+    pub(super) fn register(&self, account: &Account) {
+        let mut p = self.0.lock().unwrap();
+        if let Some(s) = p.accounts.get(&account.id) {
+            let view = s.borrow();
+            if view.root.is_some()
+                || view.state.available == (account.state == AccountState::Connected)
+            {
+                return;
+            }
+        }
+        p.inactive(account.id.clone(), account.state == AccountState::Connected);
+    }
+    pub(super) fn failed(&self, id: &AccountId) {
+        let mut p = self.0.lock().unwrap();
+        if p.accounts.contains_key(id) {
+            p.inputs.accounts.remove(id);
+            p.inactive(id.clone(), false);
+        }
+    }
+    pub(super) fn remove(&self, id: &AccountId) {
+        let mut p = self.0.lock().unwrap();
+        p.inputs.accounts.remove(id);
+        if p.accounts.remove(id).is_some() {
+            p.publish_global();
+        }
+    }
+    pub(super) fn bind(self: &Arc<Self>, worker: &OrchestratorHandle) {
+        let mut input = worker.subscribe_snapshots();
+        self.publish(
+            AccountSnapshot {
+                root: input.latest(),
+            },
+            true,
+        );
+        let views = Arc::downgrade(self);
+        tokio::spawn(async move {
+            while let Some(root) = input.changed().await {
+                let closed =
+                    root.lifecycle == crate::orchestrator::consolidation::Lifecycle::Closed;
+                let Some(views) = views.upgrade() else { break };
+                views.publish(AccountSnapshot { root }, false);
+                if closed {
+                    break;
+                }
+            }
+        });
+    }
+    pub(super) fn final_root(&self, worker: &OrchestratorHandle) {
+        self.publish(
+            AccountSnapshot {
+                root: worker.snapshot(),
+            },
+            false,
+        );
+    }
+    pub(super) fn publish(&self, input: AccountSnapshot, bind: bool) {
+        let id = &input.root.scope.account;
+        let snapshot = &input.root;
+        let previous = {
+            let p = self.0.lock().unwrap();
+            if !bind && !p.accepts(&input) {
+                return;
+            }
+            p.accounts
+                .get(id)
+                .and_then(|s| s.borrow().root.clone())
+                .filter(|old| old.session == snapshot.session)
+        };
+        let root = Arc::new(project_root(snapshot, previous.as_deref()));
+        let mut p = self.0.lock().unwrap();
+        if !bind && !p.accepts(&input) {
+            return;
+        }
+        let revision = p.global.borrow().revision + 1;
+        let view = AccountView {
+            account: id.clone(),
+            revision,
+            state: root.state.clone(),
+            root: Some(root),
+        };
+        p.inputs.accounts.insert(id.clone(), input);
+        p.publish_account(view);
+    }
+    #[cfg(test)]
+    pub(super) fn inputs(&self) -> SynchronizationSnapshots {
+        self.0.lock().unwrap().inputs.clone()
+    }
+}
+impl Publications {
+    fn accepts(&self, input: &AccountSnapshot) -> bool {
+        self.inputs
+            .accounts
+            .get(&input.root.scope.account)
+            .is_some_and(|old| {
+                old.root.session == input.root.session && old.root.revision < input.root.revision
+            })
+    }
+    fn inactive(&mut self, account: AccountId, available: bool) {
+        let revision = self.global.borrow().revision + 1;
+        self.publish_account(AccountView {
+            account,
+            revision,
+            state: inactive(available),
+            root: None,
+        });
+    }
+    fn publish_account(&mut self, view: AccountView) {
+        let id = view.account.clone();
+        let value = Arc::new(view);
+        if let Some(sender) = self.accounts.get(&id) {
+            sender.send_replace(value);
+        } else {
+            self.accounts.insert(id, watch::channel(value).0);
+        }
+        self.publish_global();
+    }
+    fn publish_global(&self) {
+        let old = self.global.borrow().clone();
+        let accounts = self
+            .accounts
+            .iter()
+            .map(|(id, s)| (id.clone(), s.borrow().clone()))
+            .collect();
+        self.global.send_replace(Arc::new(compose(
+            old.revision + 1,
+            accounts,
+            old.featured.as_ref().map(|a| a.id),
+        )));
+    }
+}
+
+impl Engine {
+    /// Latest Engine-wide state, including accounts without a running scope.
+    pub fn synchronization_view(&self) -> Arc<EngineView> {
+        self.inner.views.0.lock().unwrap().global.borrow().clone()
+    }
+    /// Latest state for a known account. Removal makes it absent immediately.
+    pub fn account_synchronization_view(&self, id: &AccountId) -> Option<Arc<AccountView>> {
+        self.inner
+            .views
+            .0
+            .lock()
+            .unwrap()
+            .accounts
+            .get(id)
+            .map(|s| s.borrow().clone())
+    }
+    /// Coalescing global notifications include roster changes.
+    pub fn subscribe_synchronization_view(&self) -> ViewSubscription<EngineView> {
+        ViewSubscription(self.inner.views.0.lock().unwrap().global.subscribe())
+    }
+    /// Survives worker replacement. Removing the account closes its publication channel.
+    pub fn subscribe_account_synchronization_view(
+        &self,
+        id: &AccountId,
+    ) -> Option<ViewSubscription<AccountView>> {
+        Some(ViewSubscription(
+            self.inner
+                .views
+                .0
+                .lock()
+                .unwrap()
+                .accounts
+                .get(id)?
+                .subscribe(),
+        ))
+    }
+}

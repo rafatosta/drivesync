@@ -273,6 +273,7 @@ impl Engine {
                     authorization,
                 })
                 .await?;
+            self.inner.views.register(&result.account);
             Ok(FinishGoogleSignInResult {
                 account: result.account,
                 created: false,
@@ -287,6 +288,7 @@ impl Engine {
                     authorization,
                 })
                 .await?;
+            self.inner.views.register(&result.account);
             Ok(FinishGoogleSignInResult {
                 account: result.account,
                 created: result.created,

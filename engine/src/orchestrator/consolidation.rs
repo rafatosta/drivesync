@@ -46,6 +46,7 @@ pub(crate) struct Coordination {
 
 #[derive(Clone)]
 pub(crate) struct Dispatch {
+    pub(crate) id: Id,
     pub(crate) action: OperationAction,
     pub(crate) item: SynchronizationItem,
     pub(crate) kind: Option<crate::models::FileKind>,
@@ -67,7 +68,7 @@ pub(crate) struct Coordinator {
     journal: Mutex<Journal>,
     frame: Mutex<Arc<Functional>>,
     pub(super) epoch: Arc<AtomicU64>,
-    pub(crate) horizon: Mutex<Option<watch::Receiver<crate::detectors::CaptureHorizon>>>,
+    pub(crate) horizon: std::sync::OnceLock<Arc<AtomicU64>>,
     pub(crate) audit: Mutex<AuditState>,
     active: AtomicBool,
     pub(super) ready: tokio::sync::Notify,
@@ -93,7 +94,7 @@ impl Coordinator {
             frame: Mutex::new(Arc::new(Functional::default())),
             audit: Mutex::default(),
             epoch: Arc::default(),
-            horizon: Mutex::default(),
+            horizon: Default::default(),
             active: AtomicBool::new(false),
             ready: tokio::sync::Notify::new(),
         })
@@ -152,17 +153,28 @@ impl Coordinator {
         }
     }
 
-    fn horizon(&self) -> crate::detectors::CaptureHorizon {
-        self.horizon
-            .lock()
-            .unwrap()
-            .as_ref()
-            .map(|h| *h.borrow())
-            .unwrap_or_default()
+    pub(crate) fn capture_revision(&self) -> u64 {
+        self.horizon.get().map_or(0, |r| r.load(Ordering::SeqCst))
     }
 
     pub(super) fn update(&self, worker: &Orchestrator, plan: Option<Plan>) {
-        let frame = Functional {
+        let mut conflicts = 0;
+        let mut failures = 0;
+        let mut intervention = false;
+        let mut unconfirmed = false;
+        for (_, issue) in worker.blockers.values() {
+            conflicts += usize::from(issue.kind == SynchronizationIssueKind::Conflict);
+            failures += usize::from(is_failure(issue.kind));
+            intervention |= !issue.retryable;
+            unconfirmed |= matches!(
+                issue.kind,
+                SynchronizationIssueKind::RecoveryRequired
+                    | SynchronizationIssueKind::TrashRecoveryRequired
+            );
+        }
+        let mut frame = Functional {
+            verification_episode: 0,
+            verification_started: None,
             pending_count: worker.pending.len(),
             pending: worker
                 .pending
@@ -171,17 +183,10 @@ impl Coordinator {
                 .cloned()
                 .collect(),
             blocked_count: worker.blockers.len(),
-            conflicts: worker
-                .blockers
-                .values()
-                .filter(|(_, issue)| issue.kind == SynchronizationIssueKind::Conflict)
-                .count(),
-            failures: worker
-                .blockers
-                .values()
-                .filter(|(_, issue)| is_failure(issue.kind))
-                .count(),
-            intervention: worker.blockers.values().any(|(_, issue)| !issue.retryable),
+            conflicts,
+            failures,
+            intervention,
+            unconfirmed,
             source_issues: worker.sources.clone(),
             verification: worker.verification(),
             awaiting_refresh: worker.refresh_after.is_some() || worker.affected.pending(),
@@ -190,6 +195,14 @@ impl Coordinator {
             plan,
         };
         let mut previous = self.frame.lock().unwrap();
+        frame.verification_episode = previous.verification_episode;
+        if frame.verifying() {
+            frame.verification_started =
+                Some(previous.verification_started.unwrap_or_else(Instant::now));
+            if previous.verification_started.is_none() {
+                frame.verification_episode += 1;
+            }
+        }
         if **previous != frame {
             *previous = Arc::new(frame);
         }
@@ -232,10 +245,13 @@ impl Drop for Span {
 
 #[derive(PartialEq, Eq)]
 pub(crate) struct Functional {
+    pub(crate) verification_episode: u64,
+    pub(crate) verification_started: Option<Instant>,
     pub(crate) pending_count: usize,
     pub(crate) pending: Vec<SynchronizationPending>,
     pub(crate) blocked_count: usize,
     pub(crate) conflicts: usize,
+    pub(crate) unconfirmed: bool,
     pub(crate) failures: usize,
     pub(crate) intervention: bool,
     pub(crate) source_issues: BTreeMap<Source, Option<SynchronizationIssue>>,
@@ -246,13 +262,30 @@ pub(crate) struct Functional {
     pub(crate) operations: OperationCounts,
 }
 
+impl Functional {
+    fn verifying(&self) -> bool {
+        self.awaiting_refresh
+            || self.pending.iter().any(|p| {
+                matches!(
+                    p.issue.kind,
+                    SynchronizationIssueKind::DeferredFor(
+                        SynchronizationWait::ItemVerification { .. }
+                    )
+                )
+            })
+    }
+}
+
 impl Default for Functional {
     fn default() -> Self {
         Self {
+            verification_episode: 0,
+            verification_started: None,
             pending_count: 0,
             pending: Vec::new(),
             blocked_count: 0,
             conflicts: 0,
+            unconfirmed: false,
             failures: 0,
             intervention: false,
             source_issues: BTreeMap::new(),
@@ -327,7 +360,7 @@ pub(crate) struct Observed<T> {
     pub(crate) value: T,
 }
 
-#[allow(dead_code)] // Internal contract reserved for Engine consumers.
+#[cfg_attr(test, derive(Clone))]
 pub(crate) struct RootSnapshot {
     pub(crate) scope: Scope,
     pub(crate) session: u64,
@@ -344,7 +377,7 @@ pub(crate) struct RootSnapshot {
     pub(crate) audit: Option<Arc<AuditEvidence>>,
     pub(crate) audit_running: bool,
     pub(crate) audit_failed: bool,
-    pub(crate) horizon: crate::detectors::CaptureHorizon,
+    pub(crate) horizon: u64,
     pub(crate) epoch: u64,
     pub(crate) overwritten: u64,
     pub(crate) work: Arc<Functional>,
@@ -362,7 +395,6 @@ impl Snapshots {
         self.0.borrow().clone()
     }
 
-    #[allow(dead_code)] // No public subscription until the Engine projection is defined.
     pub(crate) async fn changed(&mut self) -> Option<Arc<RootSnapshot>> {
         self.0.changed().await.ok()?;
         Some(self.0.borrow_and_update().clone())
@@ -405,7 +437,7 @@ impl Consolidator {
             audit: None,
             audit_running: false,
             audit_failed: false,
-            horizon: coordinator.horizon(),
+            horizon: coordinator.capture_revision(),
             epoch: 0,
             overwritten: 0,
             work: coordinator.frame.lock().unwrap().clone(),
@@ -542,7 +574,7 @@ impl Consolidator {
             failed: audit_failed,
             evidence: audit,
         } = self.coordinator.audit.lock().unwrap().clone();
-        let horizon = self.coordinator.horizon();
+        let horizon = self.coordinator.capture_revision();
         let epoch = self.coordinator.epoch.load(Ordering::SeqCst);
         let (coordination, journal_revision, recent, results, overwritten) = {
             let journal = self.coordinator.journal.lock().unwrap();

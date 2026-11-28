@@ -22,5 +22,6 @@ pub use connection::*;
 
 mod activity;
 mod performance;
+pub mod sync_view;
 mod synchronization;
 pub use synchronization::*;

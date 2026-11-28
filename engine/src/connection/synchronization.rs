@@ -12,6 +12,7 @@ use std::{os::unix::ffi::OsStrExt, path::PathBuf};
 pub(super) struct Session {
     detectors: Arc<Detectors>,
     audits: Arc<super::audit::Audits>,
+    views: Arc<super::views::Views>,
     pub(super) orchestrator: Arc<OrchestratorHandle>,
     sources: Option<crate::detectors::sources::SourceTasks>,
     writer: std::sync::Mutex<Option<Arc<super::scope::WriterLease>>>,
@@ -22,10 +23,12 @@ impl Session {
             // Close execution admission immediately, even if credential refresh or a blocking
             // source read must still finish before disconnect can remove the account.
             let (_, status) = tokio::join!(sources.stop(), self.orchestrator.stop());
+            self.views.final_root(&self.orchestrator);
             self.writer.lock().unwrap().take();
             status
         } else {
             let status = self.orchestrator.stop().await;
+            self.views.final_root(&self.orchestrator);
             self.writer.lock().unwrap().take();
             status
         }
@@ -130,35 +133,21 @@ pub(super) fn directory(accounts: &std::path::Path) -> PathBuf {
     accounts.with_file_name(name)
 }
 /// Connection-owned composition of independently published root views.
-#[allow(dead_code)] // Reserved for the next internal consumer.
+#[derive(Clone)]
 pub(crate) struct SynchronizationSnapshots {
     pub(crate) accounts: std::collections::BTreeMap<AccountId, AccountSnapshot>,
 }
 
-#[allow(dead_code)] // Reserved for the next internal consumer.
+#[derive(Clone)]
 pub(crate) struct AccountSnapshot {
     // A connection currently permits one synchronization root per account.
     pub(crate) root: Arc<orchestrator::consolidation::RootSnapshot>,
 }
 
 impl Engine {
-    /// Captures the current session roster without consulting GUI selection or doing I/O.
-    #[allow(dead_code)] // Internal consumer entry point.
+    #[cfg(test)]
     pub(crate) async fn synchronization_snapshots(&self) -> SynchronizationSnapshots {
-        let sessions = self.inner.synchronizations.lock().await;
-        SynchronizationSnapshots {
-            accounts: sessions
-                .iter()
-                .map(|(account, session)| {
-                    (
-                        account.clone(),
-                        AccountSnapshot {
-                            root: session.orchestrator.snapshot(),
-                        },
-                    )
-                })
-                .collect(),
-        }
+        self.inner.views.inputs()
     }
 
     /// Starts one bounded coordination worker for an explicitly configured account.
@@ -229,6 +218,7 @@ impl Engine {
             .spawn(async move {
                 let mut sessions = inner.synchronizations.lock().await;
                 let changes = inner.ownership.account(&request.account_id);
+                let requested_id = request.account_id.clone();
                 let result = async {
                     if let Some(session) = sessions.get(&request.account_id) {
                         if !session.orchestrator.is_finished() {
@@ -289,6 +279,7 @@ impl Engine {
                     let sources_enabled = inner.sources_enabled;
                     #[cfg(not(test))]
                     let sources_enabled = true;
+                    let views = inner.views.clone();
                     let mut session = tokio::task::spawn_blocking(move || {
                         let account = accounts
                             .get(GetAccountRequest {
@@ -359,6 +350,7 @@ impl Engine {
                         Ok::<_, EngineError>(Session {
                             detectors: Arc::new(detectors),
                             audits: Arc::default(),
+                            views,
                             orchestrator: Arc::new(orchestrator),
                             sources: None,
                             writer: std::sync::Mutex::new(Some(writer)),
@@ -367,8 +359,11 @@ impl Engine {
                     .await
                     .map_err(|_| EngineError::new(EngineErrorKind::Internal))??;
                     session
-                        .audits
-                        .observe(session.detectors.clone(), &session.orchestrator);
+                        .orchestrator
+                        .coordinator
+                        .horizon
+                        .set(session.detectors.horizon())
+                        .expect("new synchronization session");
                     if sources_enabled {
                         session.sources = Some(crate::detectors::sources::start(
                             session.orchestrator.config().clone(),
@@ -380,11 +375,15 @@ impl Engine {
                         ));
                     }
                     let status = session.orchestrator.status();
+                    inner.views.bind(&session.orchestrator);
                     sessions.insert(id, session);
                     changes.synchronization_changed.send_replace(None);
                     Ok(status)
                 }
                 .await;
+                if result.is_err() && !sessions.contains_key(&requested_id) {
+                    inner.views.failed(&requested_id);
+                }
                 if replace_scope {
                     if let Err(error) = &result {
                         changes
@@ -435,7 +434,7 @@ impl Engine {
             )
         };
         self.runtime()
-            .spawn(async move { audits.run(&detectors, &worker, None, requested).await })
+            .spawn(async move { audits.run(&detectors, &worker, requested).await })
             .await
             .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
     }

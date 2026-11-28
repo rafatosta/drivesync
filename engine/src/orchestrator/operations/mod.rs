@@ -1,5 +1,5 @@
 //! Execution with fixed scope, optimistic persistence, and explicit uncertain effects.
-mod activity;
+pub(crate) mod activity;
 mod conflicts;
 mod filesystem;
 mod google;

@@ -377,6 +377,14 @@ async fn worker_panic_publishes_failure_and_releases_waiters() {
         SynchronizationIssueKind::WorkerFailed
     );
     assert_eq!(handle.stop().await.state, SynchronizationState::Failed);
+    let public = crate::sync_view::project_root(&handle.snapshot(), None);
+    assert!(public.actions.is_empty());
+    assert_eq!(public.state.summary, crate::sync_view::Summary::Unavailable);
+    assert!(public.state.attention.failures > 0);
+    assert!(public
+        .recent
+        .iter()
+        .any(|r| r.outcome == crate::sync_view::Outcome::Interrupted));
 }
 
 #[tokio::test]
@@ -889,6 +897,39 @@ async fn post_operation_verification_requires_a_fresh_complete_capture_from_each
     assert!(subscription.receiver.has_changed().unwrap());
     assert_eq!(subscription.current().verification, expected(true, false));
 
+    let scope = Scope {
+        account: worker.config.roots.account_id.clone(),
+        root: worker.config.sync_root_id.clone(),
+    };
+    let (mut consolidator, read) = Consolidator::new(
+        worker.coordinator.clone(),
+        ActivityInbox::test_scope(scope.clone()),
+        worker.operation_activities.clone(),
+        InventoryInbox::new(crate::inventory::ActivityScope {
+            account: scope.account,
+            root: Some(scope.root),
+        }),
+        worker.analyzer_activities.clone(),
+    );
+    worker.coordinator.update(&worker, None);
+    consolidator.publish(
+        consolidation::Lifecycle::Active,
+        Some(0),
+        SynchronizationState::Waiting,
+    );
+    let public = crate::sync_view::project_root(&read.latest(), None);
+    let check = public.featured.unwrap();
+    assert_eq!(check.kind, crate::sync_view::ActionKind::Verify);
+    assert_eq!(
+        check.current_step().unwrap().kind,
+        crate::sync_view::StepKind::AwaitConfirmation
+    );
+    assert_eq!(
+        check.state,
+        crate::sync_view::ActivityState::Waiting(crate::sync_view::WaitReason::Confirmation(
+            SynchronizationWait::RemoteObservation
+        ))
+    );
     worker.record_capture(Source::Remote, Some(2));
     assert_eq!(subscription.current().verification, expected(true, true));
     worker.record_capture(Source::Local, None);
@@ -1089,6 +1130,22 @@ async fn detector_telemetry_bypasses_a_busy_operator_without_granting_coverage()
             && snapshot.queued_commands == Some(1)
     })
     .await;
+    use crate::sync_view::{project_root, ActionKind, StepKind};
+    let view = project_root(&combined, None);
+    let primary = view.featured.as_ref().unwrap();
+    assert_eq!(primary.kind, ActionKind::Rename);
+    assert_eq!(primary.current_step().unwrap().kind, StepKind::Transfer);
+    assert!(primary.related.is_some());
+    for kind in [
+        ActionKind::CheckLocal,
+        ActionKind::CheckRemote,
+        ActionKind::ReadInformation,
+    ] {
+        assert!(view
+            .actions
+            .iter()
+            .any(|a| a.kind == kind && a.id != primary.id));
+    }
     assert_eq!(
         combined.progress,
         consolidation::ProgressCoverage::PartiallyKnown
@@ -1116,6 +1173,10 @@ async fn detector_telemetry_bypasses_a_busy_operator_without_granting_coverage()
         snapshot.detectors.value.revision > combined.detectors.value.revision
     })
     .await;
+    assert_eq!(
+        project_root(&updated, Some(&view)).featured.unwrap().id,
+        primary.id
+    );
     assert!(Arc::ptr_eq(&updated.analyzer, &combined.analyzer));
     assert_eq!(updated.analyzer.observed, combined.analyzer.observed);
     let slow_updates = handle.subscribe_snapshots();
@@ -1292,6 +1353,13 @@ async fn unresolved_conflict_coexists_with_an_independent_plan() {
         snapshot.operations.value.as_ref().unwrap().current.len() == 2
     })
     .await;
+    let public = crate::sync_view::project_root(&running, None);
+    assert_eq!(
+        public.state.summary,
+        crate::sync_view::Summary::Synchronizing
+    );
+    assert_eq!(public.state.attention.conflicts, 1);
+    assert_eq!(public.pending[0].item.item_id, Some(conflicted_id.clone()));
     assert_eq!(running.work.pending, blocked.work.pending);
     assert_ne!(
         running.work.plan.as_ref().unwrap().item.item_id.as_ref(),
@@ -1327,6 +1395,15 @@ async fn completed_transfer_and_applied_effect_do_not_confirm_a_step_waiting_for
         4,
     );
     handle.submit(changed_file()).await.unwrap();
+    use crate::sync_view::*;
+    let active = consolidated_when(handle.subscribe_snapshots(), |s| {
+        s.operations.value.as_ref().unwrap().current.len() == 2
+    })
+    .await;
+    let active_view = project_root(&active, None);
+    let action = active_view.featured.as_ref().unwrap();
+    assert_eq!(action.current_step().unwrap().kind, StepKind::Transfer);
+    assert_eq!(action.progress.coverage, Coverage::Indeterminate);
     pause.release.notify_one();
     let persisting = consolidated_when(handle.subscribe_snapshots(), |snapshot| {
         snapshot
@@ -1345,6 +1422,29 @@ async fn completed_transfer_and_applied_effect_do_not_confirm_a_step_waiting_for
     )
     .await
     .unwrap();
+    let view = project_root(&persisting, Some(&active_view));
+    let saving = view.featured.as_ref().unwrap();
+    assert_eq!(action.id, saving.id);
+    assert_eq!(saving.kind, ActionKind::Rename);
+    assert_eq!(saving.current_step().unwrap().kind, StepKind::Persist);
+    assert!(saving
+        .current_step()
+        .unwrap()
+        .progress
+        .quantities
+        .is_empty());
+    assert!(view.state.attention.unconfirmed_effects);
+    let transferred = saving.last_transfer.as_ref().unwrap();
+    assert_eq!(transferred.outcome, Outcome::Completed);
+    assert_eq!(
+        transferred.step.progress.primary,
+        Some(Quantity {
+            unit: Unit::BytesSubmitted,
+            processed: 16,
+            total: Some(16)
+        })
+    );
+    assert_eq!(saving.progress.coverage, Coverage::Indeterminate);
     let operations = persisting.operations.value.as_ref().unwrap();
     assert!(operations.recent.iter().any(|record| {
         record.phase == self::operations::OperationPhase::Upload && record.progress.is_some()
@@ -1360,6 +1460,13 @@ async fn completed_transfer_and_applied_effect_do_not_confirm_a_step_waiting_for
         snapshot.work.operations.unconfirmed == 1
     })
     .await;
+    let terminal = project_root(&unconfirmed, Some(&view));
+    assert!(!terminal.actions.iter().any(|a| a.id == saving.id));
+    assert!(terminal
+        .recent
+        .iter()
+        .any(|r| r.id == saving.id && r.outcome == Outcome::Unconfirmed));
+    assert_ne!(terminal.state.convergence, Convergence::Confirmed);
     assert_eq!(unconfirmed.work.operations.confirmed, 0);
     assert_eq!(unconfirmed.work.operations.abandoned_before_dispatch, 1);
     assert_eq!(
