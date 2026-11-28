@@ -236,7 +236,7 @@ fn inconclusive_inventory_or_incomplete_absence_never_produces_operations() {
     assert!(partial_absence.operations.is_empty());
 }
 
-fn initial_pair(directory: bool) -> File {
+pub(super) fn initial_pair(directory: bool) -> File {
     let mut file = fixture();
     file.identity.item_id = None;
     file.inventory_lookup = InventoryLookupStatus::NotFound;

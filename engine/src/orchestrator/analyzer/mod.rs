@@ -1,5 +1,6 @@
 //! Purely validates and analyzes a consolidated File without performing I/O.
 
+pub(super) mod activity;
 mod conflicts;
 mod models;
 mod projections;
@@ -11,6 +12,7 @@ use crate::{
     inventory::models::{BaselineState, OperationAction},
     models::{Evidence, FileState, ItemId},
 };
+use activity::Reason;
 use std::collections::BTreeMap;
 
 pub(crate) use models::{
@@ -69,17 +71,21 @@ pub(crate) fn analyze(file: &File) -> Decision {
     if conflicts::authorized(file) {
         return conflicts::selected(file, validation, changeset);
     }
-    let incompatible = conflicts::attributes(file);
+    let incompatible = conflicts::dimensions(file);
     if !incompatible.is_empty() {
         return decision(
             DecisionStatus::Conflict,
-            &format!("Incompatible attributes: {}", incompatible.join(", ")),
+            &format!(
+                "Incompatible attributes: {}",
+                conflicts::labels(&incompatible).join(", ")
+            ),
             validation,
             changeset,
             Vec::new(),
             ExecutionStatus::NotExecutable,
             Vec::new(),
-        );
+        )
+        .with_dimensions(incompatible);
     }
     if file.baseline.state == BaselineState::NeverSynced {
         return analyze_unbased(file, validation, changeset);
@@ -93,7 +99,8 @@ pub(crate) fn analyze(file: &File) -> Decision {
             Vec::new(),
             ExecutionStatus::NotExecutable,
             Vec::new(),
-        );
+        )
+        .with_cause(Reason::BaselineComparison);
     }
 
     let local_changed = side_changed(&changeset, true);
@@ -157,7 +164,8 @@ pub(crate) fn analyze(file: &File) -> Decision {
             Vec::new(),
             ExecutionStatus::NotExecutable,
             Vec::new(),
-        );
+        )
+        .with_cause(Reason::ConcurrentEdits);
     }
 
     let from_local = local_changed;
@@ -171,7 +179,8 @@ pub(crate) fn analyze(file: &File) -> Decision {
             Vec::new(),
             ExecutionStatus::NotExecutable,
             Vec::new(),
-        );
+        )
+        .with_cause(Reason::NoSafePlan);
     }
     for (index, operation) in operations.iter_mut().enumerate() {
         operation.step = (index + 1) as u64;
@@ -221,6 +230,8 @@ fn decision(
         .map(|check| check.detail.clone())
         .collect();
     Decision {
+        cause: None,
+        conflict_dimensions: Vec::new(),
         status,
         reason: reason.into(),
         validation,
@@ -808,7 +819,8 @@ fn analyze_unbased(file: &File, validation: Validation, changeset: Changeset) ->
             Vec::new(),
             ExecutionStatus::NotExecutable,
             Vec::new(),
-        );
+        )
+        .with_cause(Reason::InitialCollision);
     }
     if let Some(plan) = initial_remote_plan(file, validation.clone(), changeset.clone()) {
         return plan;
@@ -843,7 +855,16 @@ fn analyze_unbased(file: &File, validation: Validation, changeset: Changeset) ->
             );
         }
     }
-    decision(DecisionStatus::Defer,"Initial identity or association requires unambiguous current evidence, matching parents and authorization.",validation,changeset,Vec::new(),ExecutionStatus::NotExecutable,Vec::new())
+    decision(
+        DecisionStatus::Defer,
+        "Initial identity or association requires unambiguous current evidence, matching parents and authorization.",
+        validation,
+        changeset,
+        Vec::new(),
+        ExecutionStatus::NotExecutable,
+        Vec::new(),
+    )
+    .with_cause(Reason::InitialAssociation)
 }
 
 /// Initial transfer never adopts an existing local replica and requires an already resolved parent.
@@ -1063,7 +1084,8 @@ fn metadata_plan(
             Vec::new(),
             ExecutionStatus::NotExecutable,
             Vec::new(),
-        );
+        )
+        .with_cause(Reason::Identity);
     };
     let remote_version = match remote.version {
         Evidence::Known(version) => Some(version),
@@ -1078,7 +1100,8 @@ fn metadata_plan(
             Vec::new(),
             ExecutionStatus::NotExecutable,
             Vec::new(),
-        );
+        )
+        .with_cause(Reason::RemoteVersion);
     }
     let operation = Operation {
         conflict_id: None,

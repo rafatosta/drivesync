@@ -364,3 +364,45 @@ async fn blocked_diagnostic_output_drains_terminal_updates_without_holding_the_m
         .await;
     assert!(inbox.take_updates().is_empty());
 }
+
+#[tokio::test]
+async fn analyzer_correlation_is_distinct_from_the_inventory_parent() {
+    let config = config("account", "root");
+    let inbox = ActivityInbox::for_config(&config);
+    let inventory = crate::inventory::ActivityInbox::new(crate::inventory::ActivityScope {
+        account: config.account_id.clone(),
+        root: Some(config.sync_root_id.clone()),
+    });
+    let correlation = CorrelationReference(ActivityReference {
+        module: ActivityModule::Analyzer,
+        producer: 4,
+        session: 4,
+        account: config.account_id.clone(),
+        root: Some(config.sync_root_id.clone()),
+        id: ActivityId(7),
+    });
+    inbox
+        .observe_correlated(Some(correlation.clone()), async {
+            let execution = execute(&config, "execution");
+            execution
+                .within(async {
+                    let step = Span::start(Phase::PersistEffect, State::Running);
+                    let context = step.activity_context().unwrap();
+                    let parent = context.parent.as_ref().unwrap();
+                    assert_eq!(parent.module, ActivityModule::Operations);
+                    let _lease = inventory
+                        .lease(crate::inventory::ActivityOrigin::Operations, Some(&context))
+                        .unwrap();
+                    let records = inventory.current();
+                    assert_eq!(records[0].parent.as_ref(), Some(parent));
+                    assert_eq!(records[0].correlation, Some(correlation.clone()));
+                })
+                .await;
+        })
+        .await;
+    let updates = inbox.take_updates();
+    assert!(!updates.is_empty());
+    assert!(updates
+        .iter()
+        .all(|event| event.correlation.as_ref() == Some(&correlation)));
+}

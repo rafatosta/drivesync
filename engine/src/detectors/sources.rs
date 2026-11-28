@@ -20,6 +20,7 @@ use super::{
 };
 use crate::{
     accounts::{Accounts, AcquireSessionRequest},
+    activity::CorrelationReference,
     models::*,
     orchestrator::{OrchestratorConfig, OrchestratorHandle},
     providers::google::GoogleDriveClient,
@@ -238,8 +239,9 @@ async fn deliver_files(
     let total = files.len();
     let progress = |sent| Details::count(Progress::new(Unit::Files, sent, Some(total)));
     let batch = delivery.child(Phase::Deliver, State::Running, progress(0));
+    let correlation = batch.reference().map(CorrelationReference);
     for (sent, file) in files.into_iter().enumerate() {
-        let submit = track_admission(handle.submit(file), || {
+        let submit = track_admission(handle.submit_correlated(file, correlation.clone()), || {
             batch.transition(State::Waiting(Wait::Queue), || progress(sent));
         });
         let (result, waited) = tokio::select! {

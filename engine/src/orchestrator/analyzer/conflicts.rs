@@ -24,7 +24,27 @@ pub(super) fn initial_incompatible(
         || matches!((&local.checksum,&remote.checksum),(Evidence::Known(a),Evidence::Known(b)) if a.algorithm==b.algorithm && a.value!=b.value)
         || matches!((&local.size,&remote.size),(Evidence::Known(a),Evidence::Known(b)) if a!=b)
 }
-pub(crate) fn attributes(file: &File) -> Vec<String> {
+pub(crate) fn attributes(file: &File) -> Vec<&'static str> {
+    labels(&dimensions(file))
+}
+
+pub(super) fn labels(dimensions: &[activity::ConflictDimension]) -> Vec<&'static str> {
+    use activity::ConflictDimension::*;
+    dimensions
+        .iter()
+        .map(|dimension| match dimension {
+            Name => "Name",
+            Content => "Content",
+            Parent => "Parent",
+            Kind => "Kind",
+            TrashOrExistence => "Existence/Trashed",
+            Existence => "Existence",
+        })
+        .collect()
+}
+
+pub(super) fn dimensions(file: &File) -> Vec<activity::ConflictDimension> {
+    use activity::ConflictDimension as Dimension;
     if !complete(file) {
         return vec![];
     }
@@ -39,30 +59,39 @@ pub(crate) fn attributes(file: &File) -> Vec<String> {
         })
     };
     let mut result = Vec::new();
-    for (attribute, equal) in [
-        (AttributeName::Name, file.local.name == file.remote.name),
+    for (attribute, dimension, equal) in [
+        (
+            AttributeName::Name,
+            Dimension::Name,
+            file.local.name == file.remote.name,
+        ),
         (
             AttributeName::Content,
+            Dimension::Content,
             file.local.checksum == file.remote.checksum && file.local.size == file.remote.size,
         ),
-        (AttributeName::Parent, parents_correspond(file)),
+        (
+            AttributeName::Parent,
+            Dimension::Parent,
+            parents_correspond(file),
+        ),
     ] {
         if changed(attribute, true) && changed(attribute, false) && !equal {
-            result.push(format!("{attribute:?}"));
+            result.push(dimension);
         }
     }
     let kind_conflict = matches!((&file.local.kind,remote_kind(&file.remote.mime_type)),(Evidence::Known(local),Evidence::Known(remote)) if local!=&remote);
     if kind_conflict && (changed(AttributeName::Kind, true) || changed(AttributeName::Kind, false))
     {
-        result.push("Kind".into());
+        result.push(Dimension::Kind);
     }
     if (file.remote.trashed == Evidence::Known(true) || file.remote.state == FileState::Absent)
         && side_changed(&changes, true)
     {
-        result.push("Existence/Trashed".into());
+        result.push(Dimension::TrashOrExistence);
     }
     if file.local.state == FileState::Absent && side_changed(&changes, false) {
-        result.push("Existence".into());
+        result.push(Dimension::Existence);
     }
     result
 }
@@ -126,7 +155,16 @@ pub(super) fn selected(file: &File, validation: Validation, mut changeset: Chang
         }
         let (execution, checks) = assess_execution(file, &operations);
         let ready = !operations.is_empty() && execution == ExecutionStatus::Executable;
-        decision(if ready{DecisionStatus::Ready}else{DecisionStatus::Defer},"Revalidate the explicit conflict choice and preserve both original contents before applying it.",validation,changeset,if ready{operations}else{vec![]},execution,checks)
+        decision(
+            if ready { DecisionStatus::Ready } else { DecisionStatus::Defer },
+            "Revalidate the explicit conflict choice and preserve both original contents before applying it.",
+            validation,
+            changeset,
+            if ready { operations } else { vec![] },
+            execution,
+            checks,
+        )
+        .with_cause(Reason::ConflictChoice)
     };
     for op in &mut result.operations {
         op.conflict_id = Some(id.clone());
@@ -159,7 +197,8 @@ pub(super) fn independent(
             vec![],
             ExecutionStatus::NotExecutable,
             vec![],
-        );
+        )
+        .with_cause(Reason::NoSafePlan);
     }
     local.extend(remote);
     local.sort_by_key(|op| match op.action {

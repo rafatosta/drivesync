@@ -6,8 +6,8 @@ mod tests;
 
 use crate::{
     activity::{
-        ActivityContext, ActivityModule, ActivityReference, ActivityReporter, DiagnosticWriter,
-        Recent, Sample, HASH_PROGRESS_MIN,
+        ActivityContext, ActivityModule, ActivityReference, ActivityReporter, CorrelationReference,
+        DiagnosticWriter, Recent, Sample, HASH_PROGRESS_MIN,
     },
     inventory::models::{InventoryWriteResult, WriteStatus},
     models::{Id, ItemId},
@@ -166,9 +166,21 @@ impl ActivityInbox {
 
     /// Install the Operations sink for one functional future without spawning a task.
     pub(in crate::orchestrator) async fn observe<F: Future>(&self, work: F) -> F::Output {
+        self.observe_correlated(None, work).await
+    }
+
+    pub(in crate::orchestrator) async fn observe_correlated<F: Future>(
+        &self,
+        correlation: Option<CorrelationReference>,
+        work: F,
+    ) -> F::Output {
         let context = self.0.as_ref().map(|channel| Context {
             channel: channel.clone(),
             parent: None,
+            correlation: correlation.filter(|reference| {
+                reference.0.account == channel.scope.account
+                    && reference.0.root.as_ref() == Some(&channel.scope.root)
+            }),
         });
         CONTEXT.scope(context, work).await
     }
@@ -338,8 +350,8 @@ impl Channel {
             );
             writeln!(
                 output,
-                "drivesync-operations scope={} activity={} parent={:?} kind={:?} direction={:?} label={:?} phase={:?} state={:?} sequence={} elapsed_ms={} progress={:?} bytes_per_sec={:?} effect={:?} persisted={} receipt={:?} has_execution={} last_wait={:?}",
-                self.label, record.id.0, record.parent, record.execution.kind, record.execution.direction,
+                "drivesync-operations scope={} activity={} parent={:?} correlation={:?} kind={:?} direction={:?} label={:?} phase={:?} state={:?} sequence={} elapsed_ms={} progress={:?} bytes_per_sec={:?} effect={:?} persisted={} receipt={:?} has_execution={} last_wait={:?}",
+                self.label, record.id.0, record.parent, record.correlation, record.execution.kind, record.execution.direction,
                 record.execution.display_item, record.phase, record.state, record.sequence,
                 elapsed.as_millis(), record.progress, record.bytes_per_second(), record.effect, record.effect_persisted, record.receipt,
                 record.execution.id.is_some(), record.last_wait,
@@ -360,6 +372,7 @@ impl Channel {
 struct Context {
     channel: Arc<Channel>,
     parent: Option<ActivityId>,
+    correlation: Option<CorrelationReference>,
 }
 
 tokio::task_local! {
@@ -401,7 +414,7 @@ impl Span {
                 root: Some(context.channel.scope.root.clone()),
                 id,
             }),
-            correlation: None,
+            correlation: context.correlation.clone(),
         })
     }
 
@@ -482,6 +495,7 @@ impl Span {
         let record = Activity {
             id,
             parent: context.parent,
+            correlation: context.correlation.clone(),
             execution,
             phase,
             state,
@@ -504,6 +518,7 @@ impl Span {
             context: Some(Context {
                 channel: channel.clone(),
                 parent: Some(id),
+                correlation: context.correlation.clone(),
             }),
             reporter: ActivityReporter::default(),
         }

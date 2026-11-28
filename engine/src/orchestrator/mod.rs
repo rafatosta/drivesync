@@ -7,6 +7,7 @@ mod refresh;
 pub(crate) use crate::detectors::activity::Source;
 use crate::{
     accounts::Accounts,
+    activity::{ActivityContext, CorrelationReference, Scope},
     detectors::{activity::ActivityInbox, File, ObservationCoverage},
     inventory::{
         models::WriteStatus, Activity as InventoryActivity, ActivityInbox as InventoryInbox,
@@ -16,7 +17,10 @@ use crate::{
     providers::google::GoogleDriveClient,
     synchronization::*,
 };
-use analyzer::{DecisionStatus, ExecutionStatus};
+use analyzer::{
+    activity::{ActivityInbox as AnalyzerInbox, Snapshot as AnalyzerSnapshot},
+    DecisionStatus, ExecutionStatus,
+};
 pub(crate) use models::OrchestratorConfig;
 use models::ProcessingOutcome;
 use operations::{
@@ -49,6 +53,7 @@ pub(crate) struct OrchestratorHandle {
     stop: watch::Sender<bool>,
     finished: watch::Receiver<bool>,
     status: watch::Receiver<SynchronizationStatus>,
+    analyzer_activities: AnalyzerInbox,
     detector_activities: ActivityInbox,
     operation_activities: OperationsInbox,
     inventory_activities: InventoryInbox,
@@ -114,6 +119,12 @@ impl OrchestratorHandle {
         )
     }
 
+    /// Consolidated Analyzer work for this worker's account, root, and session.
+    #[allow(dead_code)]
+    fn analyzer_activity(&self) -> AnalyzerSnapshot {
+        self.analyzer_activities.snapshot()
+    }
+
     pub(crate) fn subscribe(&self) -> SynchronizationSubscription {
         SynchronizationSubscription {
             receiver: self.status.clone(),
@@ -121,11 +132,19 @@ impl OrchestratorHandle {
     }
     /// Backpressure keeps observations bounded; a stopped worker rejects new work.
     pub(crate) async fn submit(&self, file: File) -> Result<(), SynchronizationErrorKind> {
+        self.submit_correlated(file, None).await
+    }
+
+    pub(crate) async fn submit_correlated(
+        &self,
+        file: File,
+        correlation: Option<CorrelationReference>,
+    ) -> Result<(), SynchronizationErrorKind> {
         if *self.stop.borrow() || self.is_finished() {
             return Err(SynchronizationErrorKind::Stopped);
         }
         self.files
-            .send(Command::File(Box::new(file)))
+            .send(Command::File(Box::new(file), correlation))
             .await
             .map_err(|_| SynchronizationErrorKind::Stopped)
     }
@@ -280,7 +299,12 @@ fn start_guarded(
         account: config.roots.account_id.clone(),
         root: config.sync_root_id.clone(),
     });
+    let analyzer_activities = AnalyzerInbox::new(Scope {
+        account: config.roots.account_id.clone(),
+        root: config.sync_root_id.clone(),
+    });
     let mut worker = Orchestrator {
+        analyzer_activities: analyzer_activities.clone(),
         operation_activities: operation_activities.clone(),
         _writer: writer,
         capture_epoch: capture_epoch.clone(),
@@ -307,6 +331,7 @@ fn start_guarded(
     let activity_inbox = detector_activities.clone();
     let operations_inbox = operation_activities.clone();
     let inventory_inbox = inventory_activities.clone();
+    let analyzer_inbox = analyzer_activities.clone();
     tokio::spawn(async move {
         let mut task = task;
         let mut lookup_promotion = tokio::time::interval(Duration::from_millis(100));
@@ -327,9 +352,15 @@ fn start_guarded(
                 }
                 _ = operations_inbox.changed() => operations_inbox.consume(),
                 _ = inventory_inbox.changed() => inventory_inbox.consume(),
-                _ = lookup_promotion.tick() => inventory_inbox.promote_slow_lookups(),
+                _ = analyzer_inbox.changed() => analyzer_inbox.consume(),
+                _ = lookup_promotion.tick() => {
+                    inventory_inbox.promote_slow_lookups();
+                    analyzer_inbox.publish_pending();
+                },
             }
         };
+        analyzer_inbox.close();
+        analyzer_inbox.consume();
         operations_inbox.close();
         operations_inbox.consume();
         inventory_inbox.close();
@@ -355,6 +386,7 @@ fn start_guarded(
         stop,
         finished: finished_rx,
         status: status_rx,
+        analyzer_activities,
         detector_activities,
         operation_activities,
         inventory_activities,
@@ -364,11 +396,12 @@ fn start_guarded(
     }
 }
 enum Command {
-    File(Box<File>),
+    File(Box<File>, Option<CorrelationReference>),
     Source(Source, bool, Option<SynchronizationIssue>),
     Capture(Source, Option<u64>),
 }
 struct Orchestrator {
+    analyzer_activities: AnalyzerInbox,
     operation_activities: OperationsInbox,
     _writer: Option<Arc<dyn Send + Sync>>,
     capture_epoch: Arc<std::sync::atomic::AtomicU64>,
@@ -412,8 +445,8 @@ impl Orchestrator {
                 break;
             }
             match file {
-                Command::File(file) => {
-                    self.process(*file).await;
+                Command::File(file, correlation) => {
+                    self.process_correlated(*file, correlation).await;
                 }
                 Command::Capture(source, epoch) => self.record_capture(source, epoch),
                 Command::Source(source, scanning, issue) => {
@@ -818,7 +851,16 @@ impl Orchestrator {
             );
         }
     }
-    async fn process(&mut self, mut file: File) -> ProcessingOutcome {
+    #[cfg(test)]
+    async fn process(&mut self, file: File) -> ProcessingOutcome {
+        self.process_correlated(file, None).await
+    }
+
+    async fn process_correlated(
+        &mut self,
+        mut file: File,
+        correlation: Option<CorrelationReference>,
+    ) -> ProcessingOutcome {
         let _sample = crate::performance::Sample::begin("process");
         let item = SynchronizationItem {
             item_id: file.identity.item_id.clone(),
@@ -926,30 +968,25 @@ impl Orchestrator {
             None,
             None,
         );
-        let decision = analyzer::analyze(&file);
-        self.status.send_modify(|status| {
-            let count = status
-                .work
-                .analysis
-                .as_ref()
-                .map_or(1, |last| last.analyzed_items.saturating_add(1));
-            let kind = match &file.local.kind {
-                Evidence::Known(kind) => Some(*kind),
-                _ => match &file.remote.mime_type {
-                    Evidence::Known(mime) if mime == "application/vnd.google-apps.folder" => {
-                        Some(crate::models::FileKind::Directory)
-                    }
-                    Evidence::Known(_) => Some(crate::models::FileKind::Regular),
-                    _ => None,
-                },
-            };
-            status.work.analysis = Some(SynchronizationAnalysis {
-                item: item.clone(),
-                kind,
-                origin: file.observations.latest_origin,
-                analyzed_items: count,
+        let (decision, analysis) = self.analyzer_activities.analyze(
+            &file,
+            item.clone(),
+            ActivityContext {
+                parent: None,
+                correlation,
+            },
+        );
+        let correlation = analysis.as_ref().map(|analysis| analysis.correlation());
+        if let Some(analysis) = analysis {
+            self.status.send_modify(|status| {
+                status.work.analysis = Some(SynchronizationAnalysis {
+                    item: analysis.analysis.item.display.clone(),
+                    kind: analysis.analysis.item.kind,
+                    origin: analysis.analysis.item.origin,
+                    analyzed_items: analysis.completed_count,
+                });
             });
-        });
+        }
         outcome.decision = decision.status;
         if decision.status == DecisionStatus::NoOp && complete_epoch.is_some() {
             if let Some(id) = &file.identity.item_id {
@@ -968,7 +1005,10 @@ impl Orchestrator {
             };
             if self
                 .operation_activities
-                .observe(self.operator.record_conflict(&file, reason))
+                .observe_correlated(
+                    correlation.clone(),
+                    self.operator.record_conflict(&file, reason),
+                )
                 .await
                 .is_err()
             {
@@ -1273,15 +1313,18 @@ impl Orchestrator {
             let expected_action = operation.action;
             let result = self
                 .operation_activities
-                .observe(self.operator.execute(ExecuteOperationRequest {
-                    operation,
-                    execution_id,
-                    expected_revision: file.inventory_revision,
-                    identity: file.identity.clone(),
-                    local: file.local.clone(),
-                    remote: file.remote.clone(),
-                    completed_steps: completed.clone(),
-                }))
+                .observe_correlated(
+                    correlation.clone(),
+                    self.operator.execute(ExecuteOperationRequest {
+                        operation,
+                        execution_id,
+                        expected_revision: file.inventory_revision,
+                        identity: file.identity.clone(),
+                        local: file.local.clone(),
+                        remote: file.remote.clone(),
+                        completed_steps: completed.clone(),
+                    }),
+                )
                 .await;
             let confirmed = result.operation_id == expected_id
                 && result.item_id == expected_item

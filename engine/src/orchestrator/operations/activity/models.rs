@@ -206,6 +206,7 @@ impl Progress {
 pub(in crate::orchestrator) struct Activity {
     pub(in crate::orchestrator) id: ActivityId,
     pub(in crate::orchestrator) parent: Option<ActivityId>,
+    pub(in crate::orchestrator) correlation: Option<crate::activity::CorrelationReference>,
     pub(in crate::orchestrator) execution: Arc<Execution>,
     pub(in crate::orchestrator) phase: Phase,
     pub(in crate::orchestrator) state: State,

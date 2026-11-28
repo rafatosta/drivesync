@@ -155,6 +155,10 @@ fn direct(operator: Box<dyn Operator>) -> (Orchestrator, watch::Sender<bool>) {
     let (stop, rx) = watch::channel(false);
     (
         Orchestrator {
+            analyzer_activities: super::AnalyzerInbox::new(crate::activity::Scope {
+                account: config.roots.account_id.clone(),
+                root: config.sync_root_id.clone(),
+            }),
             operation_activities: super::OperationsInbox::disabled(),
             _writer: None,
             capture_epoch: Arc::new(std::sync::atomic::AtomicU64::new(0)),
@@ -954,7 +958,18 @@ async fn detector_telemetry_bypasses_a_busy_operator_without_granting_coverage()
         Arc::new(RwLock::new(())),
         1,
     );
-    handle.submit(changed_file()).await.unwrap();
+    let delivery = crate::activity::CorrelationReference(crate::activity::ActivityReference {
+        module: crate::activity::ActivityModule::Detectors,
+        producer: 17,
+        session: 6,
+        account: config().roots.account_id,
+        root: Some(config().sync_root_id),
+        id: crate::activity::ActivityId(21),
+    });
+    handle
+        .submit_correlated(changed_file(), Some(delivery.clone()))
+        .await
+        .unwrap();
     pause.started.notified().await;
     let paused = handle.status();
     let operation = paused.current_operation.unwrap().id;
@@ -968,6 +983,19 @@ async fn detector_telemetry_bypasses_a_busy_operator_without_granting_coverage()
         operations::OperationActivityState::Waiting(operations::OperationWait::Response)
     );
     let analysis = paused.work.analysis.unwrap();
+    let snapshot = handle.analyzer_activity();
+    assert_eq!(snapshot.totals.completed, 1);
+    assert_eq!(snapshot.totals.in_progress, 0);
+    let last = snapshot.last.unwrap();
+    assert_eq!(last.status, DecisionStatus::Ready);
+    assert_eq!(last.analysis.context.correlation, Some(delivery));
+    assert!(last.analysis.context.parent.is_none());
+    assert_eq!(last.analysis.item.display, analysis.item);
+    assert_eq!(last.analysis.item.origin, analysis.origin);
+    assert_eq!(last.analysis.item.kind, analysis.kind);
+    assert_eq!(last.completed_count, analysis.analyzed_items);
+    assert_eq!(active[0].correlation, Some(last.correlation()));
+    assert_eq!(active[1].correlation, Some(last.correlation()));
     let mut subscription = handle.subscribe();
     subscription.current();
     let remote = handle.detector_activities.test_source(Source::Remote);
@@ -1008,6 +1036,9 @@ async fn detector_telemetry_bypasses_a_busy_operator_without_granting_coverage()
     assert_eq!(stopped.work, SynchronizationWork::default());
     assert!(stopped.pending.is_none());
     assert!(handle.operation_activity().is_empty());
+    let final_analysis = handle.analyzer_activity();
+    assert!(final_analysis.current.is_empty());
+    assert_eq!(final_analysis.totals.completed, 1);
     remote.test_progress(Some("late".into()), 1, 0);
     assert_eq!(handle.status().work, SynchronizationWork::default());
 }

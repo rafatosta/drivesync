@@ -13,7 +13,7 @@ pub(super) fn analyze(
     if !projections::workspace(&file.remote) && !projected {
         return None;
     }
-    let blocked = |reason: &str, status| {
+    let blocked = |reason: &str, cause, status| {
         decision(
             status,
             reason,
@@ -23,16 +23,19 @@ pub(super) fn analyze(
             ExecutionStatus::NotExecutable,
             vec![],
         )
+        .with_cause(cause)
     };
     if !complete(file) {
         return Some(blocked(
             "Workspace projection requires complete current scope evidence.",
+            Reason::IncompleteCoverage,
             DecisionStatus::Defer,
         ));
     }
     if !projections::workspace(&file.remote) {
         return Some(blocked(
             "The projection remote kind changed or is not fully observed.",
+            Reason::RemoteKind,
             if matches!(file.remote.mime_type, Evidence::Known(_)) {
                 DecisionStatus::Unsupported
             } else {
@@ -45,6 +48,7 @@ pub(super) fn analyze(
             initial_remote_plan(file, validation.clone(), changeset.clone()).unwrap_or_else(|| {
                 blocked(
                     "Workspace projection requires an empty slot and a confirmed parent.",
+                    Reason::DestinationOrParent,
                     DecisionStatus::Defer,
                 )
             }),
@@ -53,6 +57,7 @@ pub(super) fn analyze(
     if !projected {
         return Some(blocked(
             "Existing native replicas are not converted into Workspace projections.",
+            Reason::Other,
             DecisionStatus::Unsupported,
         ));
     }
@@ -65,18 +70,21 @@ pub(super) fn analyze(
     ) else {
         return Some(blocked(
             "Projection evidence is incomplete.",
+            Reason::ProjectionEvidence,
             DecisionStatus::Defer,
         ));
     };
     if file.local.identity != old_local.identity || !projections::content_matches(&file.local, id) {
         return Some(blocked(
             "Edited, replaced or absent local projections are preserved and never uploaded.",
+            Reason::Other,
             DecisionStatus::Unsupported,
         ));
     }
     let Some(name) = projections::local_name(name, mime) else {
         return Some(blocked(
             "Projection name is not representable.",
+            Reason::Other,
             DecisionStatus::Unsupported,
         ));
     };
@@ -86,12 +94,14 @@ pub(super) fn analyze(
     {
         return Some(blocked(
             "Local projection location edits do not rename or move the remote document.",
+            Reason::Other,
             DecisionStatus::Unsupported,
         ));
     }
     let Some(item) = file.identity.item_id.clone() else {
         return Some(blocked(
             "Projection identity is missing.",
+            Reason::Identity,
             DecisionStatus::Defer,
         ));
     };
@@ -101,6 +111,7 @@ pub(super) fn analyze(
         else {
             return Some(blocked(
                 "Projection rename destination is unresolved.",
+                Reason::DestinationOrParent,
                 DecisionStatus::Defer,
             ));
         };
@@ -111,12 +122,14 @@ pub(super) fn analyze(
         if file.remote.parents == old_remote.parents {
             return Some(blocked(
                 "The projection parent association is unresolved.",
+                Reason::Parent,
                 DecisionStatus::Defer,
             ));
         }
         let Some(op) = operation_for(file, item, OperationAction::MoveLocal, false) else {
             return Some(blocked(
                 "Projection move destination is unresolved or occupied.",
+                Reason::DestinationOrParent,
                 DecisionStatus::Defer,
             ));
         };
@@ -135,6 +148,7 @@ pub(super) fn analyze(
         }
         return Some(blocked(
             "Workspace projection matches its confirmed remote metadata.",
+            Reason::Other,
             DecisionStatus::NoOp,
         ));
     }

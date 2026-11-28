@@ -126,6 +126,11 @@ pub(crate) enum ChangeStatus {
 /// Overall Analyzer result; a ready decision is a plan, not a completed operation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Decision {
+    /// Classification recorded where the decision was made, independent of display text.
+    #[serde(skip)]
+    pub(super) cause: Option<super::activity::Reason>,
+    #[serde(skip)]
+    pub(super) conflict_dimensions: Vec<super::activity::ConflictDimension>,
     /// Resulting plan or blocking state.
     pub status: DecisionStatus,
     /// Explanation of the result.
@@ -140,8 +145,28 @@ pub(crate) struct Decision {
     pub execution: ExecutionAssessment,
 }
 
+impl Decision {
+    pub(super) fn with_cause(mut self, cause: super::activity::Reason) -> Self {
+        if matches!(
+            self.status,
+            DecisionStatus::Defer | DecisionStatus::Conflict
+        ) {
+            self.cause = Some(cause);
+        }
+        self
+    }
+
+    pub(super) fn with_dimensions(
+        mut self,
+        dimensions: Vec<super::activity::ConflictDimension>,
+    ) -> Self {
+        self.conflict_dimensions = dimensions;
+        self
+    }
+}
+
 /// Possible Analyzer outcomes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub(crate) enum DecisionStatus {
     /// A complete, currently executable plan exists.
     Ready,

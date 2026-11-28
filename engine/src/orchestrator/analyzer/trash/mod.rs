@@ -12,10 +12,10 @@ pub(super) fn analyze(
     {
         return None;
     }
-    if !conflicts::attributes(file).is_empty() {
+    if !conflicts::dimensions(file).is_empty() {
         return None;
     }
-    let blocked = |reason: &str, status| {
+    let blocked = |reason: &str, cause, status| {
         decision(
             status,
             reason,
@@ -25,16 +25,19 @@ pub(super) fn analyze(
             ExecutionStatus::NotExecutable,
             vec![],
         )
+        .with_cause(cause)
     };
     if !complete(file) {
         return Some(blocked(
             "Trash propagation requires complete available source rounds.",
+            Reason::IncompleteCoverage,
             DecisionStatus::Defer,
         ));
     }
     let (Some(old_local), Some(old_remote)) = (&file.baseline.local, &file.baseline.remote) else {
         return Some(blocked(
             "Trash propagation requires a confirmed baseline.",
+            Reason::BaselineComparison,
             DecisionStatus::Defer,
         ));
     };
@@ -46,29 +49,33 @@ pub(super) fn analyze(
     {
         return Some(blocked(
             "Confirmed trash tombstone remains absent on both sides.",
+            Reason::Other,
             DecisionStatus::NoOp,
         ));
     }
     if !file.environment.trash_propagation_authorized {
         return Some(blocked(
             "Trash propagation is disabled for this session.",
+            Reason::TrashAuthorization,
             DecisionStatus::Defer,
         ));
     }
     if file.baseline.projection != Some(crate::inventory::models::ProjectionKind::Native) {
         return Some(blocked(
             "Projection removal does not authorize document trash propagation.",
+            Reason::Other,
             DecisionStatus::Unsupported,
         ));
     }
     if old_local.kind == Evidence::Known(crate::models::FileKind::Directory)
         && file.environment.trash_tree_safe != Evidence::Known(true)
     {
-        return Some(blocked("Automatic folder trash requires a completely observed empty tree without registered descendants.", DecisionStatus::Defer));
+        return Some(blocked("Automatic folder trash requires a completely observed empty tree without registered descendants.", Reason::TrashTree, DecisionStatus::Defer));
     }
     if !parents_correspond(file) {
         return Some(blocked(
             "Trash propagation requires the original verified parent association.",
+            Reason::Parent,
             DecisionStatus::Defer,
         ));
     }
@@ -91,13 +98,14 @@ pub(super) fn analyze(
     {
         OperationAction::RemoveLocal
     } else {
-        return Some(blocked("Absence, access loss, scope exit or concurrent changes do not prove a safe trash operation.", DecisionStatus::Defer));
+        return Some(blocked("Absence, access loss, scope exit or concurrent changes do not prove a safe trash operation.", Reason::TrashSafety, DecisionStatus::Defer));
     };
     if action == OperationAction::TrashRemote
         && remote_capability(file, action) != Evidence::Known(true)
     {
         return Some(blocked(
             "Provider trash capability is missing or denied.",
+            Reason::TrashCapability,
             DecisionStatus::Defer,
         ));
     }

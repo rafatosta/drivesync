@@ -21,6 +21,7 @@ pub(crate) enum ActivityModule {
     Detectors,
     Operations,
     Inventory,
+    Analyzer,
 }
 
 /// Unambiguous activity identity; IDs alone are local to their producer inbox.
@@ -50,7 +51,7 @@ impl std::fmt::Debug for ActivityReference {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CorrelationReference(pub(crate) ActivityReference);
 
-/// Optional caller context that Inventory can validate against its fixed scope.
+/// Optional hierarchy and correlation supplied by a caller.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ActivityContext {
     pub(crate) parent: Option<ActivityReference>,
@@ -66,7 +67,7 @@ pub(crate) struct Scope {
 
 pub(crate) const HASH_PROGRESS_MIN: u64 = 1024 * 1024;
 
-const INTERVAL: Duration = Duration::from_millis(200);
+pub(crate) const INTERVAL: Duration = Duration::from_millis(200);
 
 /// The receiver uses the sequence to reject samples delivered out of order.
 pub(crate) struct Sample<T> {
