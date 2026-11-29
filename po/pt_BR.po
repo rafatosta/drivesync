@@ -2418,3 +2418,6 @@ msgstr "Mostrar uma notificação ao fechar a janela"
 
 msgid "Preferences could not be saved"
 msgstr "Não foi possível salvar as preferências"
+
+msgid "Checking remote files"
+msgstr "Verificando arquivos remotos"

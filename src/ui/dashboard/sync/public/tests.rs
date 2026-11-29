@@ -133,20 +133,20 @@ fn public_card_visual_fixture() {
         ActionKind::Verify,
         ActionKind::Recover,
     ] {
-        let sample = ActionText {
+        let sample = card::CardText {
+            icon: "folder-sync-symbolic",
             title: labels::action(kind),
             item: "File".into(),
-            stage: "Stage".into(),
             progress: Measurement::default(),
         };
         card.render_summary(&state, Some(&sample));
         assert_eq!(card.title.text(), labels::action(kind));
         assert!(card.progress.is_visible());
     }
-    let mut text = ActionText {
+    let mut text = card::CardText {
+        icon: "edit-find-symbolic",
         title: labels::action(ActionKind::CheckRemote),
         item: "Example folder".into(),
-        stage: labels::stage(StepKind::ReadRemote),
         progress: Measurement::default(),
     };
     card.render_summary(&state, Some(&text));
@@ -160,9 +160,10 @@ fn public_card_visual_fixture() {
     assert!(!card.indeterminate.get());
     let summary = card.widget.first_child().unwrap();
     let body = summary.first_child().unwrap();
-    assert_eq!(body.first_child().unwrap(), card.title);
-    assert_eq!(card.title.next_sibling().unwrap(), card.progress);
-    assert!(card.progress.next_sibling().is_none());
+    assert_eq!(body.first_child().unwrap(), card.icon);
+    assert_eq!(card.title.next_sibling().unwrap(), card.item);
+    assert_eq!(card.item.next_sibling().unwrap(), card.progress);
+    assert_eq!(card.progress.next_sibling().unwrap(), card.measurement);
     card.widget.remove(&summary);
     let window = gtk::Window::builder()
         .child(&summary)

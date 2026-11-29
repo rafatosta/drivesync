@@ -1,4 +1,5 @@
 //! Reusable consumers of immutable public views. GTK ownership stays on the GLib context.
+mod card;
 mod labels;
 mod presentation;
 use adw::{gtk, prelude::*};
@@ -131,6 +132,10 @@ impl<K: Ord> Rows<K> {
 pub struct AccountStatus {
     pub widget: gtk::Box,
     title: gtk::Label,
+    icon: gtk::Image,
+    item: gtk::Label,
+    measurement: gtk::Label,
+    operation: Rc<RefCell<card::CardState<(drivesync_engine::AccountId, ActivityKey)>>>,
     progress: gtk::ProgressBar,
     indeterminate: Rc<Cell<bool>>,
     active: Rows<[u64; 5]>,
@@ -160,7 +165,12 @@ impl AccountStatus {
             .margin_end(16)
             .build();
         let title = label("title-2");
+        let icon = gtk::Image::from_icon_name("folder-sync-symbolic");
+        icon.set_pixel_size(32);
+        body.append(&icon);
         body.append(&title);
+        let item = label("body");
+        body.append(&item);
         let progress = gtk::ProgressBar::builder().visible(false).build();
         progress.update_property(&[gtk::accessible::Property::Label(&gettext(
             "Synchronization progress",
@@ -179,6 +189,8 @@ impl AccountStatus {
             gtk::glib::ControlFlow::Continue
         });
         body.append(&progress);
+        let measurement = label("dim-label");
+        body.append(&measurement);
         card.append(&body);
         widget.append(&card);
         let active = Rows::new("Activities");
@@ -202,6 +214,10 @@ impl AccountStatus {
         Self {
             widget,
             title,
+            icon,
+            item,
+            measurement,
+            operation: Rc::default(),
             progress,
             indeterminate,
             active,
@@ -211,16 +227,42 @@ impl AccountStatus {
             details,
         }
     }
-    fn render_summary(&self, state: &State, activity: Option<&ActionText>) {
+    fn render_summary(&self, state: &State, activity: Option<&card::CardText>) {
+        let set = |label: &gtk::Label, text: &str| {
+            if label.text() != text {
+                label.set_label(text);
+            }
+            let visible = !text.is_empty();
+            if label.is_visible() != visible {
+                label.set_visible(visible);
+            }
+        };
         set(
             &self.title,
             &activity.map_or_else(|| labels::summary(state.summary), |text| text.title.clone()),
         );
-        self.progress.set_visible(activity.is_some());
-        if let Some(text) = activity {
-            self.indeterminate.set(text.progress.fraction.is_none());
-            self.progress
-                .set_fraction(text.progress.fraction.unwrap_or(0.0));
+        let icon = activity.map_or("folder-sync-symbolic", |text| text.icon);
+        if self.icon.icon_name().as_deref() != Some(icon) {
+            self.icon.set_icon_name(Some(icon));
+        }
+        set(&self.item, activity.map_or("", |text| text.item.as_str()));
+        set(
+            &self.measurement,
+            activity.map_or("", |text| text.progress.text.as_str()),
+        );
+        let visible = activity.is_some();
+        if self.progress.is_visible() != visible {
+            self.progress.set_visible(visible);
+        }
+        let fraction = activity.and_then(|text| text.progress.fraction);
+        let pulse = visible && fraction.is_none();
+        let was_pulsing = self.indeterminate.replace(pulse);
+        if let Some(fraction) = fraction {
+            if was_pulsing || self.progress.fraction() != fraction {
+                self.progress.set_fraction(fraction);
+            }
+        } else if !pulse && self.progress.fraction() != 0.0 {
+            self.progress.set_fraction(0.0);
         }
     }
     pub fn update(&self, v: &AccountView) {
@@ -242,20 +284,18 @@ impl AccountStatus {
         let reading = featured.is_some_and(|a| {
             remote_check_in_progress(a.kind, a.state, a.current_step().map(|s| s.state))
         });
-        let activity = featured.map(|a| {
-            let mut text = ActionText::from(a.as_ref());
-            let waiting = match (a.state, a.current_step().map(|s| s.state)) {
-                (ActivityState::Waiting(reason), _) | (_, Some(ActivityState::Waiting(reason))) => {
-                    Some(reason)
-                }
-                _ => None,
-            };
-            if let Some(reason) = waiting {
-                text.title = labels::wait(reason);
-            }
-            text
-        });
-        self.render_summary(&v.state, activity.as_ref());
+        let mut operation = self.operation.borrow_mut();
+        let activity = v
+            .featured()
+            .filter(|a| {
+                matches!(v.state.lifecycle, Lifecycle::Starting | Lifecycle::Active)
+                    && !matches!(v.state.summary, Summary::NotStarted | Summary::Synchronized)
+                    && !matches!(a.state, ActivityState::Finished(_))
+                    && (a.state != ActivityState::Waiting(WaitReason::NextObservation)
+                        || a.steps.iter().any(|s| s.state == ActivityState::Running))
+            })
+            .map(|a| ((v.account.clone(), a.id), card::CardText::from_action(a)));
+        self.render_summary(&v.state, operation.update(activity));
         self.active.update(
             v.actions()
                 .iter()
