@@ -84,9 +84,9 @@ fn public_dashboard_two_profiles() {
             id: AccountId(id.into()),
             provider: ProviderId("google".into()),
             provider_user_id: id.into(),
-            display_name: Some(
-                "Perfil de teste com nome extenso para a navegação compartilhada".into(),
-            ),
+            display_name: Some(format!(
+                "Perfil de teste com nome extenso para a navegação compartilhada · {id}"
+            )),
             email: None,
             state,
             created_at: Timestamp { unix_millis: 0 },
@@ -140,8 +140,10 @@ fn public_dashboard_two_profiles() {
         assert_eq!(engine.synchronization_view().accounts.len(), 2);
         let dashboard = super::super::overview::build(&context, &navigation);
         navigation.add(&dashboard);
+        let toasts = adw::ToastOverlay::new();
+        toasts.set_child(Some(&navigation));
         let window = gtk::Window::builder()
-            .child(&navigation)
+            .child(&toasts)
             .default_width(960)
             .default_height(640)
             .build();
@@ -183,6 +185,58 @@ fn public_dashboard_two_profiles() {
             "synchronization-diagnostic"
         );
         assert!(navigation.pop());
+        // Configure follows the menu owner even when another sidebar row is selected.
+        let list = find_widget(dashboard.upcast_ref(), "dashboard-accounts")
+            .unwrap()
+            .downcast::<gtk::ListBox>()
+            .unwrap();
+        list.select_row(list.row_at_index(0).as_ref());
+        let other = list
+            .row_at_index(1)
+            .unwrap()
+            .downcast::<adw::ActionRow>()
+            .unwrap();
+        let expected_name = other.title();
+        let menu = find_widget(other.upcast_ref(), "sidebar-account-menu").unwrap();
+        menu.activate_action("account-menu.configure", None)
+            .unwrap();
+        for _ in 0..100 {
+            if navigation
+                .visible_page()
+                .is_some_and(|p| p.widget_name() == "preferences-account-settings")
+            {
+                break;
+            }
+            gtk::glib::timeout_future(std::time::Duration::from_millis(10)).await;
+        }
+        let detail = navigation.visible_page().unwrap();
+        assert_eq!(detail.widget_name(), "preferences-account-settings");
+        let nickname = find_widget(detail.upcast_ref(), "preferences-account-nickname")
+            .unwrap()
+            .downcast::<adw::EntryRow>()
+            .unwrap();
+        assert_eq!(nickname.text(), expected_name);
+        assert!(navigation.pop());
+        assert_eq!(
+            navigation.visible_page().unwrap().widget_name(),
+            "drivesync-preferences"
+        );
+        assert!(navigation.pop());
+        assert_eq!(navigation.visible_page().unwrap(), dashboard);
         window.close();
     });
+}
+
+fn find_widget(widget: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
+    if widget.widget_name() == name {
+        return Some(widget.clone());
+    }
+    let mut child = widget.first_child();
+    while let Some(widget) = child {
+        if let Some(found) = find_widget(&widget, name) {
+            return Some(found);
+        }
+        child = widget.next_sibling();
+    }
+    None
 }

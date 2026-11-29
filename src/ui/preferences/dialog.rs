@@ -29,7 +29,7 @@ pub(crate) fn install(
                 return;
             }
         }
-        nav.push(&build_with_context(&context, &nav, &toasts));
+        nav.push(&build_with_context(&context, &nav, &toasts, None));
     });
     app.add_action(&action);
     app.set_accels_for_action("app.preferences", &["<Primary>comma"]);
@@ -41,12 +41,18 @@ pub(crate) fn build(
     navigation: &adw::NavigationView,
     toasts: &adw::ToastOverlay,
 ) -> adw::NavigationPage {
-    build_with_context(&crate::application::Context::default(), navigation, toasts)
+    build_with_context(
+        &crate::application::Context::default(),
+        navigation,
+        toasts,
+        None,
+    )
 }
 fn build_with_context(
     context: &crate::application::Context,
     navigation: &adw::NavigationView,
     toasts: &adw::ToastOverlay,
+    selected_account: Option<drivesync_engine::AccountId>,
 ) -> adw::NavigationPage {
     let split = adw::NavigationSplitView::builder()
         .min_sidebar_width(220.0)
@@ -163,7 +169,7 @@ fn build_with_context(
     pages.add_named(&background_page, Some("background"));
 
     pages.add_named(
-        &super::configuration::build(context, navigation, toasts),
+        &super::configuration::build(context, navigation, toasts, selected_account),
         Some("accounts"),
     );
     let sections = [
@@ -273,4 +279,22 @@ fn build_with_context(
         report(value.save());
     });
     page
+}
+
+/// Opens the account list and then the requested account, preserving Back navigation.
+pub(crate) fn show_account(
+    context: &crate::application::Context,
+    navigation: &adw::NavigationView,
+    toasts: &adw::ToastOverlay,
+    account: drivesync_engine::AccountId,
+) {
+    if navigation.root().is_none() || !navigation.is_sensitive() {
+        return;
+    }
+    navigation.push(&build_with_context(
+        context,
+        navigation,
+        toasts,
+        Some(account),
+    ));
 }

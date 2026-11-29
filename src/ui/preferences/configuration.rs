@@ -8,7 +8,7 @@ use crate::{
     services::configuration::{self, Configuration},
 };
 use adw::{gtk, prelude::*};
-use drivesync_engine::{Account, Engine, ListAccountsRequest};
+use drivesync_engine::{Account, AccountId, Engine, ListAccountsRequest};
 use gettextrs::gettext;
 use std::{
     cell::{Cell, RefCell},
@@ -19,6 +19,7 @@ pub(super) fn build(
     context: &Context,
     navigation: &adw::NavigationView,
     toasts: &adw::ToastOverlay,
+    selected_account: Option<AccountId>,
 ) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
     page.set_widget_name("preferences-accounts");
@@ -49,6 +50,7 @@ pub(super) fn build(
             Ok(accounts) => {
                 let count = accounts.accounts.len();
                 status.set_description(Some(&gettext("Manage your accounts and sync folders.")));
+                let mut requested_row = None;
                 for account in accounts.accounts {
                     let row = adw::ActionRow::builder()
                         .title(account_label(&account))
@@ -60,6 +62,9 @@ pub(super) fn build(
                     row.add_prefix(&provider_icon(&account, 32));
                     row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
                     status.add(&row);
+                    if selected_account.as_ref() == Some(&account.id) {
+                        requested_row = Some(row.clone());
+                    }
                     let account = Rc::new(RefCell::new(account));
                     row.connect_activated({
                         let engine = engine.clone();
@@ -123,6 +128,15 @@ pub(super) fn build(
                     )
                     .build();
                 page.add(&footer);
+                if let (Some(row), Some(nav)) = (requested_row, navigation.upgrade()) {
+                    // A late roster response must not reopen preferences after Back.
+                    if nav
+                        .visible_page()
+                        .is_some_and(|visible| page.is_ancestor(&visible))
+                    {
+                        adw::prelude::ActionRowExt::activate(&row);
+                    }
+                }
             }
             Err(e) => status.set_description(Some(&crate::core::messages::engine_error(&e))),
         }

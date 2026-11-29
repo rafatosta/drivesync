@@ -44,7 +44,7 @@ pub(super) fn build(
                         .and_downcast::<adw::ToastOverlay>()
                 }),
             ) {
-                crate::ui::setup::show(&context, &nav, &toasts, Some(account.clone()));
+                crate::ui::preferences::show_account(&context, &nav, &toasts, account.id.clone());
             }
         });
     }
