@@ -164,17 +164,29 @@ impl AccountStatus {
             .margin_start(16)
             .margin_end(16)
             .build();
-        let title = label("title-2");
+        // Single-line labels reserve their font-derived height even when empty.
+        let region_label = |style: &str| {
+            let label = label(style);
+            label.set_wrap(false);
+            label.set_single_line_mode(true);
+            label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            label.set_width_chars(1);
+            label.set_hexpand(true);
+            label
+        };
+        let title = region_label("title-2");
         let icon = gtk::Image::from_icon_name("folder-sync-symbolic");
         icon.set_pixel_size(32);
         body.append(&icon);
         body.append(&title);
-        let item = label("body");
+        let item = region_label("body");
+        item.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         body.append(&item);
-        let progress = gtk::ProgressBar::builder().visible(false).build();
+        let progress = gtk::ProgressBar::builder().opacity(0.0).build();
         progress.update_property(&[gtk::accessible::Property::Label(&gettext(
             "Synchronization progress",
         ))]);
+        progress.update_state(&[gtk::accessible::State::Hidden(true)]);
         let indeterminate = Rc::new(Cell::new(false));
         let tick_indeterminate = indeterminate.clone();
         let last_pulse = Cell::new(0);
@@ -189,7 +201,7 @@ impl AccountStatus {
             gtk::glib::ControlFlow::Continue
         });
         body.append(&progress);
-        let measurement = label("dim-label");
+        let measurement = region_label("dim-label");
         body.append(&measurement);
         card.append(&body);
         widget.append(&card);
@@ -232,9 +244,9 @@ impl AccountStatus {
             if label.text() != text {
                 label.set_label(text);
             }
-            let visible = !text.is_empty();
-            if label.is_visible() != visible {
-                label.set_visible(visible);
+            let tooltip = (!text.is_empty()).then_some(text);
+            if label.tooltip_text().as_deref() != tooltip {
+                label.set_tooltip_text(tooltip);
             }
         };
         set(
@@ -251,8 +263,12 @@ impl AccountStatus {
             activity.map_or("", |text| text.progress.text.as_str()),
         );
         let visible = activity.is_some();
-        if self.progress.is_visible() != visible {
-            self.progress.set_visible(visible);
+        // Opacity preserves the themed trough's allocation in idle states.
+        let opacity = if visible { 1.0 } else { 0.0 };
+        if self.progress.opacity() != opacity {
+            self.progress.set_opacity(opacity);
+            self.progress
+                .update_state(&[gtk::accessible::State::Hidden(!visible)]);
         }
         let fraction = activity.and_then(|text| text.progress.fraction);
         let pulse = visible && fraction.is_none();

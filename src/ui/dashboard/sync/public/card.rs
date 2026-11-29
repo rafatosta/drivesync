@@ -12,8 +12,8 @@ pub(super) struct CardText {
 
 fn icon(kind: ActionKind) -> &'static str {
     match kind {
-        ActionKind::Download => "go-down-symbolic",
-        ActionKind::Upload => "go-up-symbolic",
+        ActionKind::Download => "folder-download-symbolic",
+        ActionKind::Upload => "document-send-symbolic",
         ActionKind::CreateFolder => "folder-new-symbolic",
         ActionKind::Move => "folder-symbolic",
         ActionKind::Rename => "document-edit-symbolic",

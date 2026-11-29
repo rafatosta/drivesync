@@ -118,7 +118,8 @@ fn public_card_visual_fixture() {
         sample.summary = summary;
         card.render_summary(&sample, None);
         assert_eq!(card.title.text(), labels::summary(summary));
-        assert!(!card.progress.is_visible());
+        assert!(card.progress.is_visible());
+        assert_eq!(card.progress.opacity(), 0.0);
     }
     for kind in [
         ActionKind::CheckLocal,
@@ -165,8 +166,12 @@ fn public_card_visual_fixture() {
     assert_eq!(card.item.next_sibling().unwrap(), card.progress);
     assert_eq!(card.progress.next_sibling().unwrap(), card.measurement);
     card.widget.remove(&summary);
+    let layout = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    layout.append(&summary);
+    let following = gtk::Label::new(Some("Following component"));
+    layout.append(&following);
     let window = gtk::Window::builder()
-        .child(&summary)
+        .child(&layout)
         .default_width(620)
         .build();
     window.present();
@@ -175,6 +180,81 @@ fn public_card_visual_fixture() {
         while gtk::glib::MainContext::default().iteration(false) {}
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
+    let settings = gtk::Settings::default().unwrap();
+    let original_font = settings.property::<String>("gtk-font-name");
+    let style = adw::StyleManager::default();
+    let original_scheme = style.color_scheme();
+    let settle = || {
+        let end = std::time::Instant::now() + std::time::Duration::from_millis(45);
+        while std::time::Instant::now() < end {
+            while gtk::glib::MainContext::default().iteration(false) {}
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    };
+    for font in ["Sans 11", "Sans 20"] {
+        settings.set_property("gtk-font-name", font);
+        for scheme in [adw::ColorScheme::ForceLight, adw::ColorScheme::ForceDark] {
+            style.set_color_scheme(scheme);
+            for width in [280, 620] {
+                window.set_default_size(width, -1);
+                card.render_summary(&state, None);
+                settle();
+                let height = summary.measure(gtk::Orientation::Vertical, width);
+                let positions = || {
+                    [
+                        &card.icon.clone().upcast::<gtk::Widget>(),
+                        &card.title.clone().upcast(),
+                        &card.progress.clone().upcast(),
+                        &following.clone().upcast(),
+                    ]
+                    .map(|widget| widget.compute_bounds(&layout).unwrap().y())
+                };
+                let baseline = positions();
+                for (item, detail, fraction) in [
+                    ("", "", None),
+                    ("short.mp4", "44.1 MB of 75 MB · 59%", Some(0.588)),
+                    (
+                        &"very-long-file-name-".repeat(100),
+                        &"1234567890 ".repeat(100),
+                        None,
+                    ),
+                    ("line one\nline two\nline three", "", None),
+                ] {
+                    text.item = item.into();
+                    text.progress.text = detail.into();
+                    text.progress.fraction = fraction;
+                    card.render_summary(&state, Some(&text));
+                    settle();
+                    assert_eq!(summary.measure(gtk::Orientation::Vertical, width), height);
+                    assert_eq!(positions(), baseline, "font={font}, width={width}");
+                    assert_eq!(
+                        card.item.tooltip_text().as_deref(),
+                        (!item.is_empty()).then_some(item)
+                    );
+                    for region in [
+                        card.icon.clone().upcast::<gtk::Widget>(),
+                        card.title.clone().upcast(),
+                        card.item.clone().upcast(),
+                        card.progress.clone().upcast(),
+                        card.measurement.clone().upcast(),
+                    ] {
+                        assert!(region.is_visible());
+                        assert_eq!(region.parent(), Some(body.clone()));
+                    }
+                }
+                card.render_summary(&state, None);
+                settle();
+                assert_eq!(summary.measure(gtk::Orientation::Vertical, width), height);
+                assert_eq!(positions(), baseline);
+                assert!(!card.indeterminate.get());
+                assert_eq!(card.progress.opacity(), 0.0);
+            }
+        }
+    }
+    settings.set_property("gtk-font-name", &original_font);
+    style.set_color_scheme(original_scheme);
+    card.render_summary(&state, Some(&text));
+    settle();
     if let Ok(dir) = std::env::var("DRIVESYNC_GUI_CAPTURES") {
         let snapshot = gtk::Snapshot::new();
         gtk::WidgetPaintable::new(Some(&window)).snapshot(
@@ -191,7 +271,8 @@ fn public_card_visual_fixture() {
     }
     card.render_summary(&state, None);
     assert_eq!(card.title.text(), labels::summary(Summary::Unavailable));
-    assert!(!card.progress.is_visible());
+    assert!(card.progress.is_visible());
+    assert_eq!(card.progress.opacity(), 0.0);
 
     window.close();
 }
