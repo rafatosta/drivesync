@@ -6,6 +6,7 @@
 - [Observation sources](OBSERVATION_SOURCES.md)
 - [Orchestrator and status](ORCHESTRATOR.md)
 - [Public synchronization API](SYNCHRONIZATION_API.md)
+- [Synchronization dashboard](GUI_ARCHITECTURE.md)
 - [Analyzer](ANALYZER.md)
 - [Operations](OPERATIONS.md)
 - [Inventory](INVENTORY.md)
