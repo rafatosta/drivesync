@@ -23,13 +23,11 @@ pub(super) fn build(
     let page = adw::PreferencesPage::new();
     page.set_widget_name("preferences-accounts");
     let status = adw::PreferencesGroup::builder()
-        .title(gettext("Accounts"))
+        .title(gettext("Connected accounts"))
         .description(gettext("Loading saved configuration…"))
         .build();
+    status.set_header_suffix(Some(&crate::ui::components::main_menu::add_account_button()));
     page.add(&status);
-    let add = adw::PreferencesGroup::new();
-    add.set_header_suffix(Some(&crate::ui::components::main_menu::add_account_button()));
-    page.add(&add);
     let Some(engine) = context.engine.borrow().clone() else {
         status.set_description(Some(&gettext(
             "The account service is unavailable. Try again.",
@@ -49,30 +47,82 @@ pub(super) fn build(
         };
         match accounts {
             Ok(accounts) => {
-                let mut found = false;
+                let count = accounts.accounts.len();
+                status.set_description(Some(&gettext("Manage your accounts and sync folders.")));
                 for account in accounts.accounts {
-                    match configuration::load(&account.id).await {
-                        Ok(Some(value)) => {
-                            page.add(&editor(&engine, &account, value));
-                            if let (Some(nav), Some(toasts)) =
-                                (navigation.upgrade(), toasts.upgrade())
-                            {
-                                page.add(&account_actions(&context, &account, &nav, &toasts));
-                            }
-                            found = true;
+                    let row = adw::ActionRow::builder()
+                        .title(account_label(&account))
+                        .subtitle(account.email.as_deref().unwrap_or(""))
+                        .use_markup(false)
+                        .activatable(true)
+                        .build();
+                    row.set_widget_name("preferences-account-row");
+                    row.add_prefix(&provider_icon(&account, 32));
+                    row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+                    status.add(&row);
+                    let account = Rc::new(RefCell::new(account));
+                    row.connect_activated({
+                        let engine = engine.clone();
+                        let context = context.clone();
+                        let navigation = navigation.clone();
+                        let toasts = toasts.clone();
+                        move |row| {
+                            let selected = account.clone();
+                            let account = selected.borrow().clone();
+                            let (Some(nav), Some(toasts)) = (navigation.upgrade(), toasts.upgrade()) else {
+                                return;
+                            };
+                            // Build only the selected account; popped pages are released by NavigationView.
+                            let detail = adw::PreferencesPage::new();
+                            let identity = adw::PreferencesGroup::new();
+                            let heading = adw::ActionRow::builder()
+                                .title(account_label(&account))
+                                .subtitle(account.email.as_deref().unwrap_or(""))
+                                .use_markup(false)
+                                .build();
+                            heading.add_prefix(&provider_icon(&account, 64));
+                            identity.add(&heading);
+                            detail.add(&identity);
+                            let identification = adw::PreferencesGroup::builder()
+                                .title(gettext("Identification")).build();
+                            identification.add(&nickname_editor(&engine, &account, row, &heading, selected));
+                            detail.add(&identification);
+                            let toolbar = adw::ToolbarView::new();
+                            toolbar.add_top_bar(&adw::HeaderBar::new());
+                            toolbar.set_content(Some(&detail));
+                            let page = adw::NavigationPage::new(&toolbar, &gettext("Account settings"));
+                            page.set_widget_name("preferences-account-settings");
+                            nav.push(&page);
+                            let engine = engine.clone();
+                            let account = account.clone();
+                            let context = context.clone();
+                            let weak = detail.downgrade();
+                            let nav = nav.downgrade();
+                            gtk::glib::spawn_future_local(async move {
+                                let result = configuration::load(&account.id).await;
+                                let (Some(detail), Some(nav)) = (weak.upgrade(), nav.upgrade()) else { return; };
+                                let incomplete = matches!(result, Ok(None));
+                                match result {
+                                    Ok(Some(value)) => detail.add(&editor(&engine, &account, value)),
+                                    Ok(None) => (),
+                                    Err(_) => toasts.add_toast(adw::Toast::new(&gettext("Saved configuration could not be read. Your account has been preserved."))),
+                                }
+                                detail.add(&account_actions(&context, &account, &nav, &toasts, incomplete));
+                            });
                         }
-                        Ok(None) => (),
-                        Err(_) => {
-                            status.set_description(Some(&gettext("Saved configuration could not be read. Your account has been preserved.")));
-                            return;
-                        }
-                    }
+                    });
                 }
-                if found {
-                    page.remove(&status);
-                } else {
-                    status.set_description(Some(&gettext("No completed configuration.")));
-                }
+                let footer = adw::PreferencesGroup::builder()
+                    .description(
+                        gettextrs::ngettext(
+                            "{} connected account",
+                            "{} connected accounts",
+                            count as u32,
+                        )
+                        .replace("{}", &count.to_string()),
+                    )
+                    .build();
+                page.add(&footer);
             }
             Err(e) => status.set_description(Some(&crate::core::messages::engine_error(&e))),
         }
@@ -82,16 +132,9 @@ pub(super) fn build(
 
 fn editor(engine: &Engine, account: &Account, value: Configuration) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
-        .title(
-            account
-                .email
-                .as_deref()
-                .or(account.display_name.as_deref())
-                .unwrap_or("Google Drive"),
-        )
+        .title(gettext("Synchronization"))
         .description(gettext("Changes are checked before they are saved."))
         .build();
-    group.add(&nickname_editor(engine, account));
     let current = Rc::new(RefCell::new(value.clone()));
     let saved = Rc::new(RefCell::new(value));
     let busy = Rc::new(Cell::new(false));
@@ -121,6 +164,8 @@ fn editor(engine: &Engine, account: &Account, value: Configuration) -> adw::Pref
         .xalign(0.0)
         .margin_top(12)
         .build();
+    feedback.set_visible(false);
+    feedback.connect_label_notify(|label| label.set_visible(!label.label().is_empty()));
     group.add(&feedback);
     let render: Rc<dyn Fn()> = {
         let group = group.downgrade();
@@ -144,10 +189,10 @@ fn editor(engine: &Engine, account: &Account, value: Configuration) -> adw::Pref
             }
             let changed = *value != *saved.borrow();
             if let Some(save) = save.upgrade() {
-                save.set_sensitive(changed);
+                save.set_visible(changed);
             }
             if let Some(cancel) = cancel.upgrade() {
-                cancel.set_sensitive(changed);
+                cancel.set_visible(changed);
             }
         })
     };
@@ -339,7 +384,13 @@ fn editor(engine: &Engine, account: &Account, value: Configuration) -> adw::Pref
 }
 
 /// Saves the local nickname independently of folder access or authorization checks.
-fn nickname_editor(engine: &Engine, account: &Account) -> adw::EntryRow {
+fn nickname_editor(
+    engine: &Engine,
+    account: &Account,
+    summary: &adw::ActionRow,
+    heading: &adw::ActionRow,
+    selected: Rc<RefCell<Account>>,
+) -> adw::EntryRow {
     let row = adw::EntryRow::builder()
         .title(gettext("Account nickname (optional)"))
         .text(account.display_name.as_deref().unwrap_or(""))
@@ -348,6 +399,8 @@ fn nickname_editor(engine: &Engine, account: &Account) -> adw::EntryRow {
     row.set_widget_name("preferences-account-nickname");
     let engine = engine.clone();
     let id = account.id.clone();
+    let summary = summary.downgrade();
+    let heading = heading.downgrade();
     row.connect_apply(move |row| {
         let name = row.text().trim().to_owned();
         let name = if name.is_empty() { None } else { Some(name) };
@@ -355,8 +408,17 @@ fn nickname_editor(engine: &Engine, account: &Account) -> adw::EntryRow {
         let weak = row.downgrade();
         let engine = engine.clone();
         let id = id.clone();
+        let selected = selected.clone();
+        let summary = summary.clone();
+        let heading = heading.clone();
         gtk::glib::spawn_future_local(async move {
             let result = crate::services::accounts::rename(&engine, id, name).await;
+            if let Ok(account) = &result {
+                *selected.borrow_mut() = account.clone();
+                for label in [summary.upgrade(), heading.upgrade()].into_iter().flatten() {
+                    label.set_title(account_label(account));
+                }
+            }
             let Some(row) = weak.upgrade() else {
                 return;
             };
@@ -383,27 +445,32 @@ fn account_actions(
     account: &Account,
     navigation: &adw::NavigationView,
     toasts: &adw::ToastOverlay,
+    incomplete: bool,
 ) -> adw::PreferencesGroup {
-    let group = adw::PreferencesGroup::new();
-    let configure = adw::ActionRow::builder()
-        .title(gettext("Configure folders"))
-        .use_markup(false)
-        .activatable(true)
+    let group = adw::PreferencesGroup::builder()
+        .title(gettext("Account management"))
         .build();
-    configure.set_widget_name("preferences-configure-folders");
-    configure.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-    configure.connect_activated({
-        let context = context.clone();
-        let account = account.clone();
-        let navigation = navigation.downgrade();
-        let toasts = toasts.downgrade();
-        move |_| {
-            if let (Some(navigation), Some(toasts)) = (navigation.upgrade(), toasts.upgrade()) {
-                crate::ui::setup::show(&context, &navigation, &toasts, Some(account.clone()));
+    if incomplete {
+        let configure = adw::ActionRow::builder()
+            .title(gettext("Configure folders"))
+            .use_markup(false)
+            .activatable(true)
+            .build();
+        configure.set_widget_name("preferences-configure-folders");
+        configure.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+        configure.connect_activated({
+            let context = context.clone();
+            let account = account.clone();
+            let navigation = navigation.downgrade();
+            let toasts = toasts.downgrade();
+            move |_| {
+                if let (Some(navigation), Some(toasts)) = (navigation.upgrade(), toasts.upgrade()) {
+                    crate::ui::setup::show(&context, &navigation, &toasts, Some(account.clone()));
+                }
             }
-        }
-    });
-    group.add(&configure);
+        });
+        group.add(&configure);
+    }
     let authorize = adw::ActionRow::builder()
         .activatable(true)
         .title(gettext("Sign in again"))
@@ -470,4 +537,24 @@ fn account_actions(
         );
     });
     group
+}
+
+fn account_label(account: &Account) -> &str {
+    account
+        .display_name
+        .as_deref()
+        .filter(|name| !name.trim().is_empty())
+        .or(account.email.as_deref())
+        .unwrap_or("DriveSync")
+}
+
+fn provider_icon(account: &Account, size: i32) -> gtk::Widget {
+    if let Some(provider) = crate::services::setup::list_providers()
+        .into_iter()
+        .find(|p| p.id == account.provider)
+    {
+        crate::ui::components::svg_icon(provider.icon_svg, size).upcast()
+    } else {
+        gtk::Image::from_icon_name("cloud-symbolic").upcast()
+    }
 }

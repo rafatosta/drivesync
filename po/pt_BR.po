@@ -2350,3 +2350,71 @@ msgstr "Bytes confirmados"
 
 msgid "Hashed"
 msgstr "Verificados por checksum"
+
+msgid "Connected accounts"
+msgstr "Contas conectadas"
+
+msgid "Manage your accounts and sync folders."
+msgstr "Gerencie suas contas e pastas de sincronização."
+
+msgid "Identification"
+msgstr "Identificação"
+
+msgid "Account settings"
+msgstr "Configurações da conta"
+
+msgid "Account management"
+msgstr "Gerenciamento da conta"
+
+msgid "Synchronization"
+msgstr "Sincronização"
+
+msgid "{} connected account"
+msgid_plural "{} connected accounts"
+msgstr[0] "{} conta conectada"
+msgstr[1] "{} contas conectadas"
+
+msgid "Appearance"
+msgstr "Aparência"
+
+msgid "Background"
+msgstr "Execução em segundo plano"
+
+msgid "Search Preferences"
+msgstr "Pesquisar preferências"
+
+msgid "No matching preferences"
+msgstr "Nenhuma preferência encontrada"
+
+msgid "Color Scheme"
+msgstr "Esquema de cores"
+
+msgid "Choose between the system setting, light or dark"
+msgstr "Escolha entre a configuração do sistema, claro ou escuro"
+
+msgid "Follow System"
+msgstr "Seguir o sistema"
+
+msgid "Light"
+msgstr "Claro"
+
+msgid "Dark"
+msgstr "Escuro"
+
+msgid "DriveSync can continue running after the window is closed when background execution is allowed."
+msgstr "O DriveSync pode continuar em execução após fechar a janela quando a execução em segundo plano é permitida."
+
+msgid "Continue in Background When Closed"
+msgstr "Continuar em segundo plano ao fechar"
+
+msgid "Keep DriveSync running after the window is closed; otherwise closing quits"
+msgstr "Manter o DriveSync em execução após fechar a janela; caso contrário, fechar encerra o aplicativo"
+
+msgid "Notify When Running in Background"
+msgstr "Notificar ao executar em segundo plano"
+
+msgid "Show a notification when the window is closed"
+msgstr "Mostrar uma notificação ao fechar a janela"
+
+msgid "Preferences could not be saved"
+msgstr "Não foi possível salvar as preferências"

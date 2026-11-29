@@ -1,6 +1,7 @@
 //! In-window preferences navigation built with libadwaita components.
 use super::{ColorScheme, Preferences};
 use adw::{gtk, prelude::*};
+use gettextrs::gettext;
 use std::rc::Rc;
 
 /// Applies the stored color scheme and registers `app.preferences` (Ctrl+,).
@@ -69,7 +70,7 @@ fn build_with_context(
     sidebar.add_top_bar(&sidebar_header);
     let sidebar_content = gtk::Box::new(gtk::Orientation::Vertical, 6);
     let search = gtk::SearchEntry::builder()
-        .placeholder_text("Search Preferences")
+        .placeholder_text(gettext("Search Preferences"))
         .margin_top(12)
         .margin_start(12)
         .margin_end(12)
@@ -84,7 +85,7 @@ fn build_with_context(
     list.set_widget_name("preferences-list");
     sidebar_content.append(&list);
     let no_results = gtk::Label::builder()
-        .label("No matching preferences")
+        .label(gettext("No matching preferences"))
         .css_classes(["dim-label"])
         .margin_top(12)
         .visible(false)
@@ -110,15 +111,18 @@ fn build_with_context(
     let pages = gtk::Stack::new();
     pages.set_widget_name("preferences-pages");
     toolbar.set_content(Some(&pages));
-    let content = adw::NavigationPage::new(&toolbar, "Appearance");
+    let content = adw::NavigationPage::new(&toolbar, &gettext("Appearance"));
     split.set_content(Some(&content));
 
     let appearance_page = adw::PreferencesPage::new();
-    let appearance = adw::PreferencesGroup::builder().title("Appearance").build();
-    let schemes = gtk::StringList::new(&ColorScheme::ALL.map(ColorScheme::label));
+    let appearance = adw::PreferencesGroup::builder()
+        .title(gettext("Appearance"))
+        .build();
+    let labels = ColorScheme::ALL.map(|scheme| gettext(scheme.label()));
+    let schemes = gtk::StringList::new(&labels.each_ref().map(String::as_str));
     let theme = adw::ComboRow::builder()
-        .title("Color Scheme")
-        .subtitle("Choose between the system setting, light or dark")
+        .title(gettext("Color Scheme"))
+        .subtitle(gettext("Choose between the system setting, light or dark"))
         .model(&schemes)
         .build();
     theme.set_widget_name("preferences-theme");
@@ -135,19 +139,21 @@ fn build_with_context(
 
     let background_page = adw::PreferencesPage::new();
     let background = adw::PreferencesGroup::builder()
-        .title("Background")
-        .description("DriveSync can continue running after the window is closed when background execution is allowed.")
+        .title(gettext("Background"))
+        .description(gettext("DriveSync can continue running after the window is closed when background execution is allowed."))
         .build();
     let keep = adw::SwitchRow::builder()
-        .title("Continue in Background When Closed")
-        .subtitle("Keep DriveSync running after the window is closed; otherwise closing quits")
+        .title(gettext("Continue in Background When Closed"))
+        .subtitle(gettext(
+            "Keep DriveSync running after the window is closed; otherwise closing quits",
+        ))
         .active(current.keep_running)
         .build();
     keep.set_widget_name("preferences-keep-running");
     background.add(&keep);
     let notify = adw::SwitchRow::builder()
-        .title("Notify When Running in Background")
-        .subtitle("Show a notification when the window is closed")
+        .title(gettext("Notify When Running in Background"))
+        .subtitle(gettext("Show a notification when the window is closed"))
         .active(current.notify_on_close)
         .sensitive(current.keep_running)
         .build();
@@ -199,7 +205,7 @@ fn build_with_context(
             let query = query.trim();
             let mut first_match = None;
             for (index, (_, title, _, terms)) in sections.iter().enumerate() {
-                let title = title.to_lowercase();
+                let title = gettext(*title).to_lowercase();
                 let matches = query
                     .split_whitespace()
                     .all(|word| title.contains(word) || terms.contains(word));
@@ -237,7 +243,7 @@ fn build_with_context(
     let weak_toasts = toasts.downgrade();
     let report = Rc::new(move |result: Result<(), gtk::glib::Error>| {
         if let (Err(_), Some(toasts)) = (result, weak_toasts.upgrade()) {
-            toasts.add_toast(adw::Toast::new("Preferences could not be saved"));
+            toasts.add_toast(adw::Toast::new(&gettext("Preferences could not be saved")));
         }
     });
     let save_theme = report.clone();
