@@ -78,18 +78,42 @@ pub(super) fn measurement(
     value
 }
 
+fn active_transfer_measurement(
+    action: ActionKind,
+    kind: StepKind,
+    state: ActivityState,
+    progress: &Progress,
+    speed: Option<u64>,
+) -> Option<Measurement> {
+    if kind != StepKind::Transfer || matches!(state, ActivityState::Finished(_)) {
+        return None;
+    }
+    // Waiting for the next response is part of a live transfer, not its completion.
+    Some(measurement(
+        action,
+        progress,
+        speed.filter(|_| state == ActivityState::Running),
+        true,
+    ))
+}
+
 impl CardText {
     pub fn from_action(a: &Action) -> Self {
         let transfer = matches!(a.kind, ActionKind::Download | ActionKind::Upload);
         // Search all related steps: selection of another simultaneous span is not a phase change.
-        let live = a
-            .steps
-            .iter()
-            .find(|s| s.kind == StepKind::Transfer && s.state == ActivityState::Running);
+        let live = a.steps.iter().find_map(|step| {
+            active_transfer_measurement(
+                a.kind,
+                step.kind,
+                step.state,
+                &step.progress,
+                step.bytes_per_second,
+            )
+        });
         let running = a.state == ActivityState::Running;
         let progress = if transfer {
-            if let Some(step) = live {
-                measurement(a.kind, &step.progress, step.bytes_per_second, true)
+            if let Some(progress) = live {
+                progress
             } else if let Some(last) = &a.last_transfer {
                 measurement(a.kind, &last.step.progress, None, false)
             } else {
@@ -139,6 +163,61 @@ mod tests {
                 total,
             }),
             quantities: vec![],
+        }
+    }
+
+    #[test]
+    fn transfer_waiting_for_response_keeps_known_byte_progress() {
+        for (action, unit) in [
+            (ActionKind::Download, Unit::BytesReceived),
+            (ActionKind::Upload, Unit::BytesSubmitted),
+        ] {
+            let p = progress(unit, 44_100_000, Some(75_000_000));
+            for reason in [
+                WaitReason::Response,
+                WaitReason::Provider,
+                WaitReason::LocalIo,
+            ] {
+                let waiting = active_transfer_measurement(
+                    action,
+                    StepKind::Transfer,
+                    ActivityState::Waiting(reason),
+                    &p,
+                    Some(1000),
+                )
+                .unwrap();
+                assert_eq!(waiting.fraction, Some(0.588));
+                assert!(!waiting.text.is_empty());
+                assert!(!waiting.text.contains("/s"));
+            }
+            for outcome in [Outcome::Completed, Outcome::Failed, Outcome::Interrupted] {
+                assert!(active_transfer_measurement(
+                    action,
+                    StepKind::Transfer,
+                    ActivityState::Finished(outcome),
+                    &p,
+                    None
+                )
+                .is_none());
+            }
+            assert!(active_transfer_measurement(
+                action,
+                StepKind::Hash,
+                ActivityState::Running,
+                &p,
+                None
+            )
+            .is_none());
+            assert!(active_transfer_measurement(
+                action,
+                StepKind::Transfer,
+                ActivityState::Waiting(WaitReason::Response),
+                &progress(unit, 10, None),
+                None
+            )
+            .unwrap()
+            .fraction
+            .is_none());
         }
     }
 
