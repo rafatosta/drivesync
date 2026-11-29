@@ -85,7 +85,6 @@ fn quantity(q: Quantity) -> String {
 pub(super) struct Measurement {
     pub text: String,
     pub fraction: Option<f64>,
-    pub busy: bool,
 }
 impl Measurement {
     pub fn from_progress(p: &Progress, speed: Option<u64>) -> Self {
@@ -114,7 +113,6 @@ impl Measurement {
         Self {
             text: parts.join(" · "),
             fraction,
-            busy: fraction.is_none() && p.coverage != Coverage::Unavailable,
         }
     }
 }
@@ -170,9 +168,6 @@ pub(super) fn conditions(state: &State) -> Vec<String> {
         if count > 0 {
             lines.push(metric(label, count));
         }
-    }
-    if !state.available {
-        lines.push(gettext("Synchronization unavailable"));
     }
     if a.intervention {
         lines.push(gettext("Intervention required"));

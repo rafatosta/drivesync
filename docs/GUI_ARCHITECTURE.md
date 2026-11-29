@@ -13,12 +13,11 @@ The shared synchronization page owns one account cursor. Selection cancels the p
 | Component | Public input and presentation |
 | --- | --- |
 | Global status | Engine summary, working and attention account counts, active action count and Engine focus |
-| Account status | General account summary, active action count and convergence when no action is featured or confirmation is stale/unavailable. Item names, stages and measurements stay in Activities |
-| Featured activity row | Inside the expandable Activities group: Engine-selected action, opaque activity key, item and current step. The same title, item, stage and indicator widgets survive progress updates |
-| Progress indicator | Current step measurements, or action measurements for an action without a step. A primary quantity with a positive known total supports a fraction. Unknown totals retain their counts. Unavailable progress hides both indicators |
-| Activities | Expandable group containing the featured activity row and remaining actions keyed by qualified activity identity. Each action appears once; existing rows retain their place |
+| Account status | One title: current featured activity or wait, otherwise the account summary. No activity counts or convergence subtitle |
+| Progress indicator | One bar under the title during a featured activity. A primary quantity with a positive known total supports a fraction; otherwise the bar pulses without inventing a percentage |
+| Activities | Expandable rows for file, stage and measurements, keyed by activity identity. The featured action title is not repeated; its item remains available here. Remote checking consolidates supporting local/remote/verification rows |
 | Pending verification | Public pending items, stable wait timestamps, missing evidence and published pending count |
-| Attention | Conflict and failure counts, availability, intervention and unconfirmed effects, independently of current transfers |
+| Attention | Conflict and failure counts, intervention and unconfirmed effects. Availability belongs to the summary instead of being repeated here |
 | Recent outcomes | Bounded file-operation, conflict-registration and recovery results keyed by activity identity. Outcome and item accompany the operation name |
 
 The presenter lives in `src/ui/dashboard/sync/public`. Components receive view values or formatted display values. The controller in `src/ui/dashboard/pages/synchronization.rs` owns Engine communication. The current stage supplies the progress bar even when a completed transfer remains in the action's retained record. A confirmed action leaves whole-account convergence to the published state.

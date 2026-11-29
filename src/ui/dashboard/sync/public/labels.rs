@@ -81,16 +81,6 @@ pub(super) fn outcome(value: Outcome) -> String {
         Outcome::Inconclusive => "Inconclusive",
     })
 }
-pub(super) fn convergence(value: Convergence) -> String {
-    gettext(match value {
-        Convergence::Unverified => "No confirmation available",
-        Convergence::Stale => "Previous confirmation is out of date",
-        Convergence::Pending => "Pending work",
-        Convergence::Checking => "Verifying synchronization",
-        Convergence::Confirmed => "No known pending changes",
-        Convergence::CannotConfirm => "Unable to confirm synchronization",
-    })
-}
 pub(super) fn unit(value: Unit) -> String {
     gettext(match value {
         Unit::Requests => "Requests",

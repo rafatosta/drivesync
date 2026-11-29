@@ -85,82 +85,6 @@ impl GlobalStatus {
     }
 }
 
-#[derive(Clone)]
-struct Featured {
-    widget: gtk::Box,
-    id: Rc<Cell<Option<[u64; 5]>>>,
-    title: gtk::Label,
-    item: gtk::Label,
-    stage: gtk::Label,
-    indicator: Indicator,
-}
-#[derive(Clone)]
-struct Indicator {
-    bar: gtk::ProgressBar,
-    spinner: gtk::Spinner,
-    text: gtk::Label,
-}
-impl Indicator {
-    fn new(parent: &gtk::Box) -> Self {
-        let bar = gtk::ProgressBar::new();
-        bar.update_property(&[gtk::accessible::Property::Label(&gettext(
-            "Synchronization progress",
-        ))]);
-        let spinner = gtk::Spinner::builder().halign(gtk::Align::Center).build();
-        spinner.update_property(&[gtk::accessible::Property::Label(&gettext(
-            "Synchronization progress",
-        ))]);
-        let text = label("caption");
-        parent.append(&bar);
-        parent.append(&spinner);
-        parent.append(&text);
-        Self { bar, spinner, text }
-    }
-    fn update(&self, p: &Measurement) {
-        self.bar.set_visible(p.fraction.is_some());
-        if let Some(f) = p.fraction {
-            self.bar.set_fraction(f);
-        }
-        self.spinner.set_visible(p.busy);
-        self.spinner.set_spinning(p.busy);
-        set(&self.text, &p.text);
-    }
-}
-impl Featured {
-    fn new() -> Self {
-        let widget = gtk::Box::new(gtk::Orientation::Vertical, 6);
-        let title = label("heading");
-        let item = label("body");
-        let stage = label("dim-label");
-        for l in [&title, &item, &stage] {
-            widget.append(l);
-        }
-        let indicator = Indicator::new(&widget);
-        Self {
-            widget,
-            id: Rc::default(),
-            title,
-            item,
-            stage,
-            indicator,
-        }
-    }
-    fn update(&self, a: Option<([u64; 5], ActionText)>) {
-        self.widget.set_visible(a.is_some());
-        let Some((key, text)) = a else {
-            self.id.set(None);
-            self.indicator.update(&Measurement::default());
-            return;
-        };
-        if self.id.replace(Some(key)) != Some(key) || self.title.text() != text.title {
-            set(&self.title, &text.title);
-        }
-        set(&self.item, &text.item);
-        set(&self.stage, &text.stage);
-        self.indicator.update(&text.progress);
-    }
-}
-
 /// Rows retain widget identity across coalesced samples and expand on demand.
 #[derive(Clone)]
 struct Rows<K> {
@@ -207,8 +131,8 @@ impl<K: Ord> Rows<K> {
 pub struct AccountStatus {
     pub widget: gtk::Box,
     title: gtk::Label,
-    context: gtk::Label,
-    featured: Featured,
+    progress: gtk::ProgressBar,
+    indeterminate: Rc<Cell<bool>>,
     active: Rows<[u64; 5]>,
     pending: Rows<usize>,
     recent: Rows<[u64; 5]>,
@@ -236,26 +160,28 @@ impl AccountStatus {
             .margin_end(16)
             .build();
         let title = label("title-2");
-        let context = label("dim-label");
-        let featured = Featured::new();
         body.append(&title);
-        body.append(&context);
+        let progress = gtk::ProgressBar::builder().visible(false).build();
+        progress.update_property(&[gtk::accessible::Property::Label(&gettext(
+            "Synchronization progress",
+        ))]);
+        let indeterminate = Rc::new(Cell::new(false));
+        let tick_indeterminate = indeterminate.clone();
+        let last_pulse = Cell::new(0);
+        progress.add_tick_callback(move |bar, clock| {
+            if bar.is_visible()
+                && tick_indeterminate.get()
+                && clock.frame_time() - last_pulse.get() >= 100_000
+            {
+                bar.pulse();
+                last_pulse.set(clock.frame_time());
+            }
+            gtk::glib::ControlFlow::Continue
+        });
+        body.append(&progress);
         card.append(&body);
         widget.append(&card);
         let active = Rows::new("Activities");
-        let featured_row = adw::PreferencesRow::builder()
-            .child(&featured.widget)
-            .build();
-        featured.widget.set_margin_top(12);
-        featured.widget.set_margin_bottom(12);
-        featured.widget.set_margin_start(12);
-        featured.widget.set_margin_end(12);
-        featured
-            .widget
-            .bind_property("visible", &featured_row, "visible")
-            .sync_create()
-            .build();
-        active.expander.add_row(&featured_row);
         let pending = Rows::new("Pending verification");
         let recent = Rows::new("Recent outcomes");
         let attention = row(&gettext("Attention required"));
@@ -276,8 +202,8 @@ impl AccountStatus {
         Self {
             widget,
             title,
-            context,
-            featured,
+            progress,
+            indeterminate,
             active,
             pending,
             recent,
@@ -285,43 +211,85 @@ impl AccountStatus {
             details,
         }
     }
+    fn render_summary(&self, state: &State, activity: Option<&ActionText>) {
+        set(
+            &self.title,
+            &activity.map_or_else(|| labels::summary(state.summary), |text| text.title.clone()),
+        );
+        self.progress.set_visible(activity.is_some());
+        if let Some(text) = activity {
+            self.indeterminate.set(text.progress.fraction.is_none());
+            self.progress
+                .set_fraction(text.progress.fraction.unwrap_or(0.0));
+        }
+    }
     pub fn update(&self, v: &AccountView) {
-        set(&self.title, &labels::summary(v.state.summary));
-        let featured = v.featured();
-        let mut context = Vec::new();
-        if !v.actions().is_empty() {
-            context.push(metric("Active actions", v.actions().len()));
-        }
-        if featured.is_none()
-            || matches!(
-                v.state.convergence,
-                Convergence::Stale | Convergence::CannotConfirm
-            )
-        {
-            context.push(labels::convergence(v.state.convergence));
-        }
-        set(&self.context, &context.join(" · "));
-        self.featured
-            .update(featured.map(|a| (a.id.parts(), ActionText::from(a.as_ref()))));
+        let featured = v.featured().filter(|a| {
+            matches!(v.state.lifecycle, Lifecycle::Starting | Lifecycle::Active)
+                && !matches!(v.state.summary, Summary::NotStarted | Summary::Synchronized)
+                && !matches!(
+                    a.state,
+                    ActivityState::Finished(_)
+                        | ActivityState::Waiting(WaitReason::NextObservation)
+                )
+                && a.current_step().is_none_or(|step| {
+                    !matches!(
+                        step.state,
+                        ActivityState::Waiting(WaitReason::NextObservation)
+                    )
+                })
+        });
+        let reading = featured.is_some_and(|a| {
+            remote_check_in_progress(a.kind, a.state, a.current_step().map(|s| s.state))
+        });
+        let activity = featured.map(|a| {
+            let mut text = ActionText::from(a.as_ref());
+            let waiting = match (a.state, a.current_step().map(|s| s.state)) {
+                (ActivityState::Waiting(reason), _) | (_, Some(ActivityState::Waiting(reason))) => {
+                    Some(reason)
+                }
+                _ => None,
+            };
+            if let Some(reason) = waiting {
+                text.title = labels::wait(reason);
+            }
+            text
+        });
+        self.render_summary(&v.state, activity.as_ref());
         self.active.update(
             v.actions()
                 .iter()
-                .filter(|a| Some(a.id) != featured.map(|a| a.id))
-                .map(|a| {
-                    let t = ActionText::from(a.as_ref());
-                    (
+                .filter(|a| {
+                    !reading
+                        || !matches!(
+                            a.kind,
+                            ActionKind::CheckLocal | ActionKind::CheckRemote | ActionKind::Verify
+                        )
+                })
+                .filter_map(|a| {
+                    let mut t = ActionText::from(a.as_ref());
+                    let selected = Some(a.id) == featured.map(|a| a.id);
+                    if selected && t.item.is_empty() {
+                        return None;
+                    }
+                    let title = if selected {
+                        std::mem::take(&mut t.item)
+                    } else {
+                        t.title
+                    };
+                    Some((
                         a.id.parts(),
-                        t.title,
+                        title,
                         [t.item, t.stage, t.progress.text]
                             .into_iter()
                             .filter(|s| !s.is_empty())
                             .collect::<Vec<_>>()
                             .join("\n"),
-                    )
+                    ))
                 })
                 .collect(),
         );
-        self.active.widget.set_visible(!v.actions().is_empty());
+
         let root = v.root.as_deref();
         self.pending.update(
             root.into_iter()
@@ -386,3 +354,15 @@ impl AccountStatus {
 
 #[cfg(test)]
 mod tests;
+
+// Supporting observer rows are consolidated only while the remote read is running.
+// Authorization and retry waits retain their distinct activity details.
+fn remote_check_in_progress(
+    kind: ActionKind,
+    state: ActivityState,
+    step: Option<ActivityState>,
+) -> bool {
+    kind == ActionKind::CheckRemote
+        && state == ActivityState::Running
+        && step.is_none_or(|state| state == ActivityState::Running)
+}
