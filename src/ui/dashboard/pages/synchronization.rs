@@ -98,16 +98,14 @@ impl SynchronizationView {
         self.handler
             .replace(Some(self.card.details.connect_clicked({
                 let nav = navigation.downgrade();
-                let context = context.clone();
                 let dialogs = self.dialogs.clone();
                 let engine = engine.clone();
                 let account = account.clone();
                 let detail = self.detail.clone();
                 let generations = self.generation.clone();
                 move |_| {
-                    let (nav, context, dialogs, engine, account, generations) = (
+                    let (nav, dialogs, engine, account, generations) = (
                         nav.clone(),
-                        context.clone(),
                         dialogs.clone(),
                         engine.clone(),
                         account.clone(),
@@ -122,7 +120,6 @@ impl SynchronizationView {
                             if let Some(nav) = nav.upgrade() {
                                 super::diagnostic::show(
                                     &nav,
-                                    &context,
                                     &engine,
                                     &account,
                                     (&view, status.as_ref()),

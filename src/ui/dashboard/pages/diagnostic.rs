@@ -1,11 +1,8 @@
 //! Account-scoped explanation of synchronization failures and blockers.
 use super::conflicts;
-use crate::{
-    application::Context,
-    ui::dashboard::sync::{
-        backend::map_status,
-        models::{AttentionAction, AttentionItemView},
-    },
+use crate::ui::dashboard::sync::{
+    backend::map_status,
+    models::{AttentionAction, AttentionItemView},
 };
 use adw::{gtk, prelude::*};
 use drivesync_engine::{Account, Engine};
@@ -14,7 +11,6 @@ use std::{cell::RefCell, rc::Rc};
 
 pub(super) fn show(
     navigation: &adw::NavigationView,
-    context: &Context,
     engine: &Engine,
     account: &Account,
     state: (
@@ -62,29 +58,11 @@ pub(super) fn show(
             .build();
         summary.add(&item_details);
     }
+    if status.is_some_and(|s| s.issue.is_some())
+        || snapshot.as_ref().is_some_and(|s| s.item.is_some())
     {
-        let configure = adw::ActionRow::builder()
-            .title(gettext("Configure folders"))
-            .use_markup(false)
-            .activatable(true)
-            .build();
-        configure.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-        let navigation = navigation.downgrade();
-        let context = context.clone();
-        let account = account.clone();
-        configure.connect_activated(move |_| {
-            if let Some(navigation) = navigation.upgrade() {
-                if let Some(toasts) = navigation
-                    .ancestor(adw::ToastOverlay::static_type())
-                    .and_downcast::<adw::ToastOverlay>()
-                {
-                    crate::ui::setup::show(&context, &navigation, &toasts, Some(account.clone()));
-                }
-            }
-        });
-        summary.add(&configure);
+        content.add(&summary);
     }
-    content.add(&summary);
 
     let issues = adw::PreferencesGroup::new();
     let mut has_details = false;

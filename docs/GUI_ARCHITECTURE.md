@@ -27,7 +27,7 @@ The selected page retains the existing functional audit request with an idle, is
 
 ## Details and interaction
 
-Synchronization details opens the existing folder configuration and conflict review routes. The detail page can query the older public status for item-specific diagnostic guidance absent from the view. It loads the durable recent-file list once when opened. The dashboard itself receives operational updates through subscriptions. The previous SyncOverview, status/activity widgets, polling history controller and adapter remain available for comparison and their fixtures. Production navigation constructs only the new dashboard.
+Synchronization details opens conflict review. Folder configuration is available under Preferences > Accounts for the corresponding account. The detail page can query the older public status for item-specific diagnostic guidance absent from the view. It loads the durable recent-file list once when opened. The dashboard itself receives operational updates through subscriptions. The previous SyncOverview, status/activity widgets, polling history controller and adapter remain available for comparison and their fixtures. Production navigation constructs only the new dashboard.
 
 The public recent results have bounded retention. A conflict registration result describes recording the conflict. Resolution and revision-bound user choices belong to the conflict dialog. The public result stream has no distinct conflict-resolved event. Pending ages are calculated at render time from the first published wait timestamp.
 

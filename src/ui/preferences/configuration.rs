@@ -385,6 +385,25 @@ fn account_actions(
     toasts: &adw::ToastOverlay,
 ) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::new();
+    let configure = adw::ActionRow::builder()
+        .title(gettext("Configure folders"))
+        .use_markup(false)
+        .activatable(true)
+        .build();
+    configure.set_widget_name("preferences-configure-folders");
+    configure.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    configure.connect_activated({
+        let context = context.clone();
+        let account = account.clone();
+        let navigation = navigation.downgrade();
+        let toasts = toasts.downgrade();
+        move |_| {
+            if let (Some(navigation), Some(toasts)) = (navigation.upgrade(), toasts.upgrade()) {
+                crate::ui::setup::show(&context, &navigation, &toasts, Some(account.clone()));
+            }
+        }
+    });
+    group.add(&configure);
     let authorize = adw::ActionRow::builder()
         .activatable(true)
         .title(gettext("Sign in again"))
