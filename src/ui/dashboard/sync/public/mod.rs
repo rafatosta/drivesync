@@ -7,7 +7,7 @@ use gettextrs::gettext;
 use presentation::*;
 use std::{
     cell::{Cell, RefCell},
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     rc::Rc,
 };
 
@@ -50,13 +50,24 @@ pub struct GlobalStatus {
 impl GlobalStatus {
     pub fn new() -> Self {
         let widget = section("Overall synchronization");
+        widget.set_margin_start(12);
+        widget.set_margin_end(12);
+        widget.set_margin_bottom(12);
         let row = row("");
         row.add_prefix(&gtk::Image::from_icon_name("folder-sync-symbolic"));
         widget.add(&row);
         Self { widget, row }
     }
-    pub fn update(&self, v: &EngineView) {
-        self.row.set_title(&labels::summary(v.state.summary));
+    pub fn updater(&self) -> impl Fn(&EngineView) {
+        let row = self.row.downgrade();
+        move |v| {
+            if let Some(row) = row.upgrade() {
+                Self::render(&row, v);
+            }
+        }
+    }
+    fn render(row: &adw::ActionRow, v: &EngineView) {
+        row.set_title(&labels::summary(v.state.summary));
         let mut parts = Vec::new();
         for (count, label) in [
             (v.working_accounts, "Active accounts"),
@@ -70,14 +81,14 @@ impl GlobalStatus {
         if let Some(a) = &v.featured {
             parts.push(labels::action(a.kind));
         }
-        subtitle(&self.row, &parts.join(" · "));
+        subtitle(row, &parts.join(" · "));
     }
 }
 
 #[derive(Clone)]
 struct Featured {
     widget: gtk::Box,
-    id: Rc<Cell<Option<ActivityKey>>>,
+    id: Rc<Cell<Option<[u64; 5]>>>,
     title: gtk::Label,
     item: gtk::Label,
     stage: gtk::Label,
@@ -96,6 +107,9 @@ impl Indicator {
             "Synchronization progress",
         ))]);
         let spinner = gtk::Spinner::builder().halign(gtk::Align::Center).build();
+        spinner.update_property(&[gtk::accessible::Property::Label(&gettext(
+            "Synchronization progress",
+        ))]);
         let text = label("caption");
         parent.append(&bar);
         parent.append(&spinner);
@@ -131,15 +145,14 @@ impl Featured {
             indicator,
         }
     }
-    fn update(&self, a: Option<&Action>) {
+    fn update(&self, a: Option<([u64; 5], ActionText)>) {
         self.widget.set_visible(a.is_some());
-        let Some(a) = a else {
+        let Some((key, text)) = a else {
             self.id.set(None);
             self.indicator.update(&Measurement::default());
             return;
         };
-        let text = ActionText::from(a);
-        if self.id.replace(Some(a.id)) != Some(a.id) || self.title.text() != text.title {
+        if self.id.replace(Some(key)) != Some(key) || self.title.text() != text.title {
             set(&self.title, &text.title);
         }
         set(&self.item, &text.item);
@@ -169,8 +182,9 @@ impl<K: Ord> Rows<K> {
     fn update(&self, entries: Vec<(K, String, String)>) {
         self.widget.set_visible(!entries.is_empty());
         let mut rows = self.rows.borrow_mut();
+        let keys: BTreeSet<_> = entries.iter().map(|(key, _, _)| key).collect();
         rows.retain(|k, r| {
-            let keep = entries.iter().any(|(key, _, _)| key == k);
+            let keep = keys.contains(&k);
             if !keep {
                 self.expander.remove(r);
             }
@@ -195,13 +209,17 @@ pub struct AccountStatus {
     title: gtk::Label,
     context: gtk::Label,
     featured: Featured,
-    active: Rows<ActivityKey>,
+    active: Rows<[u64; 5]>,
     pending: Rows<usize>,
-    recent: Rows<ActivityKey>,
+    recent: Rows<[u64; 5]>,
     attention: adw::ActionRow,
     pub details: gtk::Button,
 }
 impl AccountStatus {
+    #[cfg(test)]
+    pub fn summary_text(&self) -> String {
+        self.title.text().into()
+    }
     pub fn new() -> Self {
         let widget = gtk::Box::new(gtk::Orientation::Vertical, 12);
         let card = gtk::Box::builder()
@@ -231,8 +249,7 @@ impl AccountStatus {
         let attention = row(&gettext("Attention required"));
         let details = gtk::Button::with_label(&gettext("Synchronization details"));
         details.set_valign(gtk::Align::Center);
-        attention.add_suffix(&details);
-        attention.set_activatable_widget(Some(&details));
+
         let group = adw::PreferencesGroup::new();
         group.add(&attention);
         attention
@@ -242,6 +259,8 @@ impl AccountStatus {
         for w in [&active.widget, &pending.widget, &group, &recent.widget] {
             widget.append(w);
         }
+        details.set_halign(gtk::Align::Center);
+        widget.append(&details);
         Self {
             widget,
             title,
@@ -269,8 +288,19 @@ impl AccountStatus {
         {
             context.push(labels::convergence(v.state.convergence));
         }
+        if let Some(root) = v.root.as_ref() {
+            if !root.progress.quantities.is_empty() {
+                context.push(Measurement::from_progress(&root.progress, None).text);
+            }
+            if featured.is_none() {
+                for wait in &root.source_waits {
+                    context.push(crate::services::synchronization::wait_description(*wait));
+                }
+            }
+        }
         set(&self.context, &context.join(" · "));
-        self.featured.update(featured.map(|a| a.as_ref()));
+        self.featured
+            .update(featured.map(|a| (a.id.parts(), ActionText::from(a.as_ref()))));
         self.active.update(
             v.actions()
                 .iter()
@@ -278,7 +308,7 @@ impl AccountStatus {
                 .map(|a| {
                     let t = ActionText::from(a.as_ref());
                     (
-                        a.id,
+                        a.id.parts(),
                         t.title,
                         [t.item, t.stage, t.progress.text]
                             .into_iter()
@@ -307,9 +337,14 @@ impl AccountStatus {
                 })
                 .collect(),
         );
-        let mut conditions = conditions(&v.state);
+        let conditions = conditions(&v.state);
         if v.state.attention.pending > root.map_or(0, |r| r.pending.len()) {
-            conditions.push(metric("Pending verification", v.state.attention.pending));
+            self.pending
+                .expander
+                .set_subtitle(&metric("Pending verification", v.state.attention.pending));
+            self.pending.widget.set_visible(true);
+        } else {
+            self.pending.expander.set_subtitle("");
         }
         subtitle(&self.attention, &conditions.join("\n"));
         self.attention.set_visible(!conditions.is_empty());
@@ -332,8 +367,8 @@ impl AccountStatus {
                 })
                 .map(|r| {
                     (
-                        r.id,
-                        labels::action(r.kind),
+                        r.id.parts(),
+                        labels::result(r.kind),
                         [name(r.item.as_ref()), labels::outcome(r.outcome)]
                             .into_iter()
                             .filter(|s| !s.is_empty())
@@ -347,120 +382,4 @@ impl AccountStatus {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn measured_stage_is_independent_of_action_completion() {
-        let mut p = Progress {
-            coverage: Coverage::Partial,
-            primary: Some(Quantity {
-                unit: Unit::BytesReceived,
-                processed: 64,
-                total: None,
-            }),
-            quantities: vec![],
-        };
-        let m = Measurement::from_progress(&p, None);
-        assert!(m.busy && m.fraction.is_none());
-        p.primary.as_mut().unwrap().total = Some(100);
-        assert_eq!(Measurement::from_progress(&p, None).fraction, Some(0.64));
-        p.primary.as_mut().unwrap().processed = 100;
-        assert_eq!(Measurement::from_progress(&p, None).fraction, Some(1.0));
-        p.primary = None;
-        p.coverage = Coverage::Indeterminate;
-        assert!(Measurement::from_progress(&p, None).fraction.is_none());
-        p.coverage = Coverage::Unavailable;
-        let m = Measurement::from_progress(&p, None);
-        assert!(!m.busy && m.text.is_empty());
-    }
-
-    #[test]
-    #[ignore = "Requires isolated GTK display"]
-    fn public_card_visual_fixture() {
-        adw::init().unwrap();
-        crate::core::i18n::init();
-        if let Ok(dir) = std::env::var("DRIVESYNC_PREVIEW_LOCALEDIR") {
-            gettextrs::bindtextdomain("drivesync", dir).unwrap();
-        }
-        let card = AccountStatus::new();
-        let view = AccountView {
-            account: drivesync_engine::AccountId("fixture".into()),
-            revision: 1,
-            state: State {
-                functional: Functional::Synchronizing,
-                lifecycle: Lifecycle::Active,
-                operational: Operational::Working,
-                convergence: Convergence::Unverified,
-                available: true,
-                attention: Attention {
-                    conflicts: 2,
-                    ..Default::default()
-                },
-                summary: Summary::Synchronizing,
-            },
-            root: None,
-        };
-        card.update(&view);
-        let f = &card.featured;
-        f.widget.set_visible(true);
-        set(&f.title, &labels::action(ActionKind::Download));
-        set(
-            &f.item,
-            "Relatório anual de acompanhamento da sincronização.pdf",
-        );
-        set(&f.stage, &labels::stage(StepKind::Transfer));
-        let mut progress = Progress {
-            coverage: Coverage::Determined,
-            primary: Some(Quantity {
-                unit: Unit::BytesReceived,
-                processed: 0,
-                total: Some(100_000_000),
-            }),
-            quantities: vec![],
-        };
-        let start = std::time::Instant::now();
-        for i in 1..=1000 {
-            progress.primary.as_mut().unwrap().processed = i * 64_000;
-            f.indicator
-                .update(&Measurement::from_progress(&progress, Some(8_200_000)));
-        }
-        eprintln!("1000 GTK progress updates: {:?}", start.elapsed());
-        assert_eq!(f.indicator.bar.fraction(), 0.64);
-
-        for (theme, width) in [("light", 360), ("dark", 760)] {
-            adw::StyleManager::default().set_color_scheme(if theme == "dark" {
-                adw::ColorScheme::ForceDark
-            } else {
-                adw::ColorScheme::ForceLight
-            });
-            let window = gtk::Window::builder().child(&card.widget).build();
-            window.set_default_size(width, 400);
-            window.present();
-            let end = std::time::Instant::now() + std::time::Duration::from_millis(250);
-            while std::time::Instant::now() < end {
-                while gtk::glib::MainContext::default().iteration(false) {}
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
-            if let Ok(dir) = std::env::var("DRIVESYNC_GUI_CAPTURES") {
-                let snapshot = gtk::Snapshot::new();
-                gtk::WidgetPaintable::new(Some(&window)).snapshot(
-                    &snapshot,
-                    window.width() as f64,
-                    window.height() as f64,
-                );
-                window
-                    .renderer()
-                    .unwrap()
-                    .render_texture(&snapshot.to_node().unwrap(), None)
-                    .save_to_png(format!("{dir}/{theme}.png"))
-                    .unwrap();
-            }
-            window.set_child(gtk::Widget::NONE);
-            window.close();
-        }
-        card.update(&view);
-        assert!(!f.widget.is_visible());
-        assert!(card.attention.is_visible());
-    }
-}
+mod tests;

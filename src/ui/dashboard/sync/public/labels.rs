@@ -116,6 +116,13 @@ pub(super) fn unit(value: Unit) -> String {
         Unit::Queries => "Queries",
         Unit::Analyses => "Analyses",
         Unit::PlanOperations => "Plan operations",
+        Unit::BytesRead => "Read",
+        Unit::BytesReceived => "Received",
+        Unit::BytesWritten => "Written",
+        Unit::BytesSubmitted => "Submitted",
+        Unit::BytesSubmittedThisAttempt => "Submitted this attempt",
+        Unit::BytesConfirmed => "Confirmed bytes",
+        Unit::BytesHashed => "Hashed",
         _ => "Bytes",
     })
 }
@@ -135,5 +142,20 @@ pub(super) fn wait(value: WaitReason) -> String {
         WaitReason::Queue => "Waiting in queue",
         WaitReason::NextObservation => "Waiting for next observation",
         WaitReason::Verification => "Waiting for verification",
+    })
+}
+
+pub(super) fn result(kind: ActionKind) -> String {
+    gettext(match kind {
+        ActionKind::Download => "File download",
+        ActionKind::Upload => "File upload",
+        ActionKind::Move => "Item move",
+        ActionKind::Rename => "Item rename",
+        ActionKind::Trash => "Move to trash",
+        ActionKind::CreateFolder => "Folder creation",
+        ActionKind::ProjectShortcut => "Shortcut creation",
+        ActionKind::RecordConflict => "Conflict registration",
+        ActionKind::Recover => "Synchronization recovery",
+        _ => return action(kind),
     })
 }

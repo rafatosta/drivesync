@@ -635,18 +635,11 @@ pub(super) fn pending_view(
         .unwrap_or_else(|| gettext("Unidentified item"));
     let mut description = gettext("Pending verification: {name}").replace("{name}", &name);
     description.push('\n');
-    description.push_str(&match pending.issue.kind {
-        drivesync_engine::SynchronizationIssueKind::DeferredFor(
-            drivesync_engine::SynchronizationWait::FreshObservations,
-        ) => crate::services::synchronization::verification_description(verification),
-        drivesync_engine::SynchronizationIssueKind::DeferredFor(wait) => {
-            crate::services::synchronization::wait_description(wait)
-        }
-        drivesync_engine::SynchronizationIssueKind::PreconditionFailed => {
-            gettext("The item changed before execution. Waiting for a fresh observation.")
-        }
-        _ => gettext("Waiting for confirmation of the current state before making changes."),
-    });
+    description.push_str(&crate::services::synchronization::issue_description(
+        &pending.issue,
+        false,
+        verification,
+    ));
     if !pending.missing.is_empty() {
         let missing = pending
             .missing

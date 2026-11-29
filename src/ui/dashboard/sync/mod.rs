@@ -6,6 +6,6 @@ pub mod components;
 pub mod controller;
 pub mod models;
 pub mod public;
-mod recent_activity;
+pub(super) mod recent_activity;
 #[cfg(test)]
 mod tests;

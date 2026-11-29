@@ -16,17 +16,36 @@ pub(super) fn name(item: Option<&SynchronizationItem>) -> String {
 }
 
 pub(super) fn metric(label: &str, n: usize) -> String {
-    format!("{} · {}", gettext(label), number(n as u64))
+    let plural = u32::try_from(n).unwrap_or(u32::MAX);
+    let template = match label {
+        "Active actions" => {
+            gettextrs::ngettext("{count} active action", "{count} active actions", plural)
+        }
+        "Active accounts" => gettextrs::ngettext(
+            "{count} working account",
+            "{count} working accounts",
+            plural,
+        ),
+        _ => return format!("{} · {}", gettext(label), number(n as u64)),
+    };
+    template.replace("{count}", &number(n as u64))
 }
 
 fn number(value: u64) -> String {
-    glib::Variant::from(value).print(false).to_string()
+    // GLib uses LC_NUMERIC grouping and returns a newly allocated UTF-8 string.
+    let formatted: glib::GString = unsafe {
+        glib::translate::from_glib_full(glib::ffi::g_strdup_printf(
+            c"%'llu".as_ptr(),
+            value as std::ffi::c_ulonglong,
+        ))
+    };
+    formatted.into()
 }
 
-fn quantity(q: Quantity) -> String {
+fn is_bytes(unit: Unit) -> bool {
     use Unit::*;
-    let bytes = matches!(
-        q.unit,
+    matches!(
+        unit,
         Bytes
             | BytesRead
             | BytesReceived
@@ -35,7 +54,10 @@ fn quantity(q: Quantity) -> String {
             | BytesSubmittedThisAttempt
             | BytesConfirmed
             | BytesHashed
-    );
+    )
+}
+fn quantity(q: Quantity) -> String {
+    let bytes = is_bytes(q.unit);
     let format = |n| {
         if bytes {
             glib::format_size(n).to_string()
@@ -77,20 +99,13 @@ impl Measurement {
             parts.push(quantity(q));
         }
         for q in &p.quantities {
-            if Some(*q) != p.primary
-                && !matches!(
-                    q.unit,
-                    Unit::Bytes
-                        | Unit::BytesRead
-                        | Unit::BytesWritten
-                        | Unit::BytesSubmitted
-                        | Unit::BytesReceived
-                        | Unit::BytesSubmittedThisAttempt
-                        | Unit::BytesConfirmed
-                        | Unit::BytesHashed
-                )
-            {
-                parts.push(quantity(*q));
+            if Some(*q) != p.primary {
+                let value = quantity(*q);
+                parts.push(if is_bytes(q.unit) {
+                    format!("{} · {value}", labels::unit(q.unit))
+                } else {
+                    value
+                });
             }
         }
         if let Some(speed) = speed {

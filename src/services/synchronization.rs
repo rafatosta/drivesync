@@ -49,16 +49,37 @@ pub(crate) fn description(status: &SynchronizationStatus) -> String {
         return procedure;
     }
     if let Some(issue) = &status.issue {
-        let message = match issue.kind {
+        return issue_description(
+            issue,
+            status.activity == SynchronizationActivity::Observing,
+            status.verification,
+        );
+    }
+    match status.state {
+        SynchronizationState::Idle => gettext("No pending operations."),
+        SynchronizationState::Failed => gettext("Synchronization failed."),
+        _ if status.activity == SynchronizationActivity::Observing => {
+            gettext("Waiting for the computer and Drive scans to finish.")
+        }
+        _ => gettext("Waiting for observations."),
+    }
+}
+
+pub(crate) fn issue_description(
+    issue: &drivesync_engine::SynchronizationIssue,
+    observing: bool,
+    verification: Option<drivesync_engine::SynchronizationVerification>,
+) -> String {
+    match issue.kind {
             SynchronizationIssueKind::Deferred => gettext("Waiting for confirmation of the current state before making changes."),
             SynchronizationIssueKind::DeferredFor(reason) => match reason {
-                SynchronizationWait::LocalObservation if status.activity == SynchronizationActivity::Observing && issue.retryable =>
+                SynchronizationWait::LocalObservation if observing && issue.retryable =>
                     gettext("The computer scan did not finish. DriveSync will try again."),
-                SynchronizationWait::RemoteObservation if status.activity == SynchronizationActivity::Observing && issue.retryable =>
+                SynchronizationWait::RemoteObservation if observing && issue.retryable =>
                     gettext("The Drive scan did not finish. DriveSync will try again."),
                 SynchronizationWait::LocalObservation => gettext("Waiting for a complete scan of the computer."),
                 SynchronizationWait::RemoteObservation => gettext("Waiting for a complete scan on Drive."),
-                SynchronizationWait::FreshObservations => verification_description(status.verification),
+                SynchronizationWait::FreshObservations => verification_description(verification),
                 SynchronizationWait::CompleteObservations => gettext("Waiting for complete scans of the computer and Drive before applying changes."),
                 SynchronizationWait::ItemVerification { source, confirmed_action } => item_verification(source, confirmed_action),
             },
@@ -72,17 +93,7 @@ pub(crate) fn description(status: &SynchronizationStatus) -> String {
             SynchronizationIssueKind::TrashRefused => gettext("DriveSync could not move the item to trash."),
             SynchronizationIssueKind::TrashRecoveryRequired => gettext("DriveSync needs to verify the result of the move to trash."),
             SynchronizationIssueKind::WorkerFailed => gettext("Synchronization could not continue. Stop and restart it before trying again."),
-        };
-        return message;
-    }
-    match status.state {
-        SynchronizationState::Idle => gettext("No pending operations."),
-        SynchronizationState::Failed => gettext("Synchronization failed."),
-        _ if status.activity == SynchronizationActivity::Observing => {
-            gettext("Waiting for the computer and Drive scans to finish.")
         }
-        _ => gettext("Waiting for observations."),
-    }
 }
 
 /// Localized wait reason for independently presented pending items.

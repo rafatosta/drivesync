@@ -2292,3 +2292,61 @@ msgstr "{size}/s"
 
 msgid "Synchronization progress"
 msgstr "Progresso da sincronização"
+
+msgid "File download"
+msgstr "Download de arquivo"
+
+msgid "File upload"
+msgstr "Upload de arquivo"
+
+msgid "Item move"
+msgstr "Movimentação de item"
+
+msgid "Item rename"
+msgstr "Renomeação de item"
+
+msgid "Move to trash"
+msgstr "Envio para a lixeira"
+
+msgid "Folder creation"
+msgstr "Criação de pasta"
+
+msgid "Shortcut creation"
+msgstr "Criação de atalho"
+
+msgid "Conflict registration"
+msgstr "Registro de conflito"
+
+msgid "Synchronization recovery"
+msgstr "Recuperação da sincronização"
+
+msgid "{count} active action"
+msgid_plural "{count} active actions"
+msgstr[0] "{count} atividade em andamento"
+msgstr[1] "{count} atividades em andamento"
+
+msgid "{count} working account"
+msgid_plural "{count} working accounts"
+msgstr[0] "{count} conta em atividade"
+msgstr[1] "{count} contas em atividade"
+
+msgid "Read"
+msgstr "Lidos"
+
+msgid "Received"
+msgstr "Recebidos"
+
+msgid "Written"
+msgstr "Gravados"
+
+msgid "Submitted"
+msgstr "Enviados"
+
+msgid "Submitted this attempt"
+msgstr "Enviados nesta tentativa"
+
+msgid "Confirmed bytes"
+msgstr "Bytes confirmados"
+
+msgid "Hashed"
+msgstr "Verificados por checksum"

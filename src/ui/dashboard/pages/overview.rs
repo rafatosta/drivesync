@@ -46,6 +46,7 @@ fn build_with_accounts(
     body.append(&sidebar.heading);
     body.append(&sidebar.list);
     body.append(&feedback);
+    body.append(&super::synchronization::global(context));
     toolbar.set_content(Some(
         &gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)

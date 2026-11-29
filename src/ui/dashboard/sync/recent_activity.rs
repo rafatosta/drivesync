@@ -4,7 +4,7 @@ use drivesync_engine::{RecentActivity, RecentActivityKind};
 use gettextrs::{gettext, ngettext};
 
 #[derive(Clone)]
-pub(super) struct RecentActivityList {
+pub(in crate::ui::dashboard) struct RecentActivityList {
     pub widget: adw::PreferencesGroup,
     list: gtk::ListBox,
     state: gtk::Label,
