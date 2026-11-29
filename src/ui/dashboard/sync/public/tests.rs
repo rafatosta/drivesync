@@ -53,6 +53,9 @@ fn public_card_visual_fixture() {
     };
     card.update(&view);
     let f = &card.featured;
+    assert!(f.widget.is_ancestor(&card.active.widget));
+    let summary_card = card.widget.first_child().unwrap();
+    assert!(!f.widget.is_ancestor(&summary_card));
     let title = f.title.clone();
     let key = [1, 2, 3, 4, 5];
     let sample = |kind, stage, progress| ActionText {
@@ -112,6 +115,7 @@ fn public_card_visual_fixture() {
         ]
     };
     card.active.update(actions());
+    card.active.expander.set_expanded(true);
     let original = card.active.rows.borrow()[&[2; 5]].clone();
     card.active.update(actions());
     assert_eq!(card.active.rows.borrow()[&[2; 5]], original);

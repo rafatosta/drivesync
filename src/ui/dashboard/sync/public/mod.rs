@@ -240,10 +240,22 @@ impl AccountStatus {
         let featured = Featured::new();
         body.append(&title);
         body.append(&context);
-        body.append(&featured.widget);
         card.append(&body);
         widget.append(&card);
-        let active = Rows::new("Other activities");
+        let active = Rows::new("Activities");
+        let featured_row = adw::PreferencesRow::builder()
+            .child(&featured.widget)
+            .build();
+        featured.widget.set_margin_top(12);
+        featured.widget.set_margin_bottom(12);
+        featured.widget.set_margin_start(12);
+        featured.widget.set_margin_end(12);
+        featured
+            .widget
+            .bind_property("visible", &featured_row, "visible")
+            .sync_create()
+            .build();
+        active.expander.add_row(&featured_row);
         let pending = Rows::new("Pending verification");
         let recent = Rows::new("Recent outcomes");
         let attention = row(&gettext("Attention required"));
@@ -277,7 +289,7 @@ impl AccountStatus {
         set(&self.title, &labels::summary(v.state.summary));
         let featured = v.featured();
         let mut context = Vec::new();
-        if v.actions().len() > 1 {
+        if !v.actions().is_empty() {
             context.push(metric("Active actions", v.actions().len()));
         }
         if featured.is_none()
@@ -287,16 +299,6 @@ impl AccountStatus {
             )
         {
             context.push(labels::convergence(v.state.convergence));
-        }
-        if let Some(root) = v.root.as_ref() {
-            if !root.progress.quantities.is_empty() {
-                context.push(Measurement::from_progress(&root.progress, None).text);
-            }
-            if featured.is_none() {
-                for wait in &root.source_waits {
-                    context.push(crate::services::synchronization::wait_description(*wait));
-                }
-            }
         }
         set(&self.context, &context.join(" · "));
         self.featured
@@ -319,6 +321,7 @@ impl AccountStatus {
                 })
                 .collect(),
         );
+        self.active.widget.set_visible(!v.actions().is_empty());
         let root = v.root.as_deref();
         self.pending.update(
             root.into_iter()

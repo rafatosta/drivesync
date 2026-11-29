@@ -13,10 +13,10 @@ The shared synchronization page owns one account cursor. Selection cancels the p
 | Component | Public input and presentation |
 | --- | --- |
 | Global status | Engine summary, working and attention account counts, active action count and Engine focus |
-| Account status | Account summary and convergence, root measurements and waiting reasons |
-| Featured action | Engine-selected action, opaque activity key, item and current step. The same title, item, stage and indicator widgets survive progress updates |
+| Account status | General account summary, active action count and convergence when no action is featured or confirmation is stale/unavailable. Item names, stages and measurements stay in Activities |
+| Featured activity row | Inside the expandable Activities group: Engine-selected action, opaque activity key, item and current step. The same title, item, stage and indicator widgets survive progress updates |
 | Progress indicator | Current step measurements, or action measurements for an action without a step. A primary quantity with a positive known total supports a fraction. Unknown totals retain their counts. Unavailable progress hides both indicators |
-| Other activities | Expandable list keyed by qualified activity identity. Existing rows retain their place. The featured identity is excluded |
+| Activities | Expandable group containing the featured activity row and remaining actions keyed by qualified activity identity. Each action appears once; existing rows retain their place |
 | Pending verification | Public pending items, stable wait timestamps, missing evidence and published pending count |
 | Attention | Conflict and failure counts, availability, intervention and unconfirmed effects, independently of current transfers |
 | Recent outcomes | Bounded file-operation, conflict-registration and recovery results keyed by activity identity. Outcome and item accompany the operation name |
