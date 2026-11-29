@@ -860,7 +860,7 @@ impl ConflictResolver {
     }
 }
 
-fn pending_age(since: i64, now: i64) -> String {
+pub(super) fn pending_age(since: i64, now: i64) -> String {
     gettext("Waiting for this verification for {seconds} s").replace(
         "{seconds}",
         &(now.saturating_sub(since).max(0) / 1000).to_string(),

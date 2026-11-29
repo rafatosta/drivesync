@@ -5,6 +5,7 @@ pub mod backend;
 pub mod components;
 pub mod controller;
 pub mod models;
+pub mod public;
 mod recent_activity;
 #[cfg(test)]
 mod tests;

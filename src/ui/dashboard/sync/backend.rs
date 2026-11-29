@@ -619,7 +619,7 @@ fn work_view(work: &drivesync_engine::SynchronizationWork) -> WorkView {
         stage: current_stage,
     }
 }
-fn pending_view(
+pub(super) fn pending_view(
     pending: &drivesync_engine::SynchronizationPending,
     verification: Option<drivesync_engine::SynchronizationVerification>,
 ) -> PendingView {

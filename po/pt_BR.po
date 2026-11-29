@@ -1971,3 +1971,324 @@ msgstr "Origem desconhecida"
 
 msgid "Waiting for this verification for {seconds} s"
 msgstr "Aguardando esta verificação há {seconds} s"
+
+msgid "Synchronization not started"
+msgstr "Sincronização não iniciada"
+
+msgid "Preparing synchronization"
+msgstr "Preparando sincronização"
+
+msgid "Synchronizing"
+msgstr "Sincronizando"
+
+msgid "Waiting"
+msgstr "Aguardando"
+
+msgid "Attention required"
+msgstr "Atenção necessária"
+
+msgid "Synchronized"
+msgstr "Sincronizado"
+
+msgid "Synchronization unverified"
+msgstr "Sincronização não verificada"
+
+msgid "Stopping synchronization"
+msgstr "Encerrando sincronização"
+
+msgid "Synchronization unavailable"
+msgstr "Sincronização indisponível"
+
+msgid "Checking local changes"
+msgstr "Verificando alterações locais"
+
+msgid "Checking Drive changes"
+msgstr "Verificando alterações no Drive"
+
+msgid "Analyzing changes"
+msgstr "Analisando alterações"
+
+msgid "Downloading file"
+msgstr "Baixando arquivo"
+
+msgid "Uploading file"
+msgstr "Enviando arquivo"
+
+msgid "Moving item"
+msgstr "Movendo item"
+
+msgid "Renaming item"
+msgstr "Renomeando item"
+
+msgid "Moving item to trash"
+msgstr "Movendo item para a lixeira"
+
+msgid "Creating shortcut"
+msgstr "Criando atalho"
+
+msgid "Updating information"
+msgstr "Atualizando informações"
+
+msgid "Recovering synchronization"
+msgstr "Recuperando sincronização"
+
+msgid "Recording conflict"
+msgstr "Registrando conflito"
+
+msgid "Reading information"
+msgstr "Lendo informações"
+
+msgid "Synchronization activity"
+msgstr "Atividade de sincronização"
+
+msgid "Preparing"
+msgstr "Preparando"
+
+msgid "Reading local files and folders"
+msgstr "Lendo arquivos e pastas locais"
+
+msgid "Reading Drive files and folders"
+msgstr "Lendo arquivos e pastas do Drive"
+
+msgid "Reading changes"
+msgstr "Lendo alterações"
+
+msgid "Checking access"
+msgstr "Verificando acesso"
+
+msgid "Checking item identity"
+msgstr "Verificando identidade do item"
+
+msgid "Checking destination"
+msgstr "Verificando destino"
+
+msgid "Checking requirements"
+msgstr "Verificando requisitos"
+
+msgid "Transferring content"
+msgstr "Transferindo conteúdo"
+
+msgid "Calculating checksum"
+msgstr "Calculando soma de verificação"
+
+msgid "Verifying integrity"
+msgstr "Verificando integridade"
+
+msgid "Starting operation"
+msgstr "Iniciando operação"
+
+msgid "Updating status"
+msgstr "Atualizando estado"
+
+msgid "Requesting observation"
+msgstr "Solicitando observação"
+
+msgid "Publishing changes"
+msgstr "Publicando alterações"
+
+msgid "Confirming changes"
+msgstr "Confirmando alterações"
+
+msgid "Checking previous operation"
+msgstr "Verificando operação anterior"
+
+msgid "Recovering operation"
+msgstr "Recuperando operação"
+
+msgid "Locating parent folders"
+msgstr "Localizando pastas superiores"
+
+msgid "Waiting for confirmation"
+msgstr "Aguardando confirmação"
+
+msgid "Waiting for resource"
+msgstr "Aguardando recurso"
+
+msgid "Comparing items"
+msgstr "Comparando itens"
+
+msgid "Delivering observations"
+msgstr "Entregando observações"
+
+msgid "Reverting changes"
+msgstr "Revertendo alterações"
+
+msgid "Processing"
+msgstr "Processando"
+
+msgid "Confirmed"
+msgstr "Confirmada"
+
+msgid "Failed"
+msgstr "Falhou"
+
+msgid "Skipped"
+msgstr "Ignorada"
+
+msgid "Interrupted"
+msgstr "Interrompida"
+
+msgid "Awaiting confirmation"
+msgstr "Aguardando confirmação"
+
+msgid "Inconclusive"
+msgstr "Inconclusiva"
+
+msgid "No confirmation available"
+msgstr "Sem confirmação disponível"
+
+msgid "Previous confirmation is out of date"
+msgstr "A confirmação anterior está desatualizada"
+
+msgid "Pending work"
+msgstr "Trabalho pendente"
+
+msgid "Verifying synchronization"
+msgstr "Verificando sincronização"
+
+msgid "No known pending changes"
+msgstr "Nenhuma alteração pendente conhecida"
+
+msgid "Unable to confirm synchronization"
+msgstr "Não foi possível confirmar a sincronização"
+
+msgid "Requests"
+msgstr "Solicitações"
+
+msgid "Pages"
+msgstr "Páginas"
+
+msgid "Items"
+msgstr "Itens"
+
+msgid "Parent folders"
+msgstr "Pastas superiores"
+
+msgid "Recovery records"
+msgstr "Registros de recuperação"
+
+msgid "Records"
+msgstr "Registros"
+
+msgid "Files"
+msgstr "Arquivos"
+
+msgid "Observations"
+msgstr "Observações"
+
+msgid "Entries visited"
+msgstr "Entradas visitadas"
+
+msgid "Entries completed"
+msgstr "Entradas concluídas"
+
+msgid "Folders"
+msgstr "Pastas"
+
+msgid "Snapshot items"
+msgstr "Itens na captura"
+
+msgid "Checksums reused"
+msgstr "Somas reutilizadas"
+
+msgid "Items compared"
+msgstr "Itens comparados"
+
+msgid "Pages received"
+msgstr "Páginas recebidas"
+
+msgid "Pages requested"
+msgstr "Páginas solicitadas"
+
+msgid "Items collected"
+msgstr "Itens coletados"
+
+msgid "Pending folders"
+msgstr "Pastas pendentes"
+
+msgid "Changes"
+msgstr "Alterações"
+
+msgid "Items checked"
+msgstr "Itens verificados"
+
+msgid "Queries"
+msgstr "Consultas"
+
+msgid "Analyses"
+msgstr "Análises"
+
+msgid "Plan operations"
+msgstr "Operações do plano"
+
+msgid "Bytes"
+msgstr "Bytes"
+
+msgid "Waiting for access to the folder"
+msgstr "Aguardando acesso à pasta"
+
+msgid "Waiting for local storage"
+msgstr "Aguardando armazenamento local"
+
+msgid "Waiting for authorization"
+msgstr "Aguardando autorização"
+
+msgid "Waiting for Drive"
+msgstr "Aguardando o Drive"
+
+msgid "Waiting for response"
+msgstr "Aguardando resposta"
+
+msgid "Waiting to retry"
+msgstr "Aguardando nova tentativa"
+
+msgid "Waiting for next page"
+msgstr "Aguardando próxima página"
+
+msgid "Waiting in queue"
+msgstr "Aguardando na fila"
+
+msgid "Waiting for next observation"
+msgstr "Aguardando próxima observação"
+
+msgid "Overall synchronization"
+msgstr "Sincronização geral"
+
+msgid "Other activities"
+msgstr "Outras atividades"
+
+msgid "Pending verification"
+msgstr "Verificação pendente"
+
+msgid "Recent outcomes"
+msgstr "Resultados recentes"
+
+msgid "Active accounts"
+msgstr "Contas em atividade"
+
+msgid "Active actions"
+msgstr "Ações em andamento"
+
+msgid "Accounts needing attention"
+msgstr "Contas com pendências"
+
+msgid "Unconfirmed effects"
+msgstr "Efeitos sem confirmação"
+
+msgid "Intervention required"
+msgstr "Intervenção necessária"
+
+msgid "Failures"
+msgstr "Falhas"
+
+msgid "Conflicts"
+msgstr "Conflitos"
+
+msgid "{done} of {total}"
+msgstr "{done} de {total}"
+
+msgid "{size}/s"
+msgstr "{size}/s"
+
+msgid "Synchronization progress"
+msgstr "Progresso da sincronização"
