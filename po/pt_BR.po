@@ -2421,3 +2421,98 @@ msgstr "Não foi possível salvar as preferências"
 
 msgid "Checking remote files"
 msgstr "Verificando arquivos remotos"
+
+msgid "Initializing account resources"
+msgstr "Inicializando os recursos da conta"
+
+msgid "Looking for changes in local storage"
+msgstr "Buscando alterações no armazenamento local"
+
+msgid "Looking for changes in remote storage"
+msgstr "Buscando alterações no armazenamento remoto"
+
+msgid "Comparing local and remote files"
+msgstr "Comparando arquivos locais e remotos"
+
+msgid "Checking previous operations"
+msgstr "Verificando operações anteriores"
+
+msgid "Checking file consistency"
+msgstr "Conferindo a consistência dos arquivos"
+
+msgid "Updating synchronization records"
+msgstr "Atualizando registros da sincronização"
+
+msgid "Reading synchronization records"
+msgstr "Consultando registros da sincronização"
+
+msgid "Downloading file content"
+msgstr "Baixando o conteúdo do arquivo"
+
+msgid "Uploading file content"
+msgstr "Enviando o conteúdo do arquivo"
+
+msgid "Creating a folder"
+msgstr "Criando uma pasta"
+
+msgid "Moving a file or folder"
+msgstr "Movendo um arquivo ou pasta"
+
+msgid "Renaming a file or folder"
+msgstr "Renomeando um arquivo ou pasta"
+
+msgid "Moving a file or folder to trash"
+msgstr "Movendo um arquivo ou pasta para a lixeira"
+
+msgid "Creating an item shortcut"
+msgstr "Criando um atalho para o item"
+
+msgid "Recording a synchronization conflict"
+msgstr "Registrando um conflito de sincronização"
+
+msgid "Processing file changes"
+msgstr "Processando alterações nos arquivos"
+
+msgid "Waiting for initialization"
+msgstr "Aguardando inicialização"
+
+msgid "Looking for file changes"
+msgstr "Buscando alterações nos arquivos"
+
+msgid "Waiting for new changes"
+msgstr "Aguardando novas alterações"
+
+msgid "There are pending synchronization issues"
+msgstr "Existem pendências de sincronização"
+
+msgid "Waiting for synchronization confirmation"
+msgstr "Aguardando confirmação da sincronização"
+
+msgid "Finishing account activities"
+msgstr "Finalizando as atividades da conta"
+
+msgid "Synchronization is not running"
+msgstr "A sincronização não está em execução"
+
+msgid "Could not access the account"
+msgstr "Não foi possível acessar a conta"
+
+msgid "{count} item found"
+msgid_plural "{count} items found"
+msgstr[0] "{count} item encontrado"
+msgstr[1] "{count} itens encontrados"
+
+msgid "{count} item analyzed"
+msgid_plural "{count} items analyzed"
+msgstr[0] "{count} item analisado"
+msgstr[1] "{count} itens analisados"
+
+msgid "{count} record processed"
+msgid_plural "{count} records processed"
+msgstr[0] "{count} registro processado"
+msgstr[1] "{count} registros processados"
+
+msgid "{count} item checked"
+msgid_plural "{count} items checked"
+msgstr[0] "{count} item verificado"
+msgstr[1] "{count} itens verificados"

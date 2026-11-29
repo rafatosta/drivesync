@@ -116,12 +116,33 @@ fn public_card_visual_fixture() {
     ] {
         let mut sample = state.clone();
         sample.summary = summary;
+        let presentation = card::CardText::from_state(&sample);
+        assert!(!presentation.item.is_empty());
+        assert!(
+            gtk::IconTheme::for_display(&gtk::gdk::Display::default().unwrap())
+                .has_icon(presentation.icon)
+        );
         card.render_summary(&sample, None);
         assert_eq!(card.title.text(), labels::summary(summary));
         assert!(card.progress.is_visible());
-        assert_eq!(card.progress.opacity(), 0.0);
+        assert_eq!(
+            card.progress.opacity(),
+            if matches!(
+                summary,
+                Summary::Starting | Summary::Synchronizing | Summary::Checking | Summary::Stopping
+            ) {
+                1.0
+            } else {
+                0.0
+            }
+        );
     }
     for kind in [
+        ActionKind::Prepare,
+        ActionKind::ReadInformation,
+        ActionKind::UpdateInformation,
+        ActionKind::ProjectShortcut,
+        ActionKind::RecordConflict,
         ActionKind::CheckLocal,
         ActionKind::CheckRemote,
         ActionKind::Analyze,
@@ -135,11 +156,17 @@ fn public_card_visual_fixture() {
         ActionKind::Recover,
     ] {
         let sample = card::CardText {
-            icon: "folder-sync-symbolic",
+            icon: card::icon(kind),
             title: labels::action(kind),
             item: "File".into(),
-            progress: Measurement::default(),
+            progress: card::CardMeasurement::default(),
         };
+        assert!(
+            gtk::IconTheme::for_display(&gtk::gdk::Display::default().unwrap())
+                .has_icon(sample.icon),
+            "{}",
+            sample.icon
+        );
         card.render_summary(&state, Some(&sample));
         assert_eq!(card.title.text(), labels::action(kind));
         assert!(card.progress.is_visible());
@@ -148,7 +175,7 @@ fn public_card_visual_fixture() {
         icon: "edit-find-symbolic",
         title: labels::action(ActionKind::CheckRemote),
         item: "Example folder".into(),
-        progress: Measurement::default(),
+        progress: card::CardMeasurement::default(),
     };
     card.render_summary(&state, Some(&text));
     assert_eq!(card.title.text(), labels::action(ActionKind::CheckRemote));
@@ -163,12 +190,21 @@ fn public_card_visual_fixture() {
     let body = summary.first_child().unwrap();
     assert_eq!(body.first_child().unwrap(), card.icon);
     assert_eq!(card.title.next_sibling().unwrap(), card.item);
-    assert_eq!(card.item.next_sibling().unwrap(), card.progress);
-    assert_eq!(card.progress.next_sibling().unwrap(), card.measurement);
+    assert_eq!(
+        card.item.next_sibling().unwrap(),
+        card.progress.parent().unwrap()
+    );
+    assert_eq!(
+        card.progress.parent().unwrap().next_sibling().unwrap(),
+        card.measurement.parent().unwrap().parent().unwrap()
+    );
     card.widget.remove(&summary);
     let layout = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    layout.add_css_class("background");
     layout.append(&summary);
     let following = gtk::Label::new(Some("Following component"));
+    following.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    following.set_width_chars(1);
     layout.append(&following);
     let window = gtk::Window::builder()
         .child(&layout)
@@ -182,14 +218,27 @@ fn public_card_visual_fixture() {
     }
     let settings = gtk::Settings::default().unwrap();
     let original_font = settings.property::<String>("gtk-font-name");
+    let animations = settings.property::<bool>("gtk-enable-animations");
+    settings.set_property("gtk-enable-animations", false);
     let style = adw::StyleManager::default();
     let original_scheme = style.color_scheme();
     let settle = || {
-        let end = std::time::Instant::now() + std::time::Duration::from_millis(45);
+        let end = std::time::Instant::now() + std::time::Duration::from_millis(250);
         while std::time::Instant::now() < end {
             while gtk::glib::MainContext::default().iteration(false) {}
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
+        if gtk::gdk::Display::default()
+            .unwrap()
+            .type_()
+            .name()
+            .contains("Broadway")
+        {
+            let width = window.default_width();
+            let height = layout.measure(gtk::Orientation::Vertical, width).1;
+            layout.allocate(width, height, -1, None);
+        }
+        assert!(layout.height() > 0);
     };
     for font in ["Sans 11", "Sans 20"] {
         settings.set_property("gtk-font-name", font);
@@ -199,17 +248,40 @@ fn public_card_visual_fixture() {
                 window.set_default_size(width, -1);
                 card.render_summary(&state, None);
                 settle();
-                let height = summary.measure(gtk::Orientation::Vertical, width);
+                let height = summary.height();
                 let positions = || {
                     [
                         &card.icon.clone().upcast::<gtk::Widget>(),
                         &card.title.clone().upcast(),
+                        &card.item.clone().upcast(),
+                        &card.measurement.clone().upcast(),
+                        &card.secondary_metric.clone().upcast(),
                         &card.progress.clone().upcast(),
                         &following.clone().upcast(),
                     ]
                     .map(|widget| widget.compute_bounds(&layout).unwrap().y())
                 };
                 let baseline = positions();
+                for summary_state in [
+                    Summary::NotStarted,
+                    Summary::Starting,
+                    Summary::Synchronizing,
+                    Summary::Checking,
+                    Summary::Waiting,
+                    Summary::NeedsAttention,
+                    Summary::Synchronized,
+                    Summary::Unverified,
+                    Summary::Stopping,
+                    Summary::Stopped,
+                    Summary::Unavailable,
+                ] {
+                    let mut sample = state.clone();
+                    sample.summary = summary_state;
+                    card.render_summary(&sample, None);
+                    settle();
+                    assert_eq!(summary.height(), height);
+                    assert_eq!(positions(), baseline);
+                }
                 for (item, detail, fraction) in [
                     ("", "", None),
                     ("short.mp4", "44.1 MB of 75 MB · 59%", Some(0.588)),
@@ -222,10 +294,11 @@ fn public_card_visual_fixture() {
                 ] {
                     text.item = item.into();
                     text.progress.text = detail.into();
+                    text.progress.secondary = detail.into();
                     text.progress.fraction = fraction;
                     card.render_summary(&state, Some(&text));
                     settle();
-                    assert_eq!(summary.measure(gtk::Orientation::Vertical, width), height);
+                    assert_eq!(summary.height(), height);
                     assert_eq!(positions(), baseline, "font={font}, width={width}");
                     assert_eq!(
                         card.item.tooltip_text().as_deref(),
@@ -239,36 +312,55 @@ fn public_card_visual_fixture() {
                         card.measurement.clone().upcast(),
                     ] {
                         assert!(region.is_visible());
-                        assert_eq!(region.parent(), Some(body.clone()));
+                        assert!(region.is_ancestor(&body));
                     }
+                }
+                if let Ok(dir) = std::env::var("DRIVESYNC_GUI_CAPTURES") {
+                    text.item = "backup-2.zip".into();
+                    text.title = gettext("Downloading file");
+                    text.icon = "folder-download-symbolic";
+                    text.progress = card::measurement(
+                        ActionKind::Download,
+                        &Progress {
+                            coverage: Coverage::Partial,
+                            primary: Some(Quantity {
+                                unit: Unit::BytesReceived,
+                                processed: 325_000_000,
+                                total: Some(500_000_000),
+                            }),
+                            quantities: vec![],
+                        },
+                        Some(12_400_000),
+                        true,
+                    );
+                    card.render_summary(&state, Some(&text));
+                    settle();
+                    let snapshot = gtk::Snapshot::new();
+                    window.snapshot_child(&layout, &snapshot);
+                    window
+                        .renderer()
+                        .unwrap()
+                        .render_texture(snapshot.to_node().unwrap(), None)
+                        .save_to_png(format!(
+                            "{dir}/card-{scheme:?}-{width}-{}.png",
+                            font.replace(' ', "-")
+                        ))
+                        .unwrap();
                 }
                 card.render_summary(&state, None);
                 settle();
-                assert_eq!(summary.measure(gtk::Orientation::Vertical, width), height);
+                assert_eq!(summary.height(), height);
                 assert_eq!(positions(), baseline);
                 assert!(!card.indeterminate.get());
                 assert_eq!(card.progress.opacity(), 0.0);
             }
         }
     }
+    settings.set_property("gtk-enable-animations", animations);
     settings.set_property("gtk-font-name", &original_font);
     style.set_color_scheme(original_scheme);
     card.render_summary(&state, Some(&text));
     settle();
-    if let Ok(dir) = std::env::var("DRIVESYNC_GUI_CAPTURES") {
-        let snapshot = gtk::Snapshot::new();
-        gtk::WidgetPaintable::new(Some(&window)).snapshot(
-            &snapshot,
-            window.width() as f64,
-            window.height() as f64,
-        );
-        window
-            .renderer()
-            .unwrap()
-            .render_texture(snapshot.to_node().unwrap(), None)
-            .save_to_png(format!("{dir}/remote-check.png"))
-            .unwrap();
-    }
     card.render_summary(&state, None);
     assert_eq!(card.title.text(), labels::summary(Summary::Unavailable));
     assert!(card.progress.is_visible());

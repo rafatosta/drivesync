@@ -31,7 +31,7 @@ pub(super) fn metric(label: &str, n: usize) -> String {
     template.replace("{count}", &number(n as u64))
 }
 
-fn number(value: u64) -> String {
+pub(super) fn number(value: u64) -> String {
     // GLib uses LC_NUMERIC grouping and returns a newly allocated UTF-8 string.
     let formatted: glib::GString = unsafe {
         glib::translate::from_glib_full(glib::ffi::g_strdup_printf(
@@ -56,7 +56,7 @@ fn is_bytes(unit: Unit) -> bool {
             | BytesHashed
     )
 }
-fn quantity(q: Quantity) -> String {
+pub(super) fn quantity(q: Quantity) -> String {
     let bytes = is_bytes(q.unit);
     let format = |n| {
         if bytes {

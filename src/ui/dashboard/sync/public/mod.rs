@@ -135,6 +135,7 @@ pub struct AccountStatus {
     icon: gtk::Image,
     item: gtk::Label,
     measurement: gtk::Label,
+    secondary_metric: gtk::Label,
     operation: Rc<RefCell<card::CardState<(drivesync_engine::AccountId, ActivityKey)>>>,
     progress: gtk::ProgressBar,
     indeterminate: Rc<Cell<bool>>,
@@ -159,10 +160,10 @@ impl AccountStatus {
         let body = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(6)
-            .margin_top(16)
-            .margin_bottom(16)
-            .margin_start(16)
-            .margin_end(16)
+            .margin_top(24)
+            .margin_bottom(24)
+            .margin_start(24)
+            .margin_end(24)
             .build();
         // Single-line labels reserve their font-derived height even when empty.
         let region_label = |style: &str| {
@@ -175,11 +176,11 @@ impl AccountStatus {
             label
         };
         let title = region_label("title-2");
-        let icon = gtk::Image::from_icon_name("folder-sync-symbolic");
+        let icon = gtk::Image::from_icon_name("view-refresh-symbolic");
         icon.set_pixel_size(32);
         body.append(&icon);
         body.append(&title);
-        let item = region_label("body");
+        let item = region_label("dim-label");
         item.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         body.append(&item);
         let progress = gtk::ProgressBar::builder().opacity(0.0).build();
@@ -200,9 +201,35 @@ impl AccountStatus {
             }
             gtk::glib::ControlFlow::Continue
         });
-        body.append(&progress);
-        let measurement = region_label("dim-label");
-        body.append(&measurement);
+        let progress_region = gtk::Overlay::new();
+        let progress_line = region_label("caption");
+        progress_line.set_label("0123456789 MB/s · 100%");
+        progress_line.set_opacity(0.0);
+        progress_line.update_state(&[gtk::accessible::State::Hidden(true)]);
+        progress_region.set_child(Some(&progress_line));
+        progress_region.add_overlay(&progress);
+        progress.set_valign(gtk::Align::Center);
+        body.append(&progress_region);
+        let metrics = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        let measurement = region_label("caption");
+        measurement.add_css_class("dim-label");
+        measurement.set_xalign(0.0);
+        let secondary_metric = region_label("caption");
+        secondary_metric.add_css_class("dim-label");
+        secondary_metric.set_xalign(1.0);
+        metrics.set_homogeneous(true);
+        metrics.append(&measurement);
+        metrics.append(&secondary_metric);
+        // A numeric exemplar reserves the caption's full font extents even with no metrics.
+        let metric_region = gtk::Overlay::new();
+        let metric_line = region_label("caption");
+        metric_line.set_label("0123456789 MB/s · 100%");
+        metric_line.set_opacity(0.0);
+        metric_line.update_state(&[gtk::accessible::State::Hidden(true)]);
+        metric_region.set_child(Some(&metric_line));
+        metric_region.add_overlay(&metrics);
+        metrics.set_valign(gtk::Align::Center);
+        body.append(&metric_region);
         card.append(&body);
         widget.append(&card);
         let active = Rows::new("Activities");
@@ -229,6 +256,7 @@ impl AccountStatus {
             icon,
             item,
             measurement,
+            secondary_metric,
             operation: Rc::default(),
             progress,
             indeterminate,
@@ -241,28 +269,29 @@ impl AccountStatus {
     }
     fn render_summary(&self, state: &State, activity: Option<&card::CardText>) {
         let set = |label: &gtk::Label, text: &str| {
-            if label.text() != text {
-                label.set_label(text);
+            let line = if text.is_empty() {
+                "\u{a0}".into()
+            } else {
+                text.replace(['\n', '\r'], " ")
+            };
+            if label.text() != line {
+                label.set_label(&line);
             }
             let tooltip = (!text.is_empty()).then_some(text);
             if label.tooltip_text().as_deref() != tooltip {
                 label.set_tooltip_text(tooltip);
             }
         };
-        set(
-            &self.title,
-            &activity.map_or_else(|| labels::summary(state.summary), |text| text.title.clone()),
-        );
-        let icon = activity.map_or("folder-sync-symbolic", |text| text.icon);
-        if self.icon.icon_name().as_deref() != Some(icon) {
-            self.icon.set_icon_name(Some(icon));
+        let fallback = card::CardText::from_state(state);
+        let text = activity.unwrap_or(&fallback);
+        set(&self.title, &text.title);
+        if self.icon.icon_name().as_deref() != Some(text.icon) {
+            self.icon.set_icon_name(Some(text.icon));
         }
-        set(&self.item, activity.map_or("", |text| text.item.as_str()));
-        set(
-            &self.measurement,
-            activity.map_or("", |text| text.progress.text.as_str()),
-        );
-        let visible = activity.is_some();
+        set(&self.item, &text.item);
+        set(&self.measurement, &text.progress.text);
+        set(&self.secondary_metric, &text.progress.secondary);
+        let visible = !text.progress.hidden;
         // Opacity preserves the themed trough's allocation in idle states.
         let opacity = if visible { 1.0 } else { 0.0 };
         if self.progress.opacity() != opacity {
@@ -270,7 +299,7 @@ impl AccountStatus {
             self.progress
                 .update_state(&[gtk::accessible::State::Hidden(!visible)]);
         }
-        let fraction = activity.and_then(|text| text.progress.fraction);
+        let fraction = text.progress.fraction;
         let pulse = visible && fraction.is_none();
         let was_pulsing = self.indeterminate.replace(pulse);
         if let Some(fraction) = fraction {

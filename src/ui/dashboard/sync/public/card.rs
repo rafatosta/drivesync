@@ -7,10 +7,40 @@ pub(super) struct CardText {
     pub icon: &'static str,
     pub title: String,
     pub item: String,
-    pub progress: Measurement,
+    pub progress: CardMeasurement,
 }
 
-fn icon(kind: ActionKind) -> &'static str {
+#[derive(Default)]
+pub(super) struct CardMeasurement {
+    pub text: String,
+    pub secondary: String,
+    pub fraction: Option<f64>,
+    pub hidden: bool,
+}
+
+fn description(kind: ActionKind) -> String {
+    gettext(match kind {
+        ActionKind::Prepare => "Initializing account resources",
+        ActionKind::CheckLocal => "Looking for changes in local storage",
+        ActionKind::CheckRemote => "Looking for changes in remote storage",
+        ActionKind::Analyze => "Comparing local and remote files",
+        ActionKind::Recover => "Checking previous operations",
+        ActionKind::Verify => "Checking file consistency",
+        ActionKind::UpdateInformation => "Updating synchronization records",
+        ActionKind::ReadInformation => "Reading synchronization records",
+        ActionKind::Download => "Downloading file content",
+        ActionKind::Upload => "Uploading file content",
+        ActionKind::CreateFolder => "Creating a folder",
+        ActionKind::Move => "Moving a file or folder",
+        ActionKind::Rename => "Renaming a file or folder",
+        ActionKind::Trash => "Moving a file or folder to trash",
+        ActionKind::ProjectShortcut => "Creating an item shortcut",
+        ActionKind::RecordConflict => "Recording a synchronization conflict",
+        _ => "Processing file changes",
+    })
+}
+
+pub(super) fn icon(kind: ActionKind) -> &'static str {
     match kind {
         ActionKind::Download => "folder-download-symbolic",
         ActionKind::Upload => "document-send-symbolic",
@@ -28,7 +58,7 @@ fn icon(kind: ActionKind) -> &'static str {
         ActionKind::Prepare | ActionKind::Recover | ActionKind::UpdateInformation => {
             "view-refresh-symbolic"
         }
-        _ => "folder-sync-symbolic",
+        _ => "view-refresh-symbolic",
     }
 }
 
@@ -52,23 +82,65 @@ pub(super) fn measurement(
     progress: &Progress,
     speed: Option<u64>,
     running: bool,
-) -> Measurement {
+) -> CardMeasurement {
     let primary = progress
         .primary
         .into_iter()
         .chain(progress.quantities.iter().copied())
         .find(|q| functional_unit(kind, q.unit));
-    let mut value = Measurement::from_progress(
-        &Progress {
-            coverage: progress.coverage,
-            primary,
-            quantities: vec![],
-        },
-        speed.filter(|_| running && primary.is_some_and(|q| q.processed > 0)),
-    );
-    if let Some(fraction) = value.fraction {
-        value.text.push_str(&format!(" · {:.0}%", fraction * 100.0));
+    let fraction = primary.and_then(|q| {
+        q.total
+            .filter(|&t| t > 0 && q.processed <= t)
+            .map(|t| q.processed as f64 / t as f64)
+    });
+    let text = primary
+        .map(|q| {
+            if matches!(kind, ActionKind::Download | ActionKind::Upload) {
+                return quantity(q);
+            }
+            let count = number(q.processed);
+            let plural = u32::try_from(q.processed).unwrap_or(u32::MAX);
+            let template = match kind {
+                ActionKind::CheckRemote => {
+                    gettextrs::ngettext("{count} item found", "{count} items found", plural)
+                }
+                ActionKind::Analyze => {
+                    gettextrs::ngettext("{count} item analyzed", "{count} items analyzed", plural)
+                }
+                ActionKind::Recover => gettextrs::ngettext(
+                    "{count} record processed",
+                    "{count} records processed",
+                    plural,
+                ),
+                _ => gettextrs::ngettext("{count} item checked", "{count} items checked", plural),
+            };
+            let count = if kind == ActionKind::Verify {
+                q.total.map_or(count.clone(), |t| {
+                    gettext("{done} of {total}")
+                        .replace("{done}", &count)
+                        .replace("{total}", &number(t))
+                })
+            } else {
+                count
+            };
+            template.replace("{count}", &count)
+        })
+        .unwrap_or_default();
+    let mut secondary = Vec::new();
+    if let Some(speed) = speed.filter(|_| running && primary.is_some_and(|q| q.processed > 0)) {
+        secondary.push(gettext("{size}/s").replace("{size}", &gtk::glib::format_size(speed)));
     }
+    if let Some(fraction) = fraction {
+        secondary.push(
+            gettext("{percent}%").replace("{percent}", &number((fraction * 100.0).round() as u64)),
+        );
+    }
+    let mut value = CardMeasurement {
+        text,
+        secondary: secondary.join(" · "),
+        fraction,
+        hidden: false,
+    };
     if !running
         || matches!(kind, ActionKind::Download | ActionKind::Upload)
             && primary.is_some_and(|q| q.processed == 0)
@@ -84,7 +156,7 @@ fn active_transfer_measurement(
     state: ActivityState,
     progress: &Progress,
     speed: Option<u64>,
-) -> Option<Measurement> {
+) -> Option<CardMeasurement> {
     if kind != StepKind::Transfer || matches!(state, ActivityState::Finished(_)) {
         return None;
     }
@@ -98,6 +170,54 @@ fn active_transfer_measurement(
 }
 
 impl CardText {
+    pub fn from_state(state: &State) -> Self {
+        let (icon, subtitle, active) = match state.summary {
+            Summary::NotStarted => ("view-refresh-symbolic", "Waiting for initialization", false),
+            Summary::Starting => (
+                "view-refresh-symbolic",
+                "Initializing account resources",
+                true,
+            ),
+            Summary::Synchronizing => ("view-refresh-symbolic", "Processing file changes", true),
+            Summary::Checking => ("edit-find-symbolic", "Looking for file changes", true),
+            Summary::Waiting => ("content-loading-symbolic", "Waiting for new changes", false),
+            Summary::NeedsAttention => (
+                "dialog-warning-symbolic",
+                "There are pending synchronization issues",
+                false,
+            ),
+            Summary::Synchronized => ("object-select-symbolic", "Your files are up to date", false),
+            Summary::Unverified => (
+                "dialog-question-symbolic",
+                "Waiting for synchronization confirmation",
+                false,
+            ),
+            Summary::Stopping => (
+                "process-stop-symbolic",
+                "Finishing account activities",
+                true,
+            ),
+            Summary::Stopped => (
+                "process-stop-symbolic",
+                "Synchronization is not running",
+                false,
+            ),
+            Summary::Unavailable => (
+                "dialog-warning-symbolic",
+                "Could not access the account",
+                false,
+            ),
+        };
+        Self {
+            icon,
+            title: labels::summary(state.summary),
+            item: gettext(subtitle),
+            progress: CardMeasurement {
+                hidden: !active,
+                ..Default::default()
+            },
+        }
+    }
     pub fn from_action(a: &Action) -> Self {
         let transfer = matches!(a.kind, ActionKind::Download | ActionKind::Upload);
         // Search all related steps: selection of another simultaneous span is not a phase change.
@@ -117,7 +237,7 @@ impl CardText {
             } else if let Some(last) = &a.last_transfer {
                 measurement(a.kind, &last.step.progress, None, false)
             } else {
-                Measurement::default()
+                CardMeasurement::default()
             }
         } else {
             let progress = std::iter::once(&a.progress)
@@ -140,10 +260,28 @@ impl CardText {
                 ActionKind::Verify => gettext("Verifying synchronization"),
                 _ => labels::action(a.kind),
             },
-            item: if matches!(a.kind, ActionKind::Prepare | ActionKind::Verify) {
-                String::new()
-            } else {
-                name(a.item.as_ref())
+            item: {
+                let broad = matches!(
+                    a.kind,
+                    ActionKind::Prepare
+                        | ActionKind::CheckLocal
+                        | ActionKind::CheckRemote
+                        | ActionKind::Analyze
+                        | ActionKind::Recover
+                        | ActionKind::Verify
+                        | ActionKind::UpdateInformation
+                        | ActionKind::ReadInformation
+                );
+                let item = if broad {
+                    String::new()
+                } else {
+                    name(a.item.as_ref())
+                };
+                if item.is_empty() {
+                    description(a.kind)
+                } else {
+                    item
+                }
             },
             progress,
         }
@@ -242,6 +380,7 @@ mod tests {
             ActionKind::ReadInformation,
         ] {
             assert!(!icon(kind).is_empty());
+            assert!(!description(kind).is_empty());
             assert!(!labels::action(kind).is_empty());
             let internal = measurement(
                 kind,
@@ -263,11 +402,16 @@ mod tests {
             let unknown = measurement(kind, &progress(unit, 20, None), Some(10), true);
             assert!(unknown.fraction.is_none());
             assert!(!unknown.text.is_empty());
+            assert!(!unknown.text.contains("/s"));
+            assert!(unknown.secondary.contains("/s"));
+            assert!(!unknown.secondary.contains('%'));
             let active = measurement(kind, &progress(unit, 20, Some(100)), Some(10), true);
             assert_eq!(active.fraction, Some(0.2));
+            assert!(active.secondary.contains("20%"));
+            assert!(!active.text.contains('%'));
             let complete = measurement(kind, &progress(unit, 100, Some(100)), None, false);
             assert!(complete.fraction.is_none());
-            assert!(complete.text.contains("100%"));
+            assert!(complete.secondary.contains("100%"));
             assert!(!complete.text.contains("/s"));
             for total in [Some(0), Some(10)] {
                 assert!(measurement(kind, &progress(unit, 20, total), None, true)
@@ -330,9 +474,10 @@ mod continuity_tests {
             icon: "go-down-symbolic",
             title: "Downloading file".into(),
             item: item.into(),
-            progress: Measurement {
+            progress: CardMeasurement {
                 text: "64 bytes".into(),
                 fraction,
+                ..Default::default()
             },
         }
     }
