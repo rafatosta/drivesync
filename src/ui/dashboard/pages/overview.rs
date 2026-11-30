@@ -137,17 +137,6 @@ fn build_with_accounts(
         &gettextrs::gettext("Recent activity"),
         "",
     )));
-    let close = gtk::Button::from_icon_name("window-close-symbolic");
-    close.set_tooltip_text(Some(&gettextrs::gettext("Close")));
-    close.connect_clicked({
-        let split = history_split.downgrade();
-        move |_| {
-            if let Some(split) = split.upgrade() {
-                split.set_show_sidebar(false);
-            }
-        }
-    });
-    history_header.pack_end(&close);
     history_toolbar.add_top_bar(&history_header);
     history_toolbar.set_content(Some(
         &gtk::ScrolledWindow::builder()
