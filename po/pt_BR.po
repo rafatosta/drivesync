@@ -973,9 +973,6 @@ msgstr "Verificando conflitos"
 msgid "Planning changes"
 msgstr "Planejando alterações"
 
-msgid "Recording changes"
-msgstr "Registrando alterações"
-
 msgid "Applying changes"
 msgstr "Aplicando alterações"
 
@@ -999,9 +996,6 @@ msgstr "Operação concluída"
 
 msgid "Operation failed"
 msgstr "A operação falhou"
-
-msgid "Preparing transfer"
-msgstr "Preparando transferência"
 
 msgid "Transferring file"
 msgstr "Transferindo arquivo"
@@ -1275,10 +1269,6 @@ msgstr[0] "há {count} dia"
 msgstr[1] "há {count} dias"
 
 #: src/services/synchronization.rs
-msgid "Loading account status…"
-msgstr "Carregando o estado da conta…"
-
-#: src/services/synchronization.rs
 msgid "Configure folders to prepare synchronization."
 msgstr "Configure as pastas para preparar a sincronização."
 
@@ -1466,29 +1456,11 @@ msgstr "Uma cópia está ausente ou na lixeira, enquanto a outra foi alterada."
 msgid "The copies cannot be associated safely from the available evidence."
 msgstr "As informações disponíveis não permitem associar as cópias com segurança."
 
-msgid "Synchronizing…"
-msgstr "Sincronizando…"
-
-msgid "Everything synchronized"
-msgstr "Tudo sincronizado"
-
 msgid "Offline"
 msgstr "Sem conexão"
 
-msgid "Verifying content…"
-msgstr "Verificando conteúdo…"
-
-msgid "Drive → Computer"
-msgstr "Drive → Computador"
-
-msgid "Computer → Drive"
-msgstr "Computador → Drive"
-
 msgid "In progress"
 msgstr "Em andamento"
-
-msgid "{completed} of {total} bytes"
-msgstr "{completed} de {total} bytes"
 
 msgid "Confirm choice"
 msgstr "Confirmar escolha"
@@ -1511,71 +1483,26 @@ msgstr "Enviando escolha…"
 msgid "File contents are preserved before replacement."
 msgstr "Os conteúdos dos arquivos são preservados antes da substituição."
 
-msgid "{count} items need attention"
-msgstr "{count} itens precisam de atenção"
-
 msgid "Information"
 msgstr "Informação"
-
-msgid "Warning"
-msgstr "Aviso"
 
 msgid "Error"
 msgstr "Erro"
 
-msgid "New file discovered on Drive"
-msgstr "Novo arquivo detectado no Drive"
-
-msgid "New file discovered on computer"
-msgstr "Novo arquivo detectado no computador"
-
-msgid "Updating local copy…"
-msgstr "Atualizando a cópia local…"
-
-msgid "Downloading and verifying content"
-msgstr "Baixando e verificando o conteúdo"
-
-msgid "Local update verified"
-msgstr "Atualização local verificada"
-
-msgid "Updating Drive copy…"
-msgstr "Atualizando cópia no Drive…"
-
-msgid "Uploading and verifying content"
-msgstr "Enviando e verificando conteúdo"
-
-msgid "Drive update verified"
-msgstr "Atualização no Drive verificada"
-
 msgid "Renaming…"
 msgstr "Renomeando…"
-
-msgid "Rename verified"
-msgstr "Renomeação verificada"
 
 msgid "Moving…"
 msgstr "Movendo…"
 
-msgid "Move verified"
-msgstr "Movimentação verificada"
-
-msgid "Sync root"
-msgstr "Raiz sincronizada"
-
 msgid "Creating directory…"
 msgstr "Criando pasta…"
-
-msgid "Directory creation verified"
-msgstr "Criação da pasta verificada"
 
 msgid "Version {version}"
 msgstr "Versão {version}"
 
 msgid "Moving to trash…"
 msgstr "Movendo para a lixeira…"
-
-msgid "Move to trash verified"
-msgstr "Envio para a lixeira verificado"
 
 msgid "Move to trash refused"
 msgstr "Envio para a lixeira recusado"
@@ -1595,18 +1522,6 @@ msgstr "Criando atalho do Google Workspace…"
 msgid "Updating Workspace shortcut…"
 msgstr "Atualizando atalho do Google Workspace…"
 
-msgid "Workspace shortcut creation verified"
-msgstr "Criação do atalho do Google Workspace verificada"
-
-msgid "Workspace shortcut update verified"
-msgstr "Atualização do atalho do Google Workspace verificada"
-
-msgid "Checking interrupted operations…"
-msgstr "Verificando operações interrompidas…"
-
-msgid "Checking interrupted operation…"
-msgstr "Verificando operação interrompida…"
-
 msgid "Checking what the interrupted operation changed."
 msgstr "Verificando o que a operação interrompida alterou."
 
@@ -1622,7 +1537,7 @@ msgstr "Uma operação precisa de verificação para a sincronização continuar
 msgid "Keep the current copies while DriveSync checks the result."
 msgstr "Mantenha as cópias atuais enquanto o DriveSync verifica o resultado."
 
-#: src/ui/dashboard/sync/backend.rs
+#: src/ui/dashboard/pages/diagnostic.rs
 msgid "Item could not be synchronized"
 msgstr "Não foi possível sincronizar o item"
 
@@ -1669,18 +1584,6 @@ msgstr "O Drive não forneceu os dados necessários para verificar o download. A
 #: src/services/synchronization.rs
 msgid "DriveSync cannot apply this change. Existing copies were kept."
 msgstr "O DriveSync não conseguiu aplicar esta alteração. As cópias existentes foram preservadas."
-
-
-msgid "Your files are up to date on this computer and on Drive."
-msgstr "Seus arquivos estão atualizados neste computador e no Drive."
-
-msgid "{measurement} · {percent}%"
-msgstr "{measurement} · {percent} %"
-
-msgid "{count} unresolved conflict."
-msgid_plural "{count} unresolved conflicts."
-msgstr[0] "{count} conflito não resolvido."
-msgstr[1] "{count} conflitos não resolvidos."
 
 msgid "{completed} of {total} confirmed steps for this item"
 msgstr "{completed} de {total} etapas confirmadas deste item"
@@ -1736,17 +1639,8 @@ msgstr "Verificando alterações no computador e no Drive…"
 msgid "Waiting for the computer and Drive scans to finish."
 msgstr "Aguardando o fim das verificações no computador e no Drive."
 
-msgid "Waiting to continue synchronization"
-msgstr "Aguardando para continuar a sincronização"
-
 msgid "Finalizing synchronization"
 msgstr "Finalizando a sincronização"
-
-msgid "Checking synchronization…"
-msgstr "Verificando a sincronização…"
-
-msgid "Synchronization not verified"
-msgstr "Sincronização ainda não confirmada"
 
 msgid "Reading files and folders on Drive…"
 msgstr "Lendo arquivos e pastas no Drive…"
@@ -1759,17 +1653,6 @@ msgstr "A leitura da pasta no Drive ficou incompleta. O DriveSync vai tentar nov
 
 msgid "DriveSync could not verify that the folders are up to date."
 msgstr "O DriveSync não conseguiu confirmar que as pastas estão atualizadas."
-
-msgid "DriveSync needs current scans of both folders to confirm synchronization."
-msgstr "Para confirmar a sincronização, o DriveSync precisa de uma leitura atualizada das duas pastas."
-
-msgid "{count} operation still needs confirmation."
-msgid_plural "{count} operations still need confirmation."
-msgstr[0] "{count} operação ainda precisa de confirmação."
-msgstr[1] "{count} operações ainda precisam de confirmação."
-
-msgid "There are no queued operations, but some items could not be verified."
-msgstr "Não há operações na fila. Alguns itens ainda precisam ser verificados."
 
 msgid "Waiting for confirmation of the current state before making changes."
 msgstr "Aguardando a confirmação do estado atual antes de fazer alterações."
@@ -1810,137 +1693,30 @@ msgstr "Pasta criada"
 msgid "Shortcut synchronized"
 msgstr "Atalho sincronizado"
 
-#: src/ui/components/sync_overview/mod.rs
-msgid "Resolve pending items"
-msgstr "Resolver pendências"
-
-#: src/ui/components/sync_overview/mod.rs
+#: src/ui/dashboard/sync/public/labels.rs
 msgid "Checking for changes"
 msgstr "Verificando alterações"
 
-#: src/ui/components/sync_overview/mod.rs
-msgid "Identifying items that need to be synced"
-msgstr "Identificando itens que precisam ser sincronizados"
-
-#: src/ui/components/sync_overview/mod.rs
-msgid "{completed} of {total} items synced"
-msgstr "{completed} de {total} itens sincronizados"
-
-#: src/ui/components/sync_overview/mod.rs
-msgid "Syncing"
-msgstr "Sincronizando"
-
-#: src/ui/components/sync_overview/mod.rs
-msgid "{size} remaining"
-msgstr "{size} restantes"
-
-#: src/ui/components/sync_overview/mod.rs
-msgid "Everything is synced"
-msgstr "Tudo sincronizado"
-
-#: src/ui/components/sync_overview/mod.rs
+#: src/ui/dashboard/sync/public/card.rs
 msgid "Your files are up to date"
 msgstr "Seus arquivos estão atualizados"
 
-#: src/ui/components/sync_overview/mod.rs
-msgid "Last sync: {time}"
-msgstr "Última sincronização: {time}"
-
-#: src/ui/components/sync_overview/mod.rs
-msgid "Sync needs attention"
-msgstr "Sincronização requer atenção"
-
-#: src/ui/components/sync_overview/mod.rs
-msgid "Review pending items to continue"
-msgstr "Revise as pendências para continuar"
-
-#: src/ui/components/sync_overview/mod.rs
+#: src/ui/dashboard/sync/public/card.rs
 msgid "{percent}%"
 msgstr "{percent}%"
-
-#: src/ui/components/sync_overview/mod.rs
-msgid "{n} item checked"
-msgid_plural "{n} items checked"
-msgstr[0] "{n} item verificado"
-msgstr[1] "{n} itens verificados"
-
-#: src/ui/components/sync_overview/mod.rs
-msgid "{n} item synced"
-msgid_plural "{n} items synced"
-msgstr[0] "{n} item sincronizado"
-msgstr[1] "{n} itens sincronizados"
-
-#: src/ui/components/sync_overview/mod.rs
-msgid "{n} item remaining"
-msgid_plural "{n} items remaining"
-msgstr[0] "{n} item restante"
-msgstr[1] "{n} itens restantes"
-
-#: src/ui/components/sync_overview/mod.rs
-msgid "{n} item needs your attention"
-msgid_plural "{n} items need your attention"
-msgstr[0] "{n} item precisa da sua atenção"
-msgstr[1] "{n} itens precisam da sua atenção"
 
 msgctxt "Thousands separator"
 msgid ","
 msgstr "."
 
-#: src/ui/components/sync_overview/mod.rs
-msgid "Synchronizing your files"
-msgstr "Sincronizando seus arquivos"
-
-#: src/ui/components/sync_overview/mod.rs
-msgid "Synchronization inactive"
-msgstr "Sincronização inativa"
-
-msgid "No new status update for {seconds} s. Waiting for the current stage; completion time is unknown."
-msgstr "Sem nova atualização de estado há {seconds} s. Aguardando a etapa atual; tempo de conclusão desconhecido."
-
-msgid "Last status update {seconds} s ago"
-msgstr "Última atualização de estado há {seconds} s"
-
-msgid "Status updated now"
-msgstr "Estado atualizado agora"
-
-msgid "Item being verified: {name}"
-msgstr "Item em verificação: {name}"
-
-msgid "{completed} of {total} operation steps confirmed"
-msgstr "{completed} de {total} etapas da operação confirmadas"
-
 msgid "Waiting for verification"
 msgstr "Aguardando verificação"
-
-msgid "Verifying an operation"
-msgstr "Conferindo uma operação"
 
 msgid "Waiting for new scans after the last operation."
 msgstr "Aguardando novas leituras após a última operação."
 
 msgid "Reading files and folders"
 msgstr "Lendo arquivos e pastas"
-
-msgid "Reading complete"
-msgstr "Leitura concluída"
-
-msgid "Reading incomplete; retry scheduled"
-msgstr "Leitura incompleta; nova tentativa agendada"
-
-msgid "Reading failed"
-msgstr "Falha na leitura"
-
-msgid " · {count} items observed"
-msgstr " · {count} itens observados"
-
-msgid " · {count} pages read"
-msgstr " · {count} páginas lidas"
-
-msgid " · Next attempt: {time}"
-msgstr " · Próxima tentativa: {time}"
-
-msgid "Last analyzed: {kind} {name} · Observation: {origin} · {count} analyses performed"
-msgstr "Último item analisado: {kind} {name} · Observação: {origin} · {count} análises realizadas"
 
 msgid "Pending verification: {name}"
 msgstr "Verificação pendente: {name}"
@@ -1968,9 +1744,6 @@ msgstr "Computador e Drive"
 
 msgid "Unknown source"
 msgstr "Origem desconhecida"
-
-msgid "Waiting for this verification for {seconds} s"
-msgstr "Aguardando esta verificação há {seconds} s"
 
 msgid "Synchronization not started"
 msgstr "Sincronização não iniciada"
@@ -2044,74 +1817,14 @@ msgstr "Atividade de sincronização"
 msgid "Preparing"
 msgstr "Preparando"
 
-msgid "Reading local files and folders"
-msgstr "Lendo arquivos e pastas locais"
-
-msgid "Reading Drive files and folders"
-msgstr "Lendo arquivos e pastas do Drive"
-
-msgid "Reading changes"
-msgstr "Lendo alterações"
-
-msgid "Checking access"
-msgstr "Verificando acesso"
-
-msgid "Checking item identity"
-msgstr "Verificando identidade do item"
-
-msgid "Checking destination"
-msgstr "Verificando destino"
-
-msgid "Checking requirements"
-msgstr "Verificando requisitos"
-
-msgid "Transferring content"
-msgstr "Transferindo conteúdo"
-
-msgid "Calculating checksum"
-msgstr "Calculando soma de verificação"
-
-msgid "Verifying integrity"
-msgstr "Verificando integridade"
-
-msgid "Starting operation"
-msgstr "Iniciando operação"
-
-msgid "Updating status"
-msgstr "Atualizando estado"
-
-msgid "Requesting observation"
-msgstr "Solicitando observação"
-
-msgid "Publishing changes"
-msgstr "Publicando alterações"
-
-msgid "Confirming changes"
-msgstr "Confirmando alterações"
-
 msgid "Checking previous operation"
 msgstr "Verificando operação anterior"
-
-msgid "Recovering operation"
-msgstr "Recuperando operação"
-
-msgid "Locating parent folders"
-msgstr "Localizando pastas superiores"
 
 msgid "Waiting for confirmation"
 msgstr "Aguardando confirmação"
 
 msgid "Waiting for resource"
 msgstr "Aguardando recurso"
-
-msgid "Comparing items"
-msgstr "Comparando itens"
-
-msgid "Delivering observations"
-msgstr "Entregando observações"
-
-msgid "Reverting changes"
-msgstr "Revertendo alterações"
 
 msgid "Processing"
 msgstr "Processando"
@@ -2266,20 +1979,8 @@ msgstr "Resultados recentes"
 msgid "Active accounts"
 msgstr "Contas em atividade"
 
-msgid "Active actions"
-msgstr "Ações em andamento"
-
 msgid "Accounts needing attention"
 msgstr "Contas com pendências"
-
-msgid "Unconfirmed effects"
-msgstr "Efeitos sem confirmação"
-
-msgid "Intervention required"
-msgstr "Intervenção necessária"
-
-msgid "Failures"
-msgstr "Falhas"
 
 msgid "Conflicts"
 msgstr "Conflitos"
@@ -2319,16 +2020,6 @@ msgstr "Registro de conflito"
 
 msgid "Synchronization recovery"
 msgstr "Recuperação da sincronização"
-
-msgid "{count} active action"
-msgid_plural "{count} active actions"
-msgstr[0] "{count} atividade em andamento"
-msgstr[1] "{count} atividades em andamento"
-
-msgid "{count} working account"
-msgid_plural "{count} working accounts"
-msgstr[0] "{count} conta em atividade"
-msgstr[1] "{count} contas em atividade"
 
 msgid "Read"
 msgstr "Lidos"
