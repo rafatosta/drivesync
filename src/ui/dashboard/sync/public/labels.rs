@@ -134,18 +134,3 @@ pub(super) fn wait(value: WaitReason) -> String {
         WaitReason::Verification => "Waiting for verification",
     })
 }
-
-pub(super) fn result(kind: ActionKind) -> String {
-    gettext(match kind {
-        ActionKind::Download => "File download",
-        ActionKind::Upload => "File upload",
-        ActionKind::Move => "Item move",
-        ActionKind::Rename => "Item rename",
-        ActionKind::Trash => "Move to trash",
-        ActionKind::CreateFolder => "Folder creation",
-        ActionKind::ProjectShortcut => "Shortcut creation",
-        ActionKind::RecordConflict => "Conflict registration",
-        ActionKind::Recover => "Synchronization recovery",
-        _ => return action(kind),
-    })
-}

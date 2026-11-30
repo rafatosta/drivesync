@@ -143,7 +143,6 @@ pub struct AccountStatus {
     active: Rows<[u64; 5]>,
     detectors: detectors::Detectors,
     pending: Rows<usize>,
-    recent: Rows<[u64; 5]>,
     attention: adw::ActionRow,
     pub details: gtk::Button,
 }
@@ -238,7 +237,6 @@ impl AccountStatus {
         widget.append(&detectors.widget);
         let active = Rows::new("Activities");
         let pending = Rows::new("Pending verification");
-        let recent = Rows::new("Recent outcomes");
         let attention = row(&gettext("Attention required"));
         let details = gtk::Button::with_label(&gettext("Synchronization details"));
         details.set_valign(gtk::Align::Center);
@@ -253,7 +251,7 @@ impl AccountStatus {
             .bind_property("visible", &group, "visible")
             .sync_create()
             .build();
-        for w in [&active.widget, &pending.widget, &group, &recent.widget] {
+        for w in [&active.widget, &pending.widget, &group] {
             widget.append(w);
         }
         Self {
@@ -269,7 +267,6 @@ impl AccountStatus {
             active,
             detectors,
             pending,
-            recent,
             attention,
             details,
         }
@@ -382,36 +379,6 @@ impl AccountStatus {
         }
         subtitle(&self.attention, &conditions.join("\n"));
         self.attention.set_visible(!conditions.is_empty());
-        self.recent.update(
-            root.into_iter()
-                .flat_map(|r| &r.recent)
-                .filter(|r| {
-                    matches!(
-                        r.kind,
-                        ActionKind::Download
-                            | ActionKind::Upload
-                            | ActionKind::Move
-                            | ActionKind::Rename
-                            | ActionKind::CreateFolder
-                            | ActionKind::Trash
-                            | ActionKind::ProjectShortcut
-                            | ActionKind::RecordConflict
-                            | ActionKind::Recover
-                    )
-                })
-                .map(|r| {
-                    (
-                        r.id.parts(),
-                        labels::result(r.kind),
-                        [name(r.item.as_ref()), labels::outcome(r.outcome)]
-                            .into_iter()
-                            .filter(|s| !s.is_empty())
-                            .collect::<Vec<_>>()
-                            .join(" · "),
-                    )
-                })
-                .collect(),
-        );
     }
 }
 

@@ -2,12 +2,14 @@
 use adw::{gtk, prelude::*};
 use drivesync_engine::{RecentActivity, RecentActivityKind};
 use gettextrs::{gettext, ngettext};
+use std::{cell::RefCell, rc::Rc};
 
 #[derive(Clone)]
 pub(in crate::ui::dashboard) struct RecentActivityList {
     pub widget: adw::PreferencesGroup,
     list: gtk::ListBox,
     state: gtk::Label,
+    rows: Rc<RefCell<Vec<(RecentActivity, adw::ActionRow)>>>,
 }
 
 impl RecentActivityList {
@@ -32,6 +34,7 @@ impl RecentActivityList {
             widget,
             list,
             state,
+            rows: Rc::default(),
         }
     }
 
@@ -40,16 +43,43 @@ impl RecentActivityList {
         self.clear_rows();
     }
 
+    pub fn use_sidebar_style(&self) {
+        self.widget.set_title("");
+        self.list.remove_css_class("boxed-list");
+        self.list.add_css_class("navigation-sidebar");
+    }
+
     fn clear_rows(&self) {
+        self.rows.borrow_mut().clear();
         while let Some(row) = self.list.first_child() {
             self.list.remove(&row);
         }
     }
 
     pub fn show(&self, activities: Option<&[RecentActivity]>, now_ms: i64) {
-        self.clear_rows();
-        for activity in activities.into_iter().flatten() {
-            self.list.append(&activity_row(activity, now_ms));
+        let mut rows = self.rows.borrow_mut();
+        let mut previous = std::mem::take(&mut *rows);
+        for (index, activity) in activities.into_iter().flatten().enumerate() {
+            let row =
+                if let Some(position) = previous.iter().position(|(entry, _)| entry == activity) {
+                    previous.remove(position).1
+                } else {
+                    activity_row(activity, now_ms)
+                };
+            let subtitle = activity_row_subtitle(activity, now_ms);
+            if row.subtitle().as_deref() != Some(subtitle.as_str()) {
+                row.set_subtitle(&subtitle);
+            }
+            if row.index() != index as i32 || row.parent().is_none() {
+                if row.parent().is_some() {
+                    self.list.remove(&row);
+                }
+                self.list.insert(&row, index as i32);
+            }
+            rows.push((activity.clone(), row));
+        }
+        for (_, row) in previous {
+            self.list.remove(&row);
         }
         let empty = self.list.first_child().is_none();
         self.list.set_visible(!empty);
@@ -67,32 +97,23 @@ impl RecentActivityList {
 
 fn activity_row(activity: &RecentActivity, now_ms: i64) -> adw::ActionRow {
     use RecentActivityKind::*;
-    let (icon, color, action) = match activity.kind {
-        Upload => ("go-up-symbolic", "accent", gettext("Uploaded")),
-        Download => ("go-down-symbolic", "success", gettext("Downloaded")),
-        Update => ("view-refresh-symbolic", "accent", gettext("Updated")),
-        Rename => ("document-edit-symbolic", "accent", gettext("Renamed")),
-        Move => ("folder-symbolic", "accent", gettext("Moved")),
-        Trash => (
-            "user-trash-symbolic",
-            "dim-label",
-            gettext("Moved to trash"),
-        ),
-        CreateFolder => ("folder-new-symbolic", "accent", gettext("Folder created")),
-        ProjectShortcut => (
-            "insert-link-symbolic",
-            "accent",
-            gettext("Shortcut synchronized"),
-        ),
+    let (icon, color) = match activity.kind {
+        Upload => ("go-up-symbolic", "accent"),
+        Download => ("go-down-symbolic", "success"),
+        Update => ("view-refresh-symbolic", "accent"),
+        Rename => ("document-edit-symbolic", "accent"),
+        Move => ("folder-symbolic", "accent"),
+        Trash => ("user-trash-symbolic", "dim-label"),
+        CreateFolder => ("folder-new-symbolic", "accent"),
+        ProjectShortcut => ("insert-link-symbolic", "accent"),
     };
-    let when = relative_time(now_ms.saturating_sub(activity.confirmed_at.unix_millis));
     let row = adw::ActionRow::builder()
         .title_lines(1)
         .subtitle_lines(2)
         .build();
     row.set_use_markup(false);
     row.set_title(&activity.name);
-    row.set_subtitle(&format!("{action} • {when}"));
+    row.set_subtitle(&activity_row_subtitle(activity, now_ms));
     let operation = gtk::Image::from_icon_name(icon);
     operation.add_css_class(color);
     row.add_prefix(&operation);
@@ -101,13 +122,24 @@ fn activity_row(activity: &RecentActivity, now_ms: i64) -> adw::ActionRow {
         size.add_css_class("dim-label");
         row.add_suffix(&size);
     }
-    let check = gtk::Image::from_icon_name("object-select-symbolic");
-    check.add_css_class("success");
-    let completed = gettext("Completed");
-    check.set_tooltip_text(Some(&completed));
-    check.update_property(&[gtk::accessible::Property::Label(&completed)]);
-    row.add_suffix(&check);
     row
+}
+
+fn activity_row_subtitle(activity: &RecentActivity, now_ms: i64) -> String {
+    let action = gettext(match activity.kind {
+        RecentActivityKind::Upload => "Uploaded",
+        RecentActivityKind::Download => "Downloaded",
+        RecentActivityKind::Update => "Updated",
+        RecentActivityKind::Rename => "Renamed",
+        RecentActivityKind::Move => "Moved",
+        RecentActivityKind::Trash => "Moved to trash",
+        RecentActivityKind::CreateFolder => "Folder created",
+        RecentActivityKind::ProjectShortcut => "Shortcut synchronized",
+    });
+    format!(
+        "{action} • {}",
+        relative_time(now_ms.saturating_sub(activity.confirmed_at.unix_millis))
+    )
 }
 
 fn relative_time(elapsed_ms: i64) -> String {
@@ -137,7 +169,7 @@ mod tests {
             size: Some(0),
             confirmed_at: drivesync_engine::Timestamp { unix_millis: 0 },
         };
-        history.show(Some(&[entry]), 120_000);
+        history.show(Some(std::slice::from_ref(&entry)), 120_000);
         let row = history
             .list
             .first_child()
@@ -145,6 +177,9 @@ mod tests {
             .unwrap();
         assert_eq!(row.title(), "<draft>&.docx");
         assert_eq!(row.subtitle().unwrap(), "Uploaded • 2 minutes ago");
+        history.show(Some(std::slice::from_ref(&entry)), 180_000);
+        assert_eq!(history.list.first_child().unwrap(), row);
+        assert_eq!(row.subtitle().unwrap(), "Uploaded • 3 minutes ago");
         history.clear();
         assert!(!history.widget.is_visible());
         assert!(history.list.first_child().is_none());

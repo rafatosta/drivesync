@@ -44,6 +44,7 @@ impl ColorScheme {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Preferences {
     pub color_scheme: ColorScheme,
+    pub activity_sidebar_visible: bool,
     /// Keeps DriveSync running when the window is closed; otherwise closing quits.
     pub keep_running: bool,
     /// Posts a notification when the window is hidden and DriveSync keeps running.
@@ -54,6 +55,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             color_scheme: ColorScheme::default(),
+            activity_sidebar_visible: false,
             keep_running: true,
             notify_on_close: true,
         }
@@ -89,6 +91,9 @@ impl Preferences {
     pub(crate) fn from_key_file(file: &glib::KeyFile) -> Self {
         let defaults = Self::default();
         Self {
+            activity_sidebar_visible: file
+                .boolean(GROUP, "activity-sidebar-visible")
+                .unwrap_or(defaults.activity_sidebar_visible),
             color_scheme: file
                 .string(GROUP, "color-scheme")
                 .map(|value| ColorScheme::from_key(&value))
@@ -105,6 +110,11 @@ impl Preferences {
     pub(crate) fn to_key_file(self) -> glib::KeyFile {
         let file = glib::KeyFile::new();
         file.set_string(GROUP, "color-scheme", self.color_scheme.key());
+        file.set_boolean(
+            GROUP,
+            "activity-sidebar-visible",
+            self.activity_sidebar_visible,
+        );
         file.set_boolean(GROUP, "keep-running", self.keep_running);
         file.set_boolean(GROUP, "notify-on-close", self.notify_on_close);
         file
@@ -119,6 +129,7 @@ mod tests {
     fn round_trips_and_falls_back_to_defaults() {
         let value = Preferences {
             color_scheme: ColorScheme::Dark,
+            activity_sidebar_visible: true,
             keep_running: false,
             notify_on_close: false,
         };

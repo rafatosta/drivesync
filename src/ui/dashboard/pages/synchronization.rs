@@ -46,6 +46,9 @@ pub(super) fn global(context: &Context) -> adw::PreferencesGroup {
 pub(super) struct SynchronizationView {
     pub widget: gtk::Box,
     card: AccountStatus,
+    pub history: crate::ui::dashboard::sync::recent_activity::RecentActivityList,
+    pub history_visible: Rc<Cell<bool>>,
+    history_task: Rc<SubscriptionTask>,
     task: Rc<SubscriptionTask>,
     audit: Rc<SubscriptionTask>,
     detail: Rc<SubscriptionTask>,
@@ -62,6 +65,9 @@ impl SynchronizationView {
         Self {
             widget,
             card,
+            history: crate::ui::dashboard::sync::recent_activity::RecentActivityList::new(),
+            history_visible: Rc::default(),
+            history_task: Rc::default(),
             task: Rc::default(),
             audit: Rc::default(),
             detail: Rc::default(),
@@ -77,6 +83,8 @@ impl SynchronizationView {
         account: Option<&Account>,
     ) {
         self.generation.set(self.generation.get().wrapping_add(1));
+        self.history_task.abort();
+        self.history.clear();
         self.task.abort();
         self.audit.abort();
         self.detail.abort();
@@ -95,6 +103,32 @@ impl SynchronizationView {
             return;
         };
         let generation = self.generation.get();
+        let history = self.history.clone();
+        let visible = self.history_visible.clone();
+        let cached = Rc::new(RefCell::new(None::<Vec<drivesync_engine::RecentActivity>>));
+        let history_cache = cached.clone();
+        let generations = self.generation.clone();
+        let weak = self.widget.downgrade();
+        self.history_task
+            .set(gtk::glib::spawn_future_local(async move {
+                let mut rendered = None;
+                loop {
+                    if generation != generations.get() || weak.upgrade().is_none() {
+                        break;
+                    }
+                    let now = gtk::glib::real_time() / 1000;
+                    if visible.get() {
+                        let state = (history_cache.borrow().clone(), now / 60_000);
+                        if rendered.as_ref() != Some(&state) {
+                            history.show(state.0.as_deref(), now);
+                            rendered = Some(state);
+                        }
+                    } else {
+                        rendered = None;
+                    }
+                    gtk::glib::timeout_future_seconds(1).await;
+                }
+            }));
         self.handler
             .replace(Some(self.card.details.connect_clicked({
                 let nav = navigation.downgrade();
@@ -140,7 +174,25 @@ impl SynchronizationView {
         self.task.set(gtk::glib::spawn_future_local(async move {
             let mut view = initial;
             let mut previous_idle = None;
+            let mut previous_recent = None;
             loop {
+                let recent = view.root.as_ref().map(|root| {
+                    root.recent
+                        .iter()
+                        .map(|result| (result.id, result.outcome))
+                        .collect::<Vec<_>>()
+                });
+                if previous_recent.as_ref() != Some(&recent) {
+                    previous_recent = Some(recent);
+                    let entries = engine
+                        .recent_synchronization_activity(account.id.clone(), 50)
+                        .await
+                        .ok();
+                    if generation != generations.get() || widget.upgrade().is_none() {
+                        break;
+                    }
+                    cached.replace(entries);
+                }
                 let idle = audit_episode(&view);
                 if !view.root.as_ref().is_some_and(|r| r.audit_in_progress) && idle != previous_idle
                 {

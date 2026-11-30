@@ -94,6 +94,77 @@ fn build_with_accounts(
     header.pack_start(&toggle);
     content.add_top_bar(&header);
     let synchronization = super::synchronization::SynchronizationView::new();
+    let history_split = adw::OverlaySplitView::builder()
+        .sidebar_position(gtk::PackType::End)
+        .min_sidebar_width(280.0)
+        .max_sidebar_width(360.0)
+        .show_sidebar(crate::services::preferences::Preferences::load().activity_sidebar_visible)
+        .build();
+    history_split.set_widget_name("dashboard-activity-split");
+    let activities = gtk::ToggleButton::builder()
+        .icon_name("document-open-recent-symbolic")
+        .tooltip_text(gettextrs::gettext("Recent activity"))
+        .build();
+    activities.set_widget_name("dashboard-activity-toggle");
+    history_split
+        .bind_property("show-sidebar", &activities, "active")
+        .bidirectional()
+        .sync_create()
+        .build();
+    header.pack_end(&activities);
+    synchronization.history.use_sidebar_style();
+    synchronization
+        .history_visible
+        .set(history_split.shows_sidebar());
+    history_split.connect_show_sidebar_notify({
+        let visible = synchronization.history_visible.clone();
+        move |split| {
+            visible.set(split.shows_sidebar());
+            let mut preferences = crate::services::preferences::Preferences::load();
+            preferences.activity_sidebar_visible = split.shows_sidebar();
+            if let Err(error) = preferences.save() {
+                gtk::glib::g_warning!(
+                    "DriveSync",
+                    "Cannot save activity sidebar preference: {error}"
+                );
+            }
+        }
+    });
+    let history_toolbar = adw::ToolbarView::new();
+    let history_header = adw::HeaderBar::new();
+    history_header.set_show_back_button(false);
+    history_header.set_title_widget(Some(&adw::WindowTitle::new(
+        &gettextrs::gettext("Recent activity"),
+        "",
+    )));
+    let close = gtk::Button::from_icon_name("window-close-symbolic");
+    close.set_tooltip_text(Some(&gettextrs::gettext("Close")));
+    close.connect_clicked({
+        let split = history_split.downgrade();
+        move |_| {
+            if let Some(split) = split.upgrade() {
+                split.set_show_sidebar(false);
+            }
+        }
+    });
+    history_header.pack_end(&close);
+    history_toolbar.add_top_bar(&history_header);
+    history_toolbar.set_content(Some(
+        &gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .child(&synchronization.history.widget)
+            .build(),
+    ));
+    history_split.set_sidebar(Some(&history_toolbar));
+    let history_breakpoint = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+        adw::BreakpointConditionLengthType::MaxWidth,
+        800.0,
+        adw::LengthUnit::Sp,
+    ));
+    history_breakpoint.add_setter(&history_split, "collapsed", Some(&true.to_value()));
+    let history_bin = adw::BreakpointBin::new();
+    history_bin.set_child(Some(&history_split));
+    history_bin.add_breakpoint(history_breakpoint);
     let dashboard = adw::Clamp::builder()
         .margin_top(24)
         .margin_bottom(24)
@@ -108,7 +179,8 @@ fn build_with_accounts(
         .child(&dashboard)
         .build();
     content.set_content(Some(&scroll));
-    split.set_content(Some(&adw::NavigationPage::new(&content, "DriveSync")));
+    history_split.set_content(Some(&content));
+    split.set_content(Some(&adw::NavigationPage::new(&history_bin, "DriveSync")));
     let show_account = Rc::new({
         let context = context.clone();
         let synchronization = synchronization.clone();
@@ -266,4 +338,62 @@ pub(crate) fn fixture(
     work.display_name = Some("Work".into());
     work.email = Some("work@example.invalid".into());
     build_with_accounts(&Context::default(), navigation, vec![account.clone(), work])
+}
+
+#[cfg(test)]
+mod activity_tests {
+    use super::*;
+
+    fn find(widget: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
+        if widget.widget_name() == name {
+            return Some(widget.clone());
+        }
+        let mut child = widget.first_child();
+        while let Some(widget) = child {
+            if let Some(found) = find(&widget, name) {
+                return Some(found);
+            }
+            child = widget.next_sibling();
+        }
+        None
+    }
+
+    #[test]
+    #[ignore = "requires an isolated GTK display and XDG configuration"]
+    fn activity_sidebar_toggle_and_preference() {
+        adw::init().unwrap();
+        let navigation = adw::NavigationView::new();
+        let page = build(&Context::default(), &navigation);
+        let split = find(page.upcast_ref(), "dashboard-activity-split")
+            .unwrap()
+            .downcast::<adw::OverlaySplitView>()
+            .unwrap();
+        let toggle = find(page.upcast_ref(), "dashboard-activity-toggle")
+            .unwrap()
+            .downcast::<gtk::ToggleButton>()
+            .unwrap();
+        assert_eq!(split.sidebar_position(), gtk::PackType::End);
+        toggle.set_active(true);
+        assert!(split.shows_sidebar());
+        assert!(crate::services::preferences::Preferences::load().activity_sidebar_visible);
+        split.set_show_sidebar(false);
+        assert!(!toggle.is_active());
+        assert!(!crate::services::preferences::Preferences::load().activity_sidebar_visible);
+        assert!(find(page.upcast_ref(), "dashboard-content").is_some());
+        navigation.add(&page);
+        let window = gtk::Window::builder()
+            .child(&navigation)
+            .default_width(1400)
+            .default_height(720)
+            .build();
+        window.present();
+        gtk::glib::MainContext::default().block_on(async {
+            gtk::glib::timeout_future(std::time::Duration::from_millis(100)).await;
+            navigation.allocate(1400, 720, -1, None);
+            assert!(!split.is_collapsed());
+            navigation.allocate(600, 720, -1, None);
+            assert!(split.is_collapsed());
+        });
+        window.close();
+    }
 }
