@@ -304,7 +304,9 @@ async fn real_workspace_projection_mixed_scope_and_restart() {
         } else {
             assert_eq!(
                 std::fs::read(&path).unwrap(),
-                crate::projections::link_bytes(row.identity.remote_id.as_ref().unwrap())
+                crate::providers::google::workspace::link_bytes(
+                    row.identity.remote_id.as_ref().unwrap()
+                )
             );
             assert_eq!(std::fs::metadata(path).unwrap().mode() & 0o777, 0o444);
         }

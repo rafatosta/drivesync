@@ -1053,7 +1053,7 @@ async fn workspace_link_receipt_loss_recovers_after_document_revision_without_re
     );
     assert_eq!(
         std::fs::read(executor.config.local_root.join("Document.html")).unwrap(),
-        crate::projections::link_bytes(&RemoteId("remote".into()))
+        crate::providers::google::workspace::link_bytes(&RemoteId("remote".into()))
     );
     assert!(executor.recover().await.unwrap().is_empty());
     assert_eq!(snapshots(&executor), confirmed);

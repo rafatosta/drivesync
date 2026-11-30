@@ -837,7 +837,7 @@ fn workspace_creation_baseline_refresh_and_remote_rename_never_plan_uploads() {
             OperationAction::CreateLocalShortcut
         ]
     );
-    let bytes = crate::projections::link_bytes(f.remote.id.as_ref().unwrap());
+    let bytes = crate::providers::google::workspace::link_bytes(f.remote.id.as_ref().unwrap());
     f.local.state = FileState::Present;
     f.local.kind = Evidence::Known(crate::models::FileKind::Regular);
     f.local.identity = fixture().local.identity;

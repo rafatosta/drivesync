@@ -974,7 +974,7 @@ impl GoogleOperator {
                     return Err(filesystem::stale());
                 }
                 let mut temp = fs.temporary()?;
-                temp.write_all(&crate::projections::link_bytes(id))
+                temp.write_all(&crate::providers::google::workspace::link_bytes(id))
                     .map_err(filesystem::error)?;
                 local = Some(fs.install(r, &mut temp, journal)?);
                 let after = self

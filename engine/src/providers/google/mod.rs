@@ -21,6 +21,7 @@ pub(crate) mod observation;
 mod reads;
 mod resources;
 mod uploads;
+pub(crate) mod workspace;
 
 pub use api::*;
 pub use client::{GoogleClientLimits, GoogleDriveClient};
