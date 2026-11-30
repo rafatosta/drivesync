@@ -12,6 +12,7 @@ use drivesync_engine::{
     Account, Engine,
 };
 use gettextrs::gettext;
+#[cfg(test)]
 pub(super) fn present(
     parent: &impl IsA<gtk::Widget>,
     engine: Engine,
@@ -42,6 +43,19 @@ pub(super) fn present(
     body.append(&feedback);
     window.set_child(Some(&gtk::ScrolledWindow::builder().child(&body).build()));
     window.present();
+    populate(&body, &feedback, engine, account, None, false);
+    window
+}
+
+pub(super) fn populate(
+    body: &gtk::Box,
+    feedback: &gtk::Label,
+    engine: Engine,
+    account: Account,
+    navigation: Option<adw::NavigationView>,
+    empty_state: bool,
+) {
+    let navigation = navigation.map(|navigation| navigation.downgrade());
     let body = body.downgrade();
     let feedback = feedback.downgrade();
     gtk::glib::spawn_future_local(async move {
@@ -58,6 +72,19 @@ pub(super) fn present(
                 return;
             }
         };
+        if conflicts.is_empty() && empty_state {
+            feedback.set_visible(false);
+            body.append(
+                &adw::StatusPage::builder()
+                    .icon_name("emblem-ok-symbolic")
+                    .title(gettext("No synchronization pending items"))
+                    .description(gettext(
+                        "There are no published problems or unresolved conflicts for this account.",
+                    ))
+                    .build(),
+            );
+            return;
+        }
         feedback.set_label(&if conflicts.is_empty() {
             gettext("No unresolved conflicts.")
         } else {
@@ -152,6 +179,7 @@ pub(super) fn present(
                 let message = message.downgrade();
                 let open = open.downgrade();
                 let active = std::cell::RefCell::new(None);
+                let navigation = navigation.clone();
                 review.connect_clicked(move |button| {
                     if let Some(previous) = active.borrow_mut().take() {
                         let previous: std::rc::Rc<ConflictResolver> = previous;
@@ -205,13 +233,31 @@ pub(super) fn present(
                         }
                     });
                     *active.borrow_mut() = Some(resolver.clone());
-                    resolver.window.present();
+                    if let Some(navigation) = navigation.as_ref().and_then(|view| view.upgrade()) {
+                        let toolbar = adw::ToolbarView::new();
+                        toolbar.add_top_bar(&adw::HeaderBar::new());
+                        let child = resolver.window.child();
+                        resolver.window.set_child(gtk::Widget::NONE);
+                        toolbar.set_content(child.as_ref());
+                        let page = adw::NavigationPage::new(&toolbar, &gettext("Review versions"));
+                        resolver.later.connect_clicked({
+                            let navigation = navigation.downgrade();
+                            move |_| {
+                                if let Some(navigation) = navigation.upgrade() {
+                                    navigation.pop();
+                                }
+                            }
+                        });
+                        page.connect_hidden(move |_| resolver.window.close());
+                        navigation.push(&page);
+                    } else {
+                        resolver.window.present();
+                    }
                 });
             }
             body.append(&row);
         }
     });
-    window
 }
 
 fn version_text(version: &ConflictVersion) -> String {

@@ -181,6 +181,12 @@ fn public_dashboard_two_profiles() {
             navigation.visible_page().unwrap().widget_name(),
             "synchronization-diagnostic"
         );
+        let pending_page = navigation.visible_page().unwrap();
+        assert_eq!(
+            pending_page.title(),
+            gettextrs::gettext("Synchronization pending items")
+        );
+        assert!(find_widget(pending_page.upcast_ref(), "dashboard-recent-activity").is_none());
         assert!(navigation.pop());
         // Configure follows the menu owner even when another sidebar row is selected.
         let list = find_widget(dashboard.upcast_ref(), "dashboard-accounts")

@@ -2546,3 +2546,15 @@ msgstr[1] "{count} itens observados"
 
 msgid "Checking remote changes"
 msgstr "Verificando alterações remotas"
+
+msgid "Synchronization pending items"
+msgstr "Pendências de sincronização"
+
+msgid "Problem details are unavailable. Reopen this page to try again."
+msgstr "Os detalhes do problema estão indisponíveis. Reabra esta página para tentar novamente."
+
+msgid "No synchronization pending items"
+msgstr "Nenhuma pendência de sincronização"
+
+msgid "There are no published problems or unresolved conflicts for this account."
+msgstr "Não há problemas informados ou conflitos não resolvidos nesta conta."

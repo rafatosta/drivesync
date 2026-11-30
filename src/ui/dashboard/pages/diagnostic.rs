@@ -1,8 +1,8 @@
-//! Account-scoped explanation of synchronization failures and blockers.
+//! Account-scoped synchronization problems and revision-bound conflict review.
 use super::conflicts;
 use crate::ui::dashboard::sync::{
-    backend::map_status,
-    models::{AttentionAction, AttentionItemView},
+    backend::{map_status, pending_view},
+    models::AttentionAction,
 };
 use adw::{gtk, prelude::*};
 use drivesync_engine::{Account, Engine};
@@ -26,126 +26,92 @@ pub(super) fn show(
         return;
     }
     let (view, status) = state;
-    let snapshot = status.map(|s| map_status(s, false));
-    let title = gettext("Synchronization details");
-    let description = snapshot
-        .as_ref()
-        .map(|s| s.description.clone())
-        .unwrap_or_default();
     let content = adw::PreferencesPage::new();
-    let summary = adw::PreferencesGroup::builder().title(title).build();
-    let details = adw::ActionRow::builder()
-        .title(gettext("Detected problem"))
-        .subtitle(if description.is_empty() {
-            gettext("DriveSync could not determine the cause of the synchronization failure.")
-        } else {
-            description.clone()
-        })
-        .use_markup(false)
+    let problems = adw::PreferencesGroup::builder()
+        .title(gettext("Problems found"))
         .build();
-    if status.is_some_and(|s| s.issue.is_some()) {
-        summary.add(&details);
-    }
-    if let Some(item) = snapshot
-        .as_ref()
-        .and_then(|s| s.item.as_ref())
-        .map(|i| i.path.as_deref().unwrap_or(&i.name))
-    {
-        let item_details = adw::ActionRow::builder()
-            .title(gettext("Item"))
-            .subtitle(item)
-            .use_markup(false)
-            .build();
-        summary.add(&item_details);
-    }
-    if status.is_some_and(|s| s.issue.is_some())
-        || snapshot.as_ref().is_some_and(|s| s.item.is_some())
-    {
-        content.add(&summary);
-    }
-
-    let issues = adw::PreferencesGroup::new();
-    let mut has_details = false;
-    let mut attention = snapshot.map(|s| s.attention).unwrap_or_default();
-    if !attention
-        .iter()
-        .any(|i| i.action == AttentionAction::OpenConflictList)
-    {
-        attention.push(AttentionItemView {
-            scope: account.id.0.clone(),
-            id: "conflicts".into(),
-            title: gettext("Synchronization conflicts"),
-            summary: if view.state.attention.conflicts > 0 {
-                view.state.attention.conflicts.to_string()
-            } else {
-                String::new()
-            },
-            action: AttentionAction::OpenConflictList,
-        });
-    }
-    for issue in attention {
-        if issue.action != AttentionAction::OpenConflictList
-            && issue.id != "recovery-blocker"
-            && (description == issue.summary
-                || description.starts_with(&format!("{}\n", issue.summary)))
+    let mut descriptions = Vec::new();
+    if let Some(snapshot) = status.map(|s| map_status(s, false)) {
+        for issue in snapshot
+            .attention
+            .into_iter()
+            .filter(|issue| issue.action != AttentionAction::OpenConflictList)
         {
-            continue;
+            let row = adw::ActionRow::builder()
+                .title(issue.title)
+                .subtitle(&issue.summary)
+                .use_markup(false)
+                .build();
+            if let Some(item) = &snapshot.item {
+                row.set_title(&item.name);
+                row.set_tooltip_text(item.path.as_deref());
+            }
+            descriptions.push(issue.summary);
+            problems.add(&row);
         }
-        let subtitle = if issue.id == "recovery-blocker" {
-            format!(
-                "{}\n{}",
-                issue.summary,
-                gettext("Keep the current copies while DriveSync checks the result.")
-            )
-        } else {
-            issue.summary
-        };
-        let row = adw::ActionRow::builder()
-            .title(issue.title)
-            .subtitle(if subtitle == description {
-                String::new()
-            } else {
-                subtitle
-            })
-            .use_markup(false)
-            .build();
-        if issue.action == AttentionAction::OpenConflictList {
-            row.set_activatable(true);
-            row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-            let engine = engine.clone();
-            let account = account.clone();
-            let dialogs = dialogs.clone();
-            row.connect_activated(move |row| {
-                dialogs
-                    .borrow_mut()
-                    .push(conflicts::present(row, engine.clone(), account.clone()));
-            });
+    }
+    if let Some(root) = &view.root {
+        for pending in &root.pending {
+            let description = pending_view(pending, None).description;
+            if descriptions.contains(&description) {
+                continue;
+            }
+            let row = adw::ActionRow::builder()
+                .title(gettext("Pending verification"))
+                .subtitle(&description)
+                .use_markup(false)
+                .build();
+            problems.add(&row);
+            descriptions.push(description);
         }
-        issues.add(&row);
-        has_details = true;
     }
-    if has_details {
-        content.add(&issues);
+    if descriptions.is_empty()
+        && (view.state.attention.failures > 0
+            || view.state.attention.intervention
+            || view.state.attention.unconfirmed_effects)
+    {
+        problems.add(
+            &adw::ActionRow::builder()
+                .title(gettext("Synchronization needs attention"))
+                .subtitle(gettext(
+                    "Problem details are unavailable. Reopen this page to try again.",
+                ))
+                .use_markup(false)
+                .build(),
+        );
+        descriptions.push(String::new());
     }
-    // The durable file log is queried only when the user opens this page.
-    let history = crate::ui::dashboard::sync::recent_activity::RecentActivityList::new();
-    content.add(&history.widget);
-    let history_task = super::super::sync::controller::SubscriptionTask::default();
-    let owner = engine.clone();
-    let id = account.id.clone();
-    history_task.set(gtk::glib::spawn_future_local(async move {
-        let entries = owner.recent_synchronization_activity(id, 5).await.ok();
-        history.show(entries.as_deref(), gtk::glib::real_time() / 1000);
-    }));
+    if !descriptions.is_empty() {
+        content.add(&problems);
+    }
+    let group = adw::PreferencesGroup::builder()
+        .title(gettext("Synchronization conflicts"))
+        .build();
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    let feedback = gtk::Label::builder()
+        .label(gettext("Loading conflicts…"))
+        .wrap(true)
+        .xalign(0.0)
+        .build();
+    body.append(&feedback);
+    group.add(&body);
+    content.add(&group);
+    conflicts::populate(
+        &body,
+        &feedback,
+        engine.clone(),
+        account.clone(),
+        Some(navigation.clone()),
+        descriptions.is_empty(),
+    );
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&adw::HeaderBar::new());
     toolbar.set_content(Some(&content));
-    let page = adw::NavigationPage::new(&toolbar, &gettext("Synchronization details"));
+    let page = adw::NavigationPage::new(&toolbar, &gettext("Synchronization pending items"));
     page.set_widget_name("synchronization-diagnostic");
     page.connect_hidden({
         let dialogs = dialogs.clone();
         move |_| {
-            history_task.abort();
             for dialog in dialogs.borrow_mut().drain(..) {
                 dialog.close();
             }
