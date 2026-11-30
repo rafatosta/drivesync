@@ -1,5 +1,4 @@
 //! Technical client for the Drive, OAuth and OpenID Connect protocols.
-mod api;
 mod auth;
 mod collaboration;
 mod conditional;
@@ -11,7 +10,6 @@ mod resources;
 mod transfers;
 mod transport;
 
-pub use api::*;
 pub use auth::*;
 pub use conditional::GoogleFileSnapshot;
 pub use errors::{GoogleApiError, GoogleApiFailure, GoogleResult};
