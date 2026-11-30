@@ -13,11 +13,33 @@
 - [Setup and configuration](SETUP_COMPLETION.md)
 - [Validation and known limitations](VALIDATION.md)
 
+The crate root reexports the Engine, lifecycle contracts and account-facing types.
+Within `engine/src/`, [synchronization](../engine/src/synchronization/mod.rs)
+owns the lifecycle contracts and presentation views. Consumers import the contracts
+from `drivesync_engine` and the views from `drivesync_engine::sync_view`.
+[Observability](../engine/src/observability/mod.rs) supplies shared activity identity,
+correlation and performance instrumentation. Each emitting subsystem owns its
+events and measurements. [Evidence](../engine/src/evidence.rs) supplies shared
+equivalence and convergence predicates.
+
 ## Storage providers
 
 The Google specialists live together in `engine/src/providers/google/` within the
 Engine crate. The public Google client implements Drive v3, OAuth and OpenID Connect.
 The Engine composes the private specialists at the boundaries that own their contracts.
+
+The private [Google client](../engine/src/providers/google/client/mod.rs) is reexported
+through `drivesync_engine::providers::google`. Its `resources/` modules group
+Drive traits and forwarding implementations with their request options and response
+types by resource family. Base file projections and identifiers live in `models.rs`.
+Wire operations live in `reads.rs`, `mutations.rs`, `collaboration.rs` and
+`conditional.rs`, sharing `transport.rs` and `errors.rs`. The `auth/` and
+`transfers/` modules each own their protocol contracts and implementations.
+
+Outside the client, `observation/`, `semantics.rs`, `workspace.rs` and
+`folders.rs` interpret provider data for the Engine. Accounts compiles
+`access.rs` and Operations compiles `execution/` inside their respective
+privacy boundaries.
 
 | Responsibility | Owner | Contract | Google implementation | Future limitations |
 | --- | --- | --- | --- | --- |
