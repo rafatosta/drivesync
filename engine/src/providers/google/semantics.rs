@@ -1,0 +1,44 @@
+//! Pure interpretations of Drive metadata used in synchronization evidence.
+use super::GoogleFileCapabilities;
+use crate::models::{Checksum, Evidence, RemoteCapabilities};
+use crate::providers::RemoteKind;
+
+pub(crate) fn revision_order(current: u64, baseline: u64) -> std::cmp::Ordering {
+    current.cmp(&baseline)
+}
+
+pub(crate) fn valid_digest(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+pub(crate) fn valid_checksum(checksum: &Checksum) -> bool {
+    checksum.algorithm == "sha256" && valid_digest(&checksum.value)
+}
+
+pub(crate) fn capabilities(value: Option<&GoogleFileCapabilities>) -> Evidence<RemoteCapabilities> {
+    let Some(c) = value else {
+        return Evidence::NotCollected;
+    };
+    let flag = |value: Option<bool>| value.map(Evidence::Known).unwrap_or(Evidence::NotCollected);
+    Evidence::Known(RemoteCapabilities {
+        can_download: flag(c.can_download),
+        can_modify_content: flag(c.can_edit),
+        can_rename: flag(c.can_rename),
+        can_move_item_within_drive: flag(c.can_move_item_within_drive),
+        can_trash: flag(c.can_trash),
+    })
+}
+
+pub(crate) fn kind(mime: &str) -> RemoteKind {
+    match mime {
+        "application/vnd.google-apps.folder" => RemoteKind::Directory,
+        "application/vnd.google-apps.shortcut" => RemoteKind::RemoteShortcut,
+        "application/vnd.google-apps.document"
+        | "application/vnd.google-apps.spreadsheet"
+        | "application/vnd.google-apps.presentation"
+        | "application/vnd.google-apps.drawing"
+        | "application/vnd.google-apps.form" => RemoteKind::Workspace,
+        m if m.starts_with("application/vnd.google-apps.") => RemoteKind::Unsupported,
+        _ => RemoteKind::Binary,
+    }
+}

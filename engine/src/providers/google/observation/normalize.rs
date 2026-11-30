@@ -14,7 +14,7 @@ fn number(value: Option<String>) -> Evidence<u64> {
 }
 fn checksum(value: Option<String>) -> Evidence<Checksum> {
     match value {
-        Some(value) if value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()) => {
+        Some(value) if crate::providers::google::semantics::valid_digest(&value) => {
             Evidence::Known(Checksum {
                 algorithm: "sha256".into(),
                 value: value.to_ascii_lowercase(),
@@ -69,13 +69,7 @@ pub(super) fn observation(
             None => Evidence::NotCollected,
         },
         trashed: evidence(file.trashed),
-        capabilities: evidence(file.capabilities.map(|c| RemoteCapabilities {
-            can_download: evidence(c.can_download),
-            can_modify_content: evidence(c.can_edit),
-            can_rename: evidence(c.can_rename),
-            can_move_item_within_drive: evidence(c.can_move_item_within_drive),
-            can_trash: evidence(c.can_trash),
-        })),
+        capabilities: crate::providers::google::semantics::capabilities(file.capabilities.as_ref()),
         observed_at,
         coverage,
         page_token: None,

@@ -325,7 +325,7 @@ fn validate(file: &File) -> Validation {
         );
     }
 
-    if matches!((&file.remote.version,file.baseline.remote.as_ref().map(|r|&r.version)),(Evidence::Known(current),Some(Evidence::Known(baseline))) if current < baseline)
+    if matches!((&file.remote.version,file.baseline.remote.as_ref().map(|r|&r.version)),(Evidence::Known(current),Some(Evidence::Known(baseline))) if crate::providers::revision_order(*current,*baseline).is_lt())
     {
         push_check(
             &mut checks,
@@ -551,8 +551,7 @@ fn compare(file: &File) -> Changeset {
                 Evidence::NotCollected | Evidence::Unsupported
             )
             && matches!(&baseline_remote.checksum, Evidence::Known(hash)
-                if hash.algorithm == "sha256" && hash.value.len() == 64
-                    && hash.value.bytes().all(|byte| byte.is_ascii_hexdigit()))
+                if crate::providers::valid_checksum(hash))
         {
             unchanged("The same provider version retains the confirmed binary content.".into())
         } else {
@@ -692,13 +691,15 @@ fn compare_evidence<T: PartialEq>(
 fn remote_kind(mime: &Evidence<String>) -> Evidence<crate::models::FileKind> {
     use crate::models::FileKind;
     match mime {
-        Evidence::Known(mime) => Evidence::Known(if mime == "application/vnd.google-apps.folder" {
-            FileKind::Directory
-        } else if mime.starts_with("application/vnd.google-apps.") {
-            FileKind::Unsupported
-        } else {
-            FileKind::Regular
-        }),
+        Evidence::Known(mime) => Evidence::Known(
+            if crate::providers::kind(mime) == crate::providers::RemoteKind::Directory {
+                FileKind::Directory
+            } else if crate::providers::kind(mime) != crate::providers::RemoteKind::Binary {
+                FileKind::Unsupported
+            } else {
+                FileKind::Regular
+            },
+        ),
         Evidence::NotCollected => Evidence::NotCollected,
         Evidence::NotApplicable => Evidence::NotApplicable,
         Evidence::Unsupported => Evidence::Unsupported,
@@ -900,16 +901,12 @@ fn initial_remote_plan(
     {
         return None;
     }
-    let action = match known(&file.remote.mime_type)?.as_str() {
-        "application/vnd.google-apps.folder" => OperationAction::CreateLocalDirectory,
-        mime if crate::projections::kind(mime) == crate::projections::RemoteKind::Workspace => {
-            OperationAction::CreateLocalShortcut
-        }
-        mime if !mime.starts_with("application/vnd.google-apps.") => {
+    let action = match crate::providers::kind(&known(&file.remote.mime_type)?) {
+        crate::providers::RemoteKind::Directory => OperationAction::CreateLocalDirectory,
+        crate::providers::RemoteKind::Workspace => OperationAction::CreateLocalShortcut,
+        crate::providers::RemoteKind::Binary => {
             let checksum = known(&file.remote.checksum)?;
-            if checksum.algorithm != "sha256"
-                || checksum.value.len() != 64
-                || !checksum.value.bytes().all(|b| b.is_ascii_hexdigit())
+            if !crate::providers::valid_checksum(&checksum)
                 || known(&file.remote.size).is_none()
                 || remote_download_capability(file) != Evidence::Known(true)
             {
@@ -994,9 +991,7 @@ fn initial_local_plan(
         FileKind::Directory => OperationAction::CreateRemoteDirectory,
         FileKind::Regular => {
             let checksum = known(&file.local.checksum)?;
-            if checksum.algorithm != "sha256"
-                || checksum.value.len() != 64
-                || !checksum.value.bytes().all(|b| b.is_ascii_hexdigit())
+            if !crate::providers::valid_checksum(&checksum)
                 || known(&file.local.size).is_none()
                 || !matches!(&file.local.capabilities, Evidence::Known(c) if c.can_read == Evidence::Known(true))
             {

@@ -1236,13 +1236,7 @@ fn normalize(file: &GoogleFile) -> RemoteState {
         version: evidence(file.version.as_ref().and_then(|v| v.parse().ok())),
         modified_time: Evidence::NotCollected,
         trashed: evidence(file.trashed),
-        capabilities: evidence(file.capabilities.as_ref().map(|c| RemoteCapabilities {
-            can_download: evidence(c.can_download),
-            can_modify_content: evidence(c.can_edit),
-            can_rename: evidence(c.can_rename),
-            can_move_item_within_drive: evidence(c.can_move_item_within_drive),
-            can_trash: evidence(c.can_trash),
-        })),
+        capabilities: crate::providers::google::semantics::capabilities(file.capabilities.as_ref()),
     }
 }
 

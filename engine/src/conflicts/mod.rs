@@ -108,11 +108,11 @@ pub(crate) fn resolvable(local: &LocalState, remote: &RemoteState) -> bool {
         return false;
     }
     if local.kind == Evidence::Known(FileKind::Directory)
-        && remote.mime_type == Evidence::Known("application/vnd.google-apps.folder".into())
+        && matches!(&remote.mime_type, Evidence::Known(mime) if crate::providers::kind(mime) == crate::providers::RemoteKind::Directory)
     {
         return true;
     }
     local.kind == Evidence::Known(FileKind::Regular)
-        && matches!(&remote.mime_type,Evidence::Known(m) if !m.starts_with("application/vnd.google-apps."))
+        && matches!(&remote.mime_type,Evidence::Known(m) if crate::providers::kind(m) == crate::providers::RemoteKind::Binary)
         && matches!((&local.checksum,&remote.checksum),(Evidence::Known(a),Evidence::Known(b)) if a.algorithm=="sha256" && b.algorithm=="sha256")
 }

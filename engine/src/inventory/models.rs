@@ -205,8 +205,8 @@ impl RemoteState {
             && self.name == previous.name
             && self.parents == previous.parents
             && self.mime_type == previous.mime_type
-            && matches!(&self.mime_type,Evidence::Known(mime) if !mime.starts_with("application/vnd.google-apps."))
-            && matches!((&self.version,&previous.version),(Evidence::Known(now),Evidence::Known(before)) if now >= before)
+            && matches!(&self.mime_type,Evidence::Known(mime) if crate::providers::kind(mime) == crate::providers::RemoteKind::Binary)
+            && matches!((&self.version,&previous.version),(Evidence::Known(now),Evidence::Known(before)) if !crate::providers::revision_order(*now,*before).is_lt())
             && matches!((&self.size,&previous.size),(Evidence::Known(now),Evidence::Known(before)) if now == before)
             && matches!((&self.checksum,&previous.checksum),(Evidence::Known(now),Evidence::Known(before)) if now == before && now.algorithm == "sha256" && !now.value.is_empty())
     }

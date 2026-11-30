@@ -1,31 +1,11 @@
 //! Pure Linux projection policy. Workspace links are derived artifacts, never binary replicas.
 use crate::providers::google::workspace::link_bytes;
+pub(crate) use crate::providers::{kind, RemoteKind};
 use crate::{
     inventory::models::{LocalState, RemoteState},
     models::*,
 };
 use sha2::{Digest, Sha256};
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RemoteKind {
-    Binary,
-    Directory,
-    Workspace,
-    RemoteShortcut,
-    Unsupported,
-}
-pub(crate) fn kind(mime: &str) -> RemoteKind {
-    match mime {
-        "application/vnd.google-apps.folder" => RemoteKind::Directory,
-        "application/vnd.google-apps.shortcut" => RemoteKind::RemoteShortcut,
-        "application/vnd.google-apps.document"
-        | "application/vnd.google-apps.spreadsheet"
-        | "application/vnd.google-apps.presentation"
-        | "application/vnd.google-apps.drawing"
-        | "application/vnd.google-apps.form" => RemoteKind::Workspace,
-        m if m.starts_with("application/vnd.google-apps.") => RemoteKind::Unsupported,
-        _ => RemoteKind::Binary,
-    }
-}
 pub(crate) const PRIVATE_TRASH_PREFIX: &str = ".drivesync-trash-";
 
 pub(crate) fn private_trash_name(name: &std::ffi::OsStr) -> bool {
@@ -124,7 +104,7 @@ pub(crate) fn same_representation(current: &RemoteState, previous: &RemoteState)
         && current.id == previous.id
         && current.name == previous.name
         && current.parents == previous.parents
-        && matches!((&current.version,&previous.version),(Evidence::Known(a),Evidence::Known(b)) if a>=b && *b>0)
+        && matches!((&current.version,&previous.version),(Evidence::Known(a),Evidence::Known(b)) if !crate::providers::revision_order(*a,*b).is_lt() && *b>0)
 }
 
 #[cfg(test)]

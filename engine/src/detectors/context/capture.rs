@@ -788,7 +788,7 @@ impl<'a> View<'a> {
                 && matches!((&l.identity,&snapshot.identity.local_identity),(Evidence::Known(a),Evidence::Known(b)) if a == b)
                 && r.state == FileState::Present
                 && r.trashed == Evidence::Known(false)
-                && r.mime_type == Evidence::Known("application/vnd.google-apps.folder".into())
+                && matches!(&r.mime_type, Evidence::Known(mime) if crate::providers::kind(mime) == crate::providers::RemoteKind::Directory)
             {
                 associated.insert(id.clone(), path.clone());
                 local_parents
@@ -1050,7 +1050,7 @@ fn projected_path(
     }
     let parent = entries.get(&parents[0])?;
     if parent.state != FileState::Present
-        || parent.mime_type != Evidence::Known("application/vnd.google-apps.folder".into())
+        || !matches!(&parent.mime_type, Evidence::Known(mime) if crate::providers::kind(mime) == crate::providers::RemoteKind::Directory)
     {
         return None;
     }

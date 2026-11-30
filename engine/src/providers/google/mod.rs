@@ -20,6 +20,7 @@ mod oauth_models;
 pub(crate) mod observation;
 mod reads;
 mod resources;
+pub(crate) mod semantics;
 mod uploads;
 pub(crate) mod workspace;
 

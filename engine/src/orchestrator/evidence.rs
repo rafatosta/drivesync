@@ -38,12 +38,12 @@ pub(super) fn equivalent(local: &LocalState, remote: &RemoteState) -> bool {
     }
     match (&local.kind, &remote.mime_type) {
         (Evidence::Known(FileKind::Directory), Evidence::Known(mime))
-            if mime == "application/vnd.google-apps.folder" =>
+            if crate::providers::kind(mime) == crate::providers::RemoteKind::Directory =>
         {
             true
         }
         (Evidence::Known(FileKind::Regular), Evidence::Known(mime))
-            if !mime.starts_with("application/vnd.google-apps.") =>
+            if crate::providers::kind(mime) == crate::providers::RemoteKind::Binary =>
         {
             matches!((&local.size,&remote.size),(Evidence::Known(a),Evidence::Known(b)) if a == b)
                 && matches!((&local.checksum,&remote.checksum),(Evidence::Known(a),Evidence::Known(b)) if a == b && a.algorithm == "sha256" && !a.value.is_empty())
@@ -60,8 +60,8 @@ pub(super) fn trash_source_matches(current: &RemoteState, previous: &RemoteState
     if current.state != FileState::Present
         || previous.state != FileState::Present
         || current.trashed != Evidence::Known(false)
-        || current.mime_type != Evidence::Known("application/vnd.google-apps.folder".into())
-        || !matches!((&current.version,&previous.version),(Evidence::Known(a),Evidence::Known(b)) if a>=b && *b>0)
+        || !matches!(&current.mime_type, Evidence::Known(mime) if crate::providers::kind(mime) == crate::providers::RemoteKind::Directory)
+        || !matches!((&current.version,&previous.version),(Evidence::Known(a),Evidence::Known(b)) if !crate::providers::revision_order(*a,*b).is_lt() && *b>0)
     {
         return false;
     }

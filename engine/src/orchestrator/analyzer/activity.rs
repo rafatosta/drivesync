@@ -241,7 +241,9 @@ impl Item {
         let kind = match &file.local.kind {
             Evidence::Known(kind) => Some(*kind),
             _ => match &file.remote.mime_type {
-                Evidence::Known(mime) if mime == "application/vnd.google-apps.folder" => {
+                Evidence::Known(mime)
+                    if crate::providers::kind(mime) == crate::providers::RemoteKind::Directory =>
+                {
                     Some(FileKind::Directory)
                 }
                 Evidence::Known(_) => Some(FileKind::Regular),
