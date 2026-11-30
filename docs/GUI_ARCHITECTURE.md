@@ -15,7 +15,8 @@ The shared synchronization page owns one account cursor. Selection cancels the p
 | Global status | Engine summary, working and attention account counts, active action count and Engine focus |
 | Account status | One title: current featured activity or wait, otherwise the account summary. No activity counts or convergence subtitle |
 | Progress indicator | One bar under the title during a featured activity. A primary quantity with a positive known total supports a fraction; otherwise the bar pulses without inventing a percentage |
-| Activities | Expandable rows for file, stage and measurements, keyed by activity identity. The featured action title is not repeated; its item remains available here. Remote checking consolidates supporting local/remote/verification rows |
+| Other activities | Three persistent rows for local observation, remote observation and analysis. Each reads its own published action or nested detector span, with independent counters and a spinner only while running. Missing activity retains explicitly labeled previous counters within the selected account; account changes clear them |
+| Activities | Remaining purposes retain expandable rows for item, stage and measurements, keyed by activity identity. Changing the featured purpose does not rename or hide these rows |
 | Pending verification | Public pending items, stable wait timestamps, missing evidence and published pending count |
 | Attention | Conflict and failure counts, intervention and unconfirmed effects. Availability belongs to the summary instead of being repeated here |
 | Recent outcomes | Bounded file-operation, conflict-registration and recovery results keyed by activity identity. Outcome and item accompany the operation name |

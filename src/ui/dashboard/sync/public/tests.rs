@@ -26,41 +26,6 @@ fn measured_stage_is_independent_of_action_completion() {
 }
 
 #[test]
-fn remote_check_summary_requires_active_reading() {
-    assert!(remote_check_in_progress(
-        ActionKind::CheckRemote,
-        ActivityState::Running,
-        None
-    ));
-    assert!(remote_check_in_progress(
-        ActionKind::CheckRemote,
-        ActivityState::Running,
-        Some(ActivityState::Running)
-    ));
-    for state in [
-        ActivityState::Waiting(WaitReason::Authorization),
-        ActivityState::Waiting(WaitReason::Retry),
-        ActivityState::Finished(Outcome::Failed),
-    ] {
-        assert!(!remote_check_in_progress(
-            ActionKind::CheckRemote,
-            state,
-            None
-        ));
-        assert!(!remote_check_in_progress(
-            ActionKind::CheckRemote,
-            ActivityState::Running,
-            Some(state)
-        ));
-    }
-    assert!(!remote_check_in_progress(
-        ActionKind::Upload,
-        ActivityState::Running,
-        None
-    ));
-}
-
-#[test]
 fn remote_read_preserves_failures_and_conflicts_without_repeating_unavailable() {
     let state = State {
         functional: Functional::Synchronizing,

@@ -1,5 +1,6 @@
 //! Reusable consumers of immutable public views. GTK ownership stays on the GLib context.
 mod card;
+mod detectors;
 mod labels;
 mod presentation;
 use adw::{gtk, prelude::*};
@@ -140,6 +141,7 @@ pub struct AccountStatus {
     progress: gtk::ProgressBar,
     indeterminate: Rc<Cell<bool>>,
     active: Rows<[u64; 5]>,
+    detectors: detectors::Detectors,
     pending: Rows<usize>,
     recent: Rows<[u64; 5]>,
     attention: adw::ActionRow,
@@ -232,6 +234,8 @@ impl AccountStatus {
         body.append(&metric_region);
         card.append(&body);
         widget.append(&card);
+        let detectors = detectors::Detectors::new();
+        widget.append(&detectors.widget);
         let active = Rows::new("Activities");
         let pending = Rows::new("Pending verification");
         let recent = Rows::new("Recent outcomes");
@@ -261,6 +265,7 @@ impl AccountStatus {
             progress,
             indeterminate,
             active,
+            detectors,
             pending,
             recent,
             attention,
@@ -311,24 +316,7 @@ impl AccountStatus {
         }
     }
     pub fn update(&self, v: &AccountView) {
-        let featured = v.featured().filter(|a| {
-            matches!(v.state.lifecycle, Lifecycle::Starting | Lifecycle::Active)
-                && !matches!(v.state.summary, Summary::NotStarted | Summary::Synchronized)
-                && !matches!(
-                    a.state,
-                    ActivityState::Finished(_)
-                        | ActivityState::Waiting(WaitReason::NextObservation)
-                )
-                && a.current_step().is_none_or(|step| {
-                    !matches!(
-                        step.state,
-                        ActivityState::Waiting(WaitReason::NextObservation)
-                    )
-                })
-        });
-        let reading = featured.is_some_and(|a| {
-            remote_check_in_progress(a.kind, a.state, a.current_step().map(|s| s.state))
-        });
+        self.detectors.update(v);
         let mut operation = self.operation.borrow_mut();
         let activity = v
             .featured()
@@ -344,33 +332,18 @@ impl AccountStatus {
         self.active.update(
             v.actions()
                 .iter()
-                .filter(|a| {
-                    !reading
-                        || !matches!(
-                            a.kind,
-                            ActionKind::CheckLocal | ActionKind::CheckRemote | ActionKind::Verify
-                        )
-                })
-                .filter_map(|a| {
-                    let mut t = ActionText::from(a.as_ref());
-                    let selected = Some(a.id) == featured.map(|a| a.id);
-                    if selected && t.item.is_empty() {
-                        return None;
-                    }
-                    let title = if selected {
-                        std::mem::take(&mut t.item)
-                    } else {
-                        t.title
-                    };
-                    Some((
+                .filter(|a| !detectors::is_detector(a.kind))
+                .map(|a| {
+                    let t = ActionText::from(a.as_ref());
+                    (
                         a.id.parts(),
-                        title,
+                        t.title,
                         [t.item, t.stage, t.progress.text]
                             .into_iter()
                             .filter(|s| !s.is_empty())
                             .collect::<Vec<_>>()
                             .join("\n"),
-                    ))
+                    )
                 })
                 .collect(),
         );
@@ -439,15 +412,3 @@ impl AccountStatus {
 
 #[cfg(test)]
 mod tests;
-
-// Supporting observer rows are consolidated only while the remote read is running.
-// Authorization and retry waits retain their distinct activity details.
-fn remote_check_in_progress(
-    kind: ActionKind,
-    state: ActivityState,
-    step: Option<ActivityState>,
-) -> bool {
-    kind == ActionKind::CheckRemote
-        && state == ActivityState::Running
-        && step.is_none_or(|state| state == ActivityState::Running)
-}

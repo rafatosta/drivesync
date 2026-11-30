@@ -2516,3 +2516,33 @@ msgid "{count} item checked"
 msgid_plural "{count} items checked"
 msgstr[0] "{count} item verificado"
 msgstr[1] "{count} itens verificados"
+
+msgid "Activity in progress"
+msgstr "Atividade em andamento"
+
+msgid "Waiting for activity"
+msgstr "Aguardando atividade"
+
+msgid "Waiting for remote storage"
+msgstr "Aguardando armazenamento remoto"
+
+msgid "Last observed activity"
+msgstr "Última atividade observada"
+
+msgid "{count} page read"
+msgid_plural "{count} pages read"
+msgstr[0] "{count} página lida"
+msgstr[1] "{count} páginas lidas"
+
+msgid "{count} analysis performed"
+msgid_plural "{count} analyses performed"
+msgstr[0] "{count} análise realizada"
+msgstr[1] "{count} análises realizadas"
+
+msgid "{count} item observed"
+msgid_plural "{count} items observed"
+msgstr[0] "{count} item observado"
+msgstr[1] "{count} itens observados"
+
+msgid "Checking remote changes"
+msgstr "Verificando alterações remotas"
