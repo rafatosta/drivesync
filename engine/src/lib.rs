@@ -21,8 +21,7 @@ pub use accounts::{
 };
 pub use connection::*;
 
-mod activity;
-mod performance;
-pub mod sync_view;
+mod observability;
+use observability::{activity, performance};
 mod synchronization;
 pub use synchronization::*;
