@@ -183,7 +183,7 @@ impl GoogleOperator {
                         && record.command.action != OperationAction::UpdateLocalContent
                         && remote.version != record.remote.version)
                     || (record.command.action == OperationAction::UpdateLocalContent
-                        && !remote.unchanged_binary(&record.remote))
+                        && !crate::evidence::unchanged_binary(&remote, &record.remote))
                     || remote.name != record.remote.name
                     || remote.parents != record.remote.parents
                     || remote.trashed != Evidence::Known(false)
@@ -221,9 +221,7 @@ impl GoogleOperator {
                         issue: Some(RecoveryIssue::NotDispatched),
                         effect: None,
                     },
-                    Ok(Some(local))
-                        if crate::orchestrator::evidence::equivalent(&local, &remote) =>
-                    {
+                    Ok(Some(local)) if crate::evidence::equivalent(&local, &remote) => {
                         let after = match self.snapshot(session, id).await {
                             Ok(after) => after,
                             Err(_) => {
@@ -236,9 +234,7 @@ impl GoogleOperator {
                             return RecoveryAssessment::unknown(RecoveryIssue::SourceChanged);
                         }
                         let local = match fs.published(record) {
-                            Ok(Some(local))
-                                if crate::orchestrator::evidence::equivalent(&local, &remote) =>
-                            {
+                            Ok(Some(local)) if crate::evidence::equivalent(&local, &remote) => {
                                 local
                             }
                             _ => {
@@ -300,7 +296,7 @@ impl GoogleOperator {
                         && (record.command.action != OperationAction::UpdateRemoteContent
                             || matches!((&remote.version,&record.remote.version),(Evidence::Known(after),Evidence::Known(before)) if after > before))
                         && matches!(remote.version,Evidence::Known(version) if version > 0)
-                        && crate::orchestrator::evidence::equivalent(&local, &remote)
+                        && crate::evidence::equivalent(&local, &remote)
                         && self
                             .within(session, id, &config.remote_root_id)
                             .await

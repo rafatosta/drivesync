@@ -135,7 +135,7 @@ impl Context {
             let remote_matches = crate::conflicts::remote_matches(
                 &remote_expected,
                 &current_remote,
-            ) && matches!((&current_remote.version,&old_remote.version),(Evidence::Known(now),Evidence::Known(before)) if now>=before&&*before>0);
+            ) && matches!((&current_remote.version,&old_remote.version),(Evidence::Known(now),Evidence::Known(before)) if !crate::providers::revision_order(*now,*before).is_lt() && crate::providers::valid_revision(*before));
             if local_matches && remote_matches {
                 audit.converged_items += 1;
                 owned_remote.insert(id.clone());
@@ -146,9 +146,9 @@ impl Context {
         }
         records.finish();
         let mut checking = trace.batch(Work::Audit, local.len() + remote.len());
-        let digest_valid = |checksum: &Evidence<crate::models::Checksum>| matches!(checksum,Evidence::Known(c) if c.algorithm=="sha256"&&c.value.len()==64&&c.value.bytes().all(|b|b.is_ascii_hexdigit()));
+        let digest_valid = |checksum: &Evidence<crate::models::Checksum>| matches!(checksum,Evidence::Known(c) if crate::providers::valid_checksum(c));
         let representable=local.values().inspect(|_| checking.advance()).all(|l| matches!(&l.name,Evidence::Known(n) if crate::projections::valid_name(n))&&matches!(l.kind,Evidence::Known(crate::models::FileKind::Regular|crate::models::FileKind::Directory))&&(l.kind!=Evidence::Known(crate::models::FileKind::Regular)||digest_valid(&l.checksum)))
-            && remote.values().inspect(|_| checking.advance()).all(|r| matches!((&r.name,&r.mime_type),(Evidence::Known(n),Evidence::Known(m)) if crate::projections::local_name(n,m).is_some()&&match crate::projections::kind(m) {crate::projections::RemoteKind::Binary=>digest_valid(&r.checksum)&&matches!(r.size,Evidence::Known(_)),crate::projections::RemoteKind::Directory|crate::projections::RemoteKind::Workspace=>true,_=>false}));
+            && remote.values().inspect(|_| checking.advance()).all(|r| matches!((&r.name,&r.mime_type),(Evidence::Known(n),Evidence::Known(m)) if crate::projections::local_name(n,m).is_some()&&match crate::providers::kind(m) {crate::providers::RemoteKind::Binary=>digest_valid(&r.checksum)&&matches!(r.size,Evidence::Known(_)),crate::providers::RemoteKind::Directory|crate::providers::RemoteKind::Workspace=>true,_=>false}));
         checking.finish();
         // Every observed item must have exactly one proven replica owner; names never supply identity.
         let local_owned =

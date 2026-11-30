@@ -436,7 +436,7 @@ impl GoogleOperator {
                 {
                     return Err(filesystem::stale());
                 }
-            } else if matches!(&remote.mime_type,Evidence::Known(m) if matches!(crate::projections::kind(m),crate::projections::RemoteKind::RemoteShortcut|crate::projections::RemoteKind::Unsupported))
+            } else if matches!(&remote.mime_type,Evidence::Known(m) if matches!(crate::providers::kind(m),crate::providers::RemoteKind::RemoteShortcut|crate::providers::RemoteKind::Unsupported))
             {
                 return Err(OperatorError::new(OperatorErrorKind::UnsupportedOperation));
             }
@@ -1013,7 +1013,7 @@ impl GoogleOperator {
         ) {
             verified = local
                 .as_ref()
-                .is_some_and(|l| crate::orchestrator::evidence::equivalent(l, &remote));
+                .is_some_and(|l| crate::evidence::equivalent(l, &remote));
         }
         verification.effect(
             if verified {
@@ -1209,7 +1209,7 @@ fn normalize(file: &GoogleFile) -> RemoteState {
     let nonbinary = file
         .mime_type
         .as_ref()
-        .is_some_and(|m| m.0.starts_with("application/vnd.google-apps."));
+        .is_some_and(|m| crate::providers::kind(&m.0) != crate::providers::RemoteKind::Binary);
     RemoteState {
         state: if file.trashed == Some(true) {
             FileState::Absent

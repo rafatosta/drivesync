@@ -103,7 +103,7 @@ pub(crate) fn resolvable(local: &LocalState, remote: &RemoteState) -> bool {
         || !matches!(&remote.name,Evidence::Known(name) if !name.is_empty())
         || !matches!(&local.parent, Evidence::Known(_))
         || !matches!(&remote.parents,Evidence::Known(parents) if parents.len()==1)
-        || !matches!(remote.version,Evidence::Known(version) if version>0)
+        || !matches!(remote.version,Evidence::Known(version) if crate::providers::valid_revision(version))
     {
         return false;
     }
@@ -114,5 +114,5 @@ pub(crate) fn resolvable(local: &LocalState, remote: &RemoteState) -> bool {
     }
     local.kind == Evidence::Known(FileKind::Regular)
         && matches!(&remote.mime_type,Evidence::Known(m) if crate::providers::kind(m) == crate::providers::RemoteKind::Binary)
-        && matches!((&local.checksum,&remote.checksum),(Evidence::Known(a),Evidence::Known(b)) if a.algorithm=="sha256" && b.algorithm=="sha256")
+        && matches!((&local.checksum,&remote.checksum),(Evidence::Known(a),Evidence::Known(b)) if crate::providers::supported_checksum(a) && crate::providers::supported_checksum(b))
 }

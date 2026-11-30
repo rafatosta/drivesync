@@ -464,3 +464,16 @@ pub(crate) fn peak_memory() -> String {
         .unwrap()
         .to_owned()
 }
+
+#[test]
+fn unknown_provider_cannot_collect_google_digests() {
+    let sandbox = Sandbox::new();
+    assert!(matches!(
+        Scanner::open(
+            sandbox.0.clone(),
+            SyncRootId("scope".into()),
+            &ProviderId("unknown".into())
+        ),
+        Err(ScanError::Unavailable)
+    ));
+}

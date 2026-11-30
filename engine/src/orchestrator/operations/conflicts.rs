@@ -114,7 +114,7 @@ impl PersistingOperator {
         };
         if r.operation.action == OperationAction::ConfirmBaseline
             && r.operation.conflict_id.is_none()
-            && crate::orchestrator::evidence::equivalent(&r.local, &r.remote)
+            && crate::evidence::equivalent(&r.local, &r.remote)
         {
             return Ok(());
         }

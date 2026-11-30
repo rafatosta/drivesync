@@ -17,7 +17,9 @@ pub(crate) enum RemoteKind {
     Unsupported,
 }
 
-pub(crate) use google::semantics::{kind, revision_order, valid_checksum};
+pub(crate) use google::semantics::{
+    kind, revision_order, supported_checksum, valid_checksum, valid_revision,
+};
 
 /// Selected once when opening a scanner for an admitted synchronization root.
 #[derive(Clone, Copy)]

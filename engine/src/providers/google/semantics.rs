@@ -7,12 +7,20 @@ pub(crate) fn revision_order(current: u64, baseline: u64) -> std::cmp::Ordering 
     current.cmp(&baseline)
 }
 
+pub(crate) fn valid_revision(version: u64) -> bool {
+    version > 0
+}
+
+pub(crate) fn supported_checksum(hash: &Checksum) -> bool {
+    hash.algorithm == "sha256"
+}
+
 pub(crate) fn valid_digest(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 pub(crate) fn valid_checksum(checksum: &Checksum) -> bool {
-    checksum.algorithm == "sha256" && valid_digest(&checksum.value)
+    supported_checksum(checksum) && valid_digest(&checksum.value)
 }
 
 pub(crate) fn capabilities(value: Option<&GoogleFileCapabilities>) -> Evidence<RemoteCapabilities> {

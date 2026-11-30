@@ -49,7 +49,7 @@ impl PersistingOperator {
             return Err(filesystem::stale());
         }
         if r.operation.action == OperationAction::TrashRemote {
-            if !super::super::evidence::trash_source_matches(&r.remote, remote)
+            if !crate::evidence::trash_source_matches(&r.remote, remote)
                 || r.local.state != FileState::Absent
                 || r.local.path != local.path
                 || r.local.identity != local.identity
@@ -68,7 +68,7 @@ impl PersistingOperator {
             expected.version = r.remote.version.clone();
             if !crate::conflicts::local_matches(&r.local, local)
                 || !crate::conflicts::remote_matches(&r.remote, &expected)
-                || !matches!((&r.remote.version,&remote.version),(Evidence::Known(a),Evidence::Known(b)) if a>b)
+                || !matches!((&r.remote.version,&remote.version),(Evidence::Known(a),Evidence::Known(b)) if crate::providers::revision_order(*a,*b).is_gt())
             {
                 return Err(filesystem::stale());
             }

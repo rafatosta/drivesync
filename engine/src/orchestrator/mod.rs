@@ -2,7 +2,7 @@
 mod analyzer;
 pub(crate) mod consolidation;
 use consolidation::{Consolidator, Coordinator, OperationCounts, Phase, Plan, Snapshots};
-mod evidence;
+
 mod models;
 mod operations;
 pub(crate) use operations::{

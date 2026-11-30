@@ -1,11 +1,11 @@
 //! Pure Linux projection policy. Workspace links are derived artifacts, never binary replicas.
-use crate::providers::google::workspace::link_bytes;
-pub(crate) use crate::providers::{kind, RemoteKind};
+use crate::providers::google::workspace;
+use crate::providers::{kind, RemoteKind};
 use crate::{
     inventory::models::{LocalState, RemoteState},
     models::*,
 };
-use sha2::{Digest, Sha256};
+
 pub(crate) const PRIVATE_TRASH_PREFIX: &str = ".drivesync-trash-";
 
 pub(crate) fn private_trash_name(name: &std::ffi::OsStr) -> bool {
@@ -43,7 +43,7 @@ pub(crate) fn local_name(name: &str, mime: &str) -> Option<String> {
         return None;
     }
     let name = if kind(mime) == RemoteKind::Workspace {
-        format!("{name}.html")
+        workspace::link_name(name)
     } else {
         name.to_owned()
     };
@@ -59,12 +59,9 @@ pub(crate) fn equivalent(local: &LocalState, remote: &RemoteState) -> bool {
     else {
         return false;
     };
-    let bytes = link_bytes(id);
     workspace(remote)
-        && local.state == FileState::Present
         && remote.state == FileState::Present
         && remote.trashed == Evidence::Known(false)
-        && local.kind == Evidence::Known(FileKind::Regular)
         && matches!(local.identity, Evidence::Known(_))
         && local_name(name, mime).map(Evidence::Known) == Some(local.name.clone())
         && local.path.as_ref().is_some_and(|p| {
@@ -74,24 +71,13 @@ pub(crate) fn equivalent(local: &LocalState, remote: &RemoteState) -> bool {
                     .map(|s| Evidence::Known(s.to_owned()))
                     == Some(local.name.clone())
         })
-        && local.size == Evidence::Known(bytes.len() as u64)
-        && local.checksum
-            == Evidence::Known(Checksum {
-                algorithm: "sha256".into(),
-                value: format!("{:x}", Sha256::digest(bytes)),
-            })
+        && content_matches(local, id)
 }
 
 pub(crate) fn content_matches(local: &LocalState, id: &RemoteId) -> bool {
-    let bytes = link_bytes(id);
     local.state == FileState::Present
         && local.kind == Evidence::Known(FileKind::Regular)
-        && local.size == Evidence::Known(bytes.len() as u64)
-        && local.checksum
-            == Evidence::Known(Checksum {
-                algorithm: "sha256".into(),
-                value: format!("{:x}", Sha256::digest(bytes)),
-            })
+        && workspace::matches_link(id, &local.size, &local.checksum)
 }
 
 /// Document revisions do not change link bytes; names, scope and supported representation still must match.
@@ -104,7 +90,7 @@ pub(crate) fn same_representation(current: &RemoteState, previous: &RemoteState)
         && current.id == previous.id
         && current.name == previous.name
         && current.parents == previous.parents
-        && matches!((&current.version,&previous.version),(Evidence::Known(a),Evidence::Known(b)) if !crate::providers::revision_order(*a,*b).is_lt() && *b>0)
+        && matches!((&current.version,&previous.version),(Evidence::Known(a),Evidence::Known(b)) if !crate::providers::revision_order(*a,*b).is_lt() && crate::providers::valid_revision(*b))
 }
 
 #[cfg(test)]
@@ -166,7 +152,8 @@ mod tests {
             assert_eq!(kind(mime), RemoteKind::Binary);
             assert_eq!(local_name(name, mime).as_deref(), Some(name));
         }
-        let text = String::from_utf8(link_bytes(&RemoteId("x\n\"<&/#%é".into()))).unwrap();
+        let text =
+            String::from_utf8(workspace::link_bytes(&RemoteId("x\n\"<&/#%é".into()))).unwrap();
         assert!(text.contains("https://drive.google.com/open?id=x%0A%22%3C%26%2F%23%25%C3%A9"));
         assert!(!text.contains("<script"));
     }

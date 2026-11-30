@@ -21,7 +21,8 @@ pub(super) fn initial_incompatible(
     remote: &crate::inventory::models::RemoteState,
 ) -> bool {
     matches!((&local.kind,remote_kind(&remote.mime_type)),(Evidence::Known(a),Evidence::Known(b)) if a!=&b)
-        || matches!((&local.checksum,&remote.checksum),(Evidence::Known(a),Evidence::Known(b)) if a.algorithm==b.algorithm && a.value!=b.value)
+        || crate::models::Checksum::compare(&local.checksum, &remote.checksum)
+            == crate::models::ChecksumComparison::Different
         || matches!((&local.size,&remote.size),(Evidence::Known(a),Evidence::Known(b)) if a!=b)
 }
 pub(crate) fn attributes(file: &File) -> Vec<&'static str> {

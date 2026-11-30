@@ -105,6 +105,30 @@ pub struct Checksum {
     pub value: String,
 }
 
+/// Comparison of normalized observations; admission can require stronger evidence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ChecksumComparison {
+    Equal,
+    Different,
+    Incompatible,
+    Inconclusive,
+}
+
+impl Checksum {
+    pub(crate) fn compare(left: &Evidence<Self>, right: &Evidence<Self>) -> ChecksumComparison {
+        match (left, right) {
+            (Evidence::Known(a), Evidence::Known(b)) if a.algorithm != b.algorithm => {
+                ChecksumComparison::Incompatible
+            }
+            (Evidence::Known(a), Evidence::Known(b)) if a.value == b.value => {
+                ChecksumComparison::Equal
+            }
+            (Evidence::Known(_), Evidence::Known(_)) => ChecksumComparison::Different,
+            _ => ChecksumComparison::Inconclusive,
+        }
+    }
+}
+
 /// Observation source category, without implying a synchronization action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ObservationOrigin {
@@ -236,4 +260,44 @@ pub(crate) fn birth_ns(meta: &std::fs::Metadata) -> Option<u128> {
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
         .map(|v| v.as_nanos())
+}
+
+#[cfg(test)]
+mod checksum_tests {
+    use super::*;
+
+    #[test]
+    fn comparisons_preserve_algorithm_and_missing_evidence() {
+        let observed = |algorithm: &str, value: &str| {
+            Evidence::Known(Checksum {
+                algorithm: algorithm.to_owned(),
+                value: value.to_owned(),
+            })
+        };
+        let digest = observed("sha256", "a");
+        assert_eq!(
+            Checksum::compare(&digest, &digest),
+            ChecksumComparison::Equal
+        );
+        assert_eq!(
+            Checksum::compare(&digest, &observed("sha256", "b")),
+            ChecksumComparison::Different
+        );
+        assert_eq!(
+            Checksum::compare(&digest, &observed("md5", "a")),
+            ChecksumComparison::Incompatible
+        );
+        for missing in [
+            Evidence::NotCollected,
+            Evidence::Unavailable,
+            Evidence::Unsupported,
+            Evidence::NotApplicable,
+            Evidence::PermissionDenied,
+        ] {
+            assert_eq!(
+                Checksum::compare(&digest, &missing),
+                ChecksumComparison::Inconclusive
+            );
+        }
+    }
 }

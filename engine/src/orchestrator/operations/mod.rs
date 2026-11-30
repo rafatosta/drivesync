@@ -158,7 +158,7 @@ impl PersistingOperator {
         }
         let local = effect.local.as_ref()?;
         let remote = effect.remote.as_ref()?;
-        if !super::evidence::equivalent(local, remote) {
+        if !crate::evidence::equivalent(local, remote) {
             return None;
         }
         let (Evidence::Known(local_parent), Evidence::Known(remote_parents)) =
@@ -336,7 +336,8 @@ impl PersistingOperator {
                 old.path == r.local.path && old.kind == Evidence::Known(FileKind::Regular)
             })
             || !stored.baseline.remote.as_ref().is_some_and(|old| {
-                r.remote.unchanged_binary(old) || r.operation.conflict_id.is_some()
+                crate::evidence::unchanged_binary(&r.remote, old)
+                    || r.operation.conflict_id.is_some()
             })
             || r.local.kind != Evidence::Known(FileKind::Regular)
         {
@@ -500,8 +501,8 @@ impl PersistingOperator {
             return Err(filesystem::invalid());
         }
         if let Evidence::Known(mime) = &r.remote.mime_type {
-            match crate::projections::kind(mime) {
-                crate::projections::RemoteKind::Workspace => {
+            match crate::providers::kind(mime) {
+                crate::providers::RemoteKind::Workspace => {
                     if !matches!(
                         op.action,
                         OperationAction::RegisterIdentity
@@ -522,8 +523,8 @@ impl PersistingOperator {
                         return Err(filesystem::stale());
                     }
                 }
-                crate::projections::RemoteKind::RemoteShortcut
-                | crate::projections::RemoteKind::Unsupported => {
+                crate::providers::RemoteKind::RemoteShortcut
+                | crate::providers::RemoteKind::Unsupported => {
                     return Err(OperatorError::new(OperatorErrorKind::UnsupportedOperation))
                 }
                 _ => {}

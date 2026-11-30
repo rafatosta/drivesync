@@ -272,7 +272,7 @@ async fn real_partial_upload_recovers_the_same_session_in_a_new_engine() {
         let record = before[0].pending_operations[0].recovery.as_ref().unwrap();
         let fs = Filesystem::open(&local).unwrap();
         let current = fs.check(&record.local).unwrap();
-        println!("readback: name {:?}, mime {:?}, size {:?}, hash {:?}, parents {:?}, version {:?}, marker matches {}, equivalent {}", observed.name, observed.mime_type, observed.size, observed.sha256_checksum, observed.parents, observed.version, observed.app_properties.as_ref().and_then(|p| p.get("drivesyncExecution")) == Some(&record.execution_id.0), crate::orchestrator::evidence::equivalent(&current, &normalize(&observed)));
+        println!("readback: name {:?}, mime {:?}, size {:?}, hash {:?}, parents {:?}, version {:?}, marker matches {}, equivalent {}", observed.name, observed.mime_type, observed.size, observed.sha256_checksum, observed.parents, observed.version, observed.app_properties.as_ref().and_then(|p| p.get("drivesyncExecution")) == Some(&record.execution_id.0), crate::evidence::equivalent(&current, &normalize(&observed)));
         return;
     }
     drop(accounts);

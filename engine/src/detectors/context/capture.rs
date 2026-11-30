@@ -371,7 +371,7 @@ impl Context {
                             })
                             && file.baseline.remote.as_ref().is_some_and(|old| {
                                 old.id == file.identity.remote_id
-                                    && (file.remote.unchanged_binary(old)
+                                    && (crate::evidence::unchanged_binary(&file.remote, old)
                                         || (file.remote.state==FileState::Present
                                             && file.baseline.local.as_ref().is_some_and(|old_local|
                                                 matches!((&old_local.checksum,&entry.checksum,&old.checksum,&file.remote.checksum),
@@ -568,7 +568,8 @@ impl Context {
         }
     }
     fn projection_policy(&self, file: &mut File, view: &View<'_>) {
-        use crate::projections::{self, RemoteKind};
+        use crate::projections;
+        use crate::providers::{kind, RemoteKind};
         file.environment.projection_issue = None;
         let reason = if file.local.state == FileState::Present
             && !matches!(
@@ -586,9 +587,9 @@ impl Context {
             let projected = projections::local_name(name, mime);
             if projected.is_none() {
                 Some(ProjectionIssue::InvalidRemoteName)
-            } else if projections::kind(mime) == RemoteKind::RemoteShortcut {
+            } else if kind(mime) == RemoteKind::RemoteShortcut {
                 Some(ProjectionIssue::DriveShortcut)
-            } else if projections::kind(mime) == RemoteKind::Unsupported {
+            } else if kind(mime) == RemoteKind::Unsupported {
                 Some(ProjectionIssue::UnsupportedDriveType)
             } else if let Evidence::Known(parents) = &file.remote.parents {
                 if parents.len() == 1
@@ -603,15 +604,15 @@ impl Context {
                         }))
                 {
                     Some(ProjectionIssue::NameCollision)
-                } else if projections::kind(mime) == RemoteKind::Workspace
+                } else if kind(mime) == RemoteKind::Workspace
                     && file.baseline.state != crate::inventory::models::BaselineState::Synced
                     && (file.local.state == FileState::Present
                         || file.environment.destination_local_occupied == Evidence::Known(true))
                 {
                     Some(ProjectionIssue::OccupiedWorkspacePath)
-                } else if projections::kind(mime) == RemoteKind::Binary
+                } else if kind(mime) == RemoteKind::Binary
                     && file.remote.state == FileState::Present
-                    && (!matches!(&file.remote.checksum,Evidence::Known(h) if h.algorithm=="sha256" && h.value.len()==64 && h.value.bytes().all(|b|b.is_ascii_hexdigit()))
+                    && (!matches!(&file.remote.checksum,Evidence::Known(h) if crate::providers::valid_checksum(h))
                         || !matches!(file.remote.size, Evidence::Known(_)))
                 {
                     Some(ProjectionIssue::MissingRemoteContentEvidence)
@@ -633,8 +634,8 @@ impl Context {
                 &file.environment.destination_remote_parent_id,
                 &file.local.name,
             ) {
-                if view.projected_matches.get(&(parent.clone(),name.clone())).is_some_and(|ids|ids.iter().any(|id|view.remote.get(id).is_some_and(|r|matches!(&r.mime_type,Evidence::Known(m) if projections::kind(m)==RemoteKind::Workspace))))
-                    || view.matches.get(&(parent.clone(),name.clone())).is_some_and(|ids|ids.iter().any(|id|view.remote.get(id).is_some_and(|r|matches!(&r.mime_type,Evidence::Known(m) if projections::kind(m)==RemoteKind::Workspace)))) {
+                if view.projected_matches.get(&(parent.clone(),name.clone())).is_some_and(|ids|ids.iter().any(|id|view.remote.get(id).is_some_and(|r|matches!(&r.mime_type,Evidence::Known(m) if kind(m)==RemoteKind::Workspace))))
+                    || view.matches.get(&(parent.clone(),name.clone())).is_some_and(|ids|ids.iter().any(|id|view.remote.get(id).is_some_and(|r|matches!(&r.mime_type,Evidence::Known(m) if kind(m)==RemoteKind::Workspace)))) {
                     file.environment.projection_issue=Some(ProjectionIssue::NameCollision);
                 }
             }

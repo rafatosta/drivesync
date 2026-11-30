@@ -35,10 +35,9 @@ pub(super) fn observation(
         .filter(|id| !id.0.is_empty())
         .ok_or(RemoteObserverError::IncompleteCoverage)?;
     let observed_at = crate::detectors::observation::scanner::now();
-    let nonbinary = file
-        .mime_type
-        .as_ref()
-        .is_some_and(|mime| mime.0.starts_with("application/vnd.google-apps."));
+    let nonbinary = file.mime_type.as_ref().is_some_and(|mime| {
+        crate::providers::kind(&mime.0) != crate::providers::RemoteKind::Binary
+    });
     Ok(RemoteObservation {
         account_id: config.account_id.clone(),
         provider_id: config.provider_id.clone(),

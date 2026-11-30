@@ -338,8 +338,8 @@ async fn real_workspace_projection_mixed_scope_and_restart() {
             );
         }
         assert!(matches!(
-            crate::projections::kind(&source.mime_type.unwrap().0),
-            crate::projections::RemoteKind::Workspace
+            crate::providers::kind(&source.mime_type.unwrap().0),
+            crate::providers::RemoteKind::Workspace
         ));
     }
     if phase == "verify" {

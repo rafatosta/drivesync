@@ -4,7 +4,7 @@ use crate::{
     models::*,
 };
 
-pub(super) fn equivalent(local: &LocalState, remote: &RemoteState) -> bool {
+pub(crate) fn equivalent(local: &LocalState, remote: &RemoteState) -> bool {
     if local.state == FileState::Absent
         && remote.state == FileState::Absent
         && remote.trashed == Evidence::Known(true)
@@ -46,26 +46,43 @@ pub(super) fn equivalent(local: &LocalState, remote: &RemoteState) -> bool {
             if crate::providers::kind(mime) == crate::providers::RemoteKind::Binary =>
         {
             matches!((&local.size,&remote.size),(Evidence::Known(a),Evidence::Known(b)) if a == b)
-                && matches!((&local.checksum,&remote.checksum),(Evidence::Known(a),Evidence::Known(b)) if a == b && a.algorithm == "sha256" && !a.value.is_empty())
+                && matches!((&local.checksum,&remote.checksum),(Evidence::Known(a),Evidence::Known(b)) if a == b && crate::providers::supported_checksum(a) && !a.value.is_empty())
         }
         _ => false,
     }
 }
 
 /// Later metadata-only revisions are safe only with the same proven native representation.
-pub(super) fn trash_source_matches(current: &RemoteState, previous: &RemoteState) -> bool {
-    if current.unchanged_binary(previous) {
+pub(crate) fn trash_source_matches(current: &RemoteState, previous: &RemoteState) -> bool {
+    if crate::evidence::unchanged_binary(current, previous) {
         return true;
     }
     if current.state != FileState::Present
         || previous.state != FileState::Present
         || current.trashed != Evidence::Known(false)
         || !matches!(&current.mime_type, Evidence::Known(mime) if crate::providers::kind(mime) == crate::providers::RemoteKind::Directory)
-        || !matches!((&current.version,&previous.version),(Evidence::Known(a),Evidence::Known(b)) if !crate::providers::revision_order(*a,*b).is_lt() && *b>0)
+        || !matches!((&current.version,&previous.version),(Evidence::Known(a),Evidence::Known(b)) if !crate::providers::revision_order(*a,*b).is_lt() && crate::providers::valid_revision(*b))
     {
         return false;
     }
     let mut comparable = current.clone();
     comparable.version = previous.version.clone();
     crate::conflicts::remote_matches(&comparable, previous)
+}
+
+/// Current binary content still matches the baseline; later metadata-only versions are allowed.
+/// This is evidence for an already bound slot, never permission to associate new items.
+pub(crate) fn unchanged_binary(current: &RemoteState, previous: &RemoteState) -> bool {
+    current.id.is_some()
+        && current.id == previous.id
+        && current.state == FileState::Present
+        && previous.state == FileState::Present
+        && current.trashed == Evidence::Known(false)
+        && current.name == previous.name
+        && current.parents == previous.parents
+        && current.mime_type == previous.mime_type
+        && matches!(&current.mime_type,Evidence::Known(mime) if crate::providers::kind(mime) == crate::providers::RemoteKind::Binary)
+        && matches!((&current.version,&previous.version),(Evidence::Known(now),Evidence::Known(before)) if !crate::providers::revision_order(*now,*before).is_lt())
+        && matches!((&current.size,&previous.size),(Evidence::Known(now),Evidence::Known(before)) if now == before)
+        && matches!((&current.checksum,&previous.checksum),(Evidence::Known(now),Evidence::Known(before)) if now == before && crate::providers::supported_checksum(now) && !now.value.is_empty())
 }

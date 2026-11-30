@@ -124,10 +124,9 @@ impl GoogleDriveClient {
         };
         if file.sha256_checksum.is_some()
             || file.trashed.is_none()
-            || file
-                .mime_type
-                .as_ref()
-                .is_none_or(|mime| mime.0.starts_with("application/vnd.google-apps."))
+            || file.mime_type.as_ref().is_none_or(|mime| {
+                crate::providers::kind(&mime.0) != crate::providers::RemoteKind::Binary
+            })
             || !file
                 .capabilities
                 .as_ref()

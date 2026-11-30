@@ -110,7 +110,7 @@ pub(crate) fn analyze(file: &File) -> Decision {
         && (file.environment.local_replacement == Evidence::Known(true)
             || (complete(file)
                 && parents_correspond(file)
-                && super::evidence::equivalent(&file.local, &file.remote)
+                && crate::evidence::equivalent(&file.local, &file.remote)
                 && (file.baseline.local.as_ref().is_some_and(|old| {
                     old.path != file.local.path
                         || old.name != file.local.name
@@ -145,7 +145,7 @@ pub(crate) fn analyze(file: &File) -> Decision {
         }
         if complete(file)
             && parents_correspond(file)
-            && super::evidence::equivalent(&file.local, &file.remote)
+            && crate::evidence::equivalent(&file.local, &file.remote)
         {
             return metadata_plan(
                 file,
@@ -347,7 +347,7 @@ fn validate(file: &File) -> Validation {
             && !conflicts::authorized(file)
             && !(complete(file)
                 && parents_correspond(file)
-                && super::evidence::equivalent(&file.local, &file.remote))
+                && crate::evidence::equivalent(&file.local, &file.remote))
         {
             push_check(
                 &mut checks,
@@ -540,12 +540,12 @@ fn compare(file: &File) -> Changeset {
             && file.remote.id == baseline_remote.id
             && file.remote.id == file.identity.remote_id
             && matches!((&file.remote.version, &baseline_remote.version),
-                (Evidence::Known(current), Evidence::Known(before)) if current == before && *current > 0)
+                (Evidence::Known(current), Evidence::Known(before)) if current == before && crate::providers::valid_revision(*current))
             && matches!((&file.remote.size, &baseline_remote.size),
                 (Evidence::Known(current), Evidence::Known(before)) if current == before)
             && matches!((&file.remote.mime_type, &baseline_remote.mime_type),
                 (Evidence::Known(current), Evidence::Known(before))
-                    if current == before && crate::projections::kind(current) == crate::projections::RemoteKind::Binary)
+                    if current == before && crate::providers::kind(current) == crate::providers::RemoteKind::Binary)
             && matches!(
                 file.remote.checksum,
                 Evidence::NotCollected | Evidence::Unsupported
@@ -691,15 +691,11 @@ fn compare_evidence<T: PartialEq>(
 fn remote_kind(mime: &Evidence<String>) -> Evidence<crate::models::FileKind> {
     use crate::models::FileKind;
     match mime {
-        Evidence::Known(mime) => Evidence::Known(
-            if crate::providers::kind(mime) == crate::providers::RemoteKind::Directory {
-                FileKind::Directory
-            } else if crate::providers::kind(mime) != crate::providers::RemoteKind::Binary {
-                FileKind::Unsupported
-            } else {
-                FileKind::Regular
-            },
-        ),
+        Evidence::Known(mime) => Evidence::Known(match crate::providers::kind(mime) {
+            crate::providers::RemoteKind::Directory => FileKind::Directory,
+            crate::providers::RemoteKind::Binary => FileKind::Regular,
+            _ => FileKind::Unsupported,
+        }),
         Evidence::NotCollected => Evidence::NotCollected,
         Evidence::NotApplicable => Evidence::NotApplicable,
         Evidence::Unsupported => Evidence::Unsupported,
@@ -718,16 +714,11 @@ fn compare_content(
     if *kind == Evidence::Known(crate::models::FileKind::Directory) {
         return not_applicable(format!("{label} is not binary content for a directory."));
     }
-    if let (Evidence::Known(before), Evidence::Known(current)) =
-        (baseline_checksum, current_checksum)
-    {
-        if before.algorithm == current.algorithm {
-            return if before.value == current.value {
-                unchanged(format!("{label} checksum is unchanged."))
-            } else {
-                changed(format!("{label} checksum changed."))
-            };
-        }
+    use crate::models::{Checksum, ChecksumComparison};
+    match Checksum::compare(baseline_checksum, current_checksum) {
+        ChecksumComparison::Equal => return unchanged(format!("{label} checksum is unchanged.")),
+        ChecksumComparison::Different => return changed(format!("{label} checksum changed.")),
+        ChecksumComparison::Incompatible | ChecksumComparison::Inconclusive => {}
     }
     if let (Evidence::Known(before), Evidence::Known(current)) = (baseline_size, current_size) {
         if before != current {
@@ -749,12 +740,8 @@ fn side_changed(changeset: &Changeset, local: bool) -> bool {
 fn current_states_diverge(file: &File) -> bool {
     file.local.state != file.remote.state
         || known_values_differ(&file.local.name, &file.remote.name)
-        || match (&file.local.checksum, &file.remote.checksum) {
-            (Evidence::Known(local), Evidence::Known(remote)) => {
-                local.algorithm == remote.algorithm && local.value != remote.value
-            }
-            _ => false,
-        }
+        || crate::models::Checksum::compare(&file.local.checksum, &file.remote.checksum)
+            == crate::models::ChecksumComparison::Different
         || match (&file.local.size, &file.remote.size) {
             (Evidence::Known(local), Evidence::Known(remote)) => local != remote,
             _ => false,
@@ -784,7 +771,7 @@ fn analyze_unbased(file: &File, validation: Validation, changeset: Changeset) ->
         None
     };
     if let Some((local, remote)) = pair {
-        if super::evidence::equivalent(local, remote) && complete(file) {
+        if crate::evidence::equivalent(local, remote) && complete(file) {
             if file.initial_association_authorized {
                 return metadata_plan(
                     file,
@@ -888,7 +875,7 @@ fn initial_remote_plan(
         return None;
     }
     file.remote.id.as_ref()?;
-    if known(&file.remote.version)? == 0 {
+    if !crate::providers::valid_revision(known(&file.remote.version)?) {
         return None;
     }
     let path = file.local.path.as_ref()?;

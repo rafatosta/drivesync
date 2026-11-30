@@ -81,7 +81,7 @@ pub(super) fn analyze(
     }
     let action = if file.local.state == FileState::Absent
         && file.remote.state == FileState::Present
-        && super::super::evidence::trash_source_matches(&file.remote, old_remote)
+        && crate::evidence::trash_source_matches(&file.remote, old_remote)
         && old_local.state == FileState::Present
     {
         OperationAction::TrashRemote
