@@ -139,6 +139,7 @@ pub struct AccountStatus {
     secondary_metric: gtk::Label,
     operation: Rc<RefCell<card::CardState<(drivesync_engine::AccountId, ActivityKey)>>>,
     progress: gtk::ProgressBar,
+    progress_content: gtk::Box,
     indeterminate: Rc<Cell<bool>>,
     active: Rows<[u64; 5]>,
     detectors: detectors::Detectors,
@@ -210,7 +211,8 @@ impl AccountStatus {
         progress_region.set_child(Some(&progress_line));
         progress_region.add_overlay(&progress);
         progress.set_valign(gtk::Align::Center);
-        body.append(&progress_region);
+        let progress_content = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        progress_content.append(&progress_region);
         let metrics = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         let measurement = region_label("caption");
         measurement.add_css_class("dim-label");
@@ -230,7 +232,10 @@ impl AccountStatus {
         metric_region.set_child(Some(&metric_line));
         metric_region.add_overlay(&metrics);
         metrics.set_valign(gtk::Align::Center);
-        body.append(&metric_region);
+        progress_content.append(&metric_region);
+        let progress_area = gtk::Overlay::new();
+        progress_area.set_child(Some(&progress_content));
+        body.append(&progress_area);
         card.append(&body);
         widget.append(&card);
         let detectors = detectors::Detectors::new();
@@ -243,7 +248,8 @@ impl AccountStatus {
         details.set_halign(gtk::Align::Center);
         details.add_css_class("suggested-action");
         details.set_visible(false);
-        body.append(&details);
+        // Reuse the reserved progress area without adding a new card row.
+        progress_area.add_overlay(&details);
 
         let group = adw::PreferencesGroup::new();
         group.add(&attention);
@@ -263,6 +269,7 @@ impl AccountStatus {
             secondary_metric,
             operation: Rc::default(),
             progress,
+            progress_content,
             indeterminate,
             active,
             detectors,
@@ -272,8 +279,12 @@ impl AccountStatus {
         }
     }
     fn render_summary(&self, state: &State, activity: Option<&card::CardText>) {
-        self.details
-            .set_visible(state.summary == Summary::NeedsAttention || state.attention.required());
+        let needs_details = state.summary == Summary::NeedsAttention || state.attention.required();
+        self.details.set_visible(needs_details);
+        self.progress_content
+            .set_opacity(if needs_details { 0.0 } else { 1.0 });
+        self.progress_content
+            .update_state(&[gtk::accessible::State::Hidden(needs_details)]);
         let set = |label: &gtk::Label, text: &str| {
             let line = if text.is_empty() {
                 "\u{a0}".into()

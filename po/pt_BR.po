@@ -2494,8 +2494,8 @@ msgstr "Finalizando as atividades da conta"
 msgid "Synchronization is not running"
 msgstr "A sincronização não está em execução"
 
-msgid "Waiting for account availability"
-msgstr "Aguardando a disponibilidade da conta"
+msgid "Running checks and analyses"
+msgstr "Realizando verificações e análises"
 
 msgid "{count} item found"
 msgid_plural "{count} items found"

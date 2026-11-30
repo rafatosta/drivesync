@@ -204,7 +204,7 @@ impl CardText {
             ),
             Summary::Unavailable => (
                 "content-loading-symbolic",
-                "Waiting for account availability",
+                "Running checks and analyses",
                 false,
             ),
         };

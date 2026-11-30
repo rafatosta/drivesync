@@ -157,7 +157,7 @@ fn public_card_visual_fixture() {
     assert_eq!(card.title.next_sibling().unwrap(), card.item);
     assert_eq!(
         card.item.next_sibling().unwrap(),
-        card.progress.parent().unwrap()
+        card.progress_content.parent().unwrap()
     );
     assert_eq!(
         card.progress.parent().unwrap().next_sibling().unwrap(),
@@ -360,9 +360,15 @@ fn attention_details_button_is_inside_card_and_only_visible_for_issues() {
         card.render_summary(&state, None);
         assert!(!card.details.is_visible());
     }
+    let idle_height = summary.measure(gtk::Orientation::Vertical, 620);
     state.summary = Summary::NeedsAttention;
     card.render_summary(&state, None);
     assert!(card.details.is_visible());
+    assert_eq!(
+        summary.measure(gtk::Orientation::Vertical, 620),
+        idle_height
+    );
+    assert_eq!(card.progress_content.opacity(), 0.0);
     state.summary = Summary::Synchronizing;
     state.attention.conflicts = 1;
     card.render_summary(&state, None);
@@ -374,4 +380,5 @@ fn attention_details_button_is_inside_card_and_only_visible_for_issues() {
     state.attention = Attention::default();
     card.render_summary(&state, None);
     assert!(!card.details.is_visible());
+    assert_eq!(card.progress_content.opacity(), 1.0);
 }
