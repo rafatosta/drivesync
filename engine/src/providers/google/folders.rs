@@ -61,7 +61,7 @@ pub(crate) async fn list(
                 spaces: Some("drive".into()),
                 corpora: Some("user".into()),
                 page_size: Some(100),
-                page_token: page_token,
+                page_token,
                 order_by: Some("name".into()),
                 fields: Some(FieldMask(
                     "nextPageToken,incompleteSearch,files(id,name,mimeType,parents,trashed)".into(),
