@@ -24,6 +24,12 @@ The connection owner retains its account/link lease while Orchestrator awaits ex
 just as it does for its existing remote queries. Factory construction and execution belong on the
 engine worker runtime, not the GTK main loop; filesystem and Inventory calls perform I/O.
 
+The Google implementation and its transfer, conflict, trash and recovery tests live in
+`engine/src/providers/google/execution/`. Operations declares the module privately at its
+factory boundary so the executor can use the descriptor-anchored filesystem and execution
+journal without widening their visibility. Operations owns intent recording, receipt
+persistence and recovery dispatch.
+
 `ExecuteOperationRequest` carries the normalized command, execution ID, expected Inventory
 revision, scoped identity, observed local/remote state, and completed dependencies. The
 extra observation fields are stability evidence, not a second decision model. The caller

@@ -10,6 +10,8 @@ only Operations writes execution effects or baselines. Google calls continue thr
 
 ## Lifecycle and admission
 
+The source worker registers the Google observer with `ProviderRemoteObserverFactory`. Detectors owns the observation interfaces, scope, cancellation and activity reporter in `detectors/observation/remote`. The specialist receives that reporter on each call and returns normalized evidence.
+
 Starting a completed account scope starts one local task and one provider-selected remote
 task. Local collection runs on blocking workers; Google awaits bounded async Provider calls.
 Both tasks deliver normalized observations through the same Detectors/Context facade and
@@ -220,9 +222,9 @@ Paths in the table are relative to `engine/src/detectors`.
 | Directory traversal and dirty-path reads | `observation/scanner/mod.rs`, `scan`, `scan_dirty`, `collect_entry` | Scanner traversals report relative position, visited entries or dirty paths, completed entries, completed directories, snapshot size, and reused checksums. The public in-flight count still tracks selected entries. |
 | Hashing and watch recovery | `observation/scanner/mod.rs`, `hash`, `digest`, `scan_dirty` | Scanner reports SHA-256 bytes for files at least 1 MiB using the existing buffers and metadata size. The local contract reports why a native watch needs a rebuild. |
 | Local snapshots and recovery | `observation/local/mod.rs`, `poll`, `snapshot`, `diff`, `unavailable` | LocalObserver reports materialization, comparisons, event association, and recovery batches against their known collection sizes. |
-| Remote request and collection | `observation/remote/interfaces.rs`, `observation/remote/google/mod.rs`, `observe`, `round`, `root`, `begin` | RemoteObserver reports access and checkpoint reads, provider and state-lock waits, requested and received pages, collected items, and the completed and pending directory counts. The pending count describes the current frontier. |
-| Incremental feed and recovery | `observation/remote/google/mod.rs`, `round` | RemoteObserver reports requested and received pages and actual changes examined across the logical feed. The compatibility projection uses pages from the current round and known items. Recovery exposes normalized continuation, coverage and budget reasons. |
-| Remote response processing and evidence checks | `observation/remote/google/mod.rs`, `round`, `probe`, `fill_sha256`, `result` | RemoteObserver reports validation, materialization, normalization, known IDs checked, ancestry depth and metadata or checksum-response waits. |
+| Remote request and collection | `observation/remote/interfaces.rs`, `providers/google/observation/mod.rs`, `observe`, `round`, `root`, `begin` | RemoteObserver reports access and checkpoint reads, provider and state-lock waits, requested and received pages, collected items, and the completed and pending directory counts. The pending count describes the current frontier. |
+| Incremental feed and recovery | `providers/google/observation/mod.rs`, `round` | RemoteObserver reports requested and received pages and actual changes examined across the logical feed. The compatibility projection uses pages from the current round and known items. Recovery exposes normalized continuation, coverage and budget reasons. |
+| Remote response processing and evidence checks | `providers/google/observation/mod.rs`, `round`, `probe`, `fill_sha256`, `result` | RemoteObserver reports validation, materialization, normalization, known IDs checked, ancestry depth and metadata or checksum-response waits. |
 | Context consolidation, indexing and reuse | `context/mod.rs`, `context/capture.rs`, `build_capture_with`, `View::new`, `same_evidence`, `republish` | Context reports existing observations and files processed, records and identities indexed, comparisons, lookups, and context lock waits. |
 | Inventory and audit | `context/capture.rs`, `snapshots_with`, `known_remote_ids`, `context/audit.rs`, `audit_with` | Context reports Inventory access and lease waits, records validated, candidate IDs selected, and convergence checks. |
 
