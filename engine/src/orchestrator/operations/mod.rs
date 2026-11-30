@@ -2,6 +2,8 @@
 pub(crate) mod activity;
 mod conflicts;
 mod filesystem;
+// Keep descriptor and journal capabilities private to the Operations executor boundary.
+#[path = "../../providers/google/execution/mod.rs"]
 mod google;
 mod interfaces;
 #[cfg(test)]
