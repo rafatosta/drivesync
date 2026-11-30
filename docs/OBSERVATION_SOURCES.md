@@ -36,7 +36,9 @@ still leave the existing operation recovery records; observation itself creates 
 The Scanner pins the configured root and opens every directory component without following
 symlinks. It reports relative native paths, including non-UTF-8 bytes, entry kind, device/inode
 identity, millisecond mtime/ctime, size, capabilities, and SHA-256 for stable regular files.
-SHA-256 reads use 64 KiB buffers and compare file identity, size, and nanosecond mtime/ctime
+The pinned scanner selects its incremental digest from the account provider when opening the root.
+The scanner owns the file descriptor, read loop, progress and cache. Google supplies SHA-256.
+Reads use 64 KiB buffers and compare file identity, size, and nanosecond mtime/ctime
 before and after reading, including a final named-entry check. ctime is not creation time.
 Symlinks and special entries are described but never traversed or hashed as regular files.
 
