@@ -1,6 +1,6 @@
 //! Incremental media and export transport, with explicit partial-read errors.
-use super::client::invalid_argument;
-use super::*;
+use super::super::transport::invalid_argument;
+use super::super::*;
 use md5::Md5;
 use sha2::{Digest, Sha256};
 use std::time::Duration;

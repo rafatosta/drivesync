@@ -1,6 +1,6 @@
 //! Bounded HTTP validators for conditional writes, without retry or policy.
 use super::{
-    client::{decode, invalid_argument, query_for},
+    transport::{decode, invalid_argument, query_for},
     *,
 };
 use reqwest::{Method, Url};

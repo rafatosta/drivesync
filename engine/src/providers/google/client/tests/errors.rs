@@ -1,6 +1,6 @@
 //! HTTP error translation (contract: INTERFACES.md §9.4).
 
-use crate::providers::google::errors::failure_from_response;
+use super::super::errors::failure_from_response;
 use crate::providers::google::{GoogleApiError as E, GoogleApiFailure};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 

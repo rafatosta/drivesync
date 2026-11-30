@@ -11,8 +11,8 @@ impl GoogleDriveClient {
     ) -> GoogleResult<GoogleDrive> {
         let query = vec![("requestId".into(), request_id.0.clone())];
         let body =
-            Some(serde_json::to_vec(&request).map_err(|_| super::client::invalid_argument())?);
-        super::client::decode_http(
+            Some(serde_json::to_vec(&request).map_err(|_| super::transport::invalid_argument())?);
+        super::transport::decode_http(
             &self
                 .rest(session, reqwest::Method::POST, &["drives"], "", query, body)
                 .await?,
@@ -40,7 +40,7 @@ impl GoogleDriveClient {
     ) -> GoogleResult<GoogleDrive> {
         let query = Vec::new();
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -62,7 +62,7 @@ impl GoogleDriveClient {
     ) -> GoogleResult<GoogleDrive> {
         let query = Vec::new();
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -84,10 +84,10 @@ impl GoogleDriveClient {
         request: GoogleDriveWrite,
         options: DriveUpdateOptions,
     ) -> GoogleResult<GoogleDrive> {
-        let query = super::client::query_for(&options, &["useDomainAdminAccess", "fields"])?;
+        let query = super::transport::query_for(&options, &["useDomainAdminAccess", "fields"])?;
         let body =
-            Some(serde_json::to_vec(&request).map_err(|_| super::client::invalid_argument())?);
-        super::client::decode_http(
+            Some(serde_json::to_vec(&request).map_err(|_| super::transport::invalid_argument())?);
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -109,7 +109,7 @@ impl GoogleDriveClient {
         request: GoogleFileWrite,
         options: FileCopyOptions,
     ) -> GoogleResult<GoogleFile> {
-        let query = super::client::query_for(
+        let query = super::transport::query_for(
             &options,
             &[
                 "keepRevisionForever",
@@ -125,8 +125,8 @@ impl GoogleDriveClient {
             ],
         )?;
         let body =
-            Some(serde_json::to_vec(&request).map_err(|_| super::client::invalid_argument())?);
-        super::client::decode_http(
+            Some(serde_json::to_vec(&request).map_err(|_| super::transport::invalid_argument())?);
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -147,7 +147,7 @@ impl GoogleDriveClient {
         request: GoogleFileWrite,
         options: FileCreateOptions,
     ) -> GoogleResult<GoogleFile> {
-        let query = super::client::query_for(
+        let query = super::transport::query_for(
             &options,
             &[
                 "supportsTeamDrives",
@@ -163,8 +163,8 @@ impl GoogleDriveClient {
             ],
         )?;
         let body =
-            Some(serde_json::to_vec(&request).map_err(|_| super::client::invalid_argument())?);
-        super::client::decode_http(
+            Some(serde_json::to_vec(&request).map_err(|_| super::transport::invalid_argument())?);
+        super::transport::decode_http(
             &self
                 .rest(session, reqwest::Method::POST, &["files"], "", query, body)
                 .await?,
@@ -191,9 +191,9 @@ impl GoogleDriveClient {
         file_id: &FileId,
         options: FileDownloadOptions,
     ) -> GoogleResult<GoogleOperation> {
-        let query = super::client::query_for(&options, &["revisionId", "mimeType", "fields"])?;
+        let query = super::transport::query_for(&options, &["revisionId", "mimeType", "fields"])?;
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -228,8 +228,8 @@ impl GoogleDriveClient {
     ) -> GoogleResult<GoogleModifyLabelsResponse> {
         let query = Vec::new();
         let body =
-            Some(serde_json::to_vec(&request).map_err(|_| super::client::invalid_argument())?);
-        super::client::decode_http(
+            Some(serde_json::to_vec(&request).map_err(|_| super::transport::invalid_argument())?);
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -252,7 +252,7 @@ impl GoogleDriveClient {
         options: FileUpdateOptions,
     ) -> GoogleResult<GoogleFile> {
         request.validate_update()?;
-        let query = super::client::query_for(
+        let query = super::transport::query_for(
             &options,
             &[
                 "useContentAsIndexableText",
@@ -269,8 +269,8 @@ impl GoogleDriveClient {
             ],
         )?;
         let body =
-            Some(serde_json::to_vec(&request).map_err(|_| super::client::invalid_argument())?);
-        super::client::decode_http(
+            Some(serde_json::to_vec(&request).map_err(|_| super::transport::invalid_argument())?);
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -292,7 +292,7 @@ impl GoogleDriveClient {
         options: FileWatchOptions,
         channel: GoogleChannelRequest,
     ) -> GoogleResult<GoogleChannel> {
-        let query = super::client::query_for(
+        let query = super::transport::query_for(
             &options,
             &[
                 "supportsTeamDrives",
@@ -303,8 +303,8 @@ impl GoogleDriveClient {
             ],
         )?;
         let body =
-            Some(serde_json::to_vec(&channel).map_err(|_| super::client::invalid_argument())?);
-        super::client::decode_http(
+            Some(serde_json::to_vec(&channel).map_err(|_| super::transport::invalid_argument())?);
+        super::transport::decode_http(
             &self
                 .rest(
                     session,

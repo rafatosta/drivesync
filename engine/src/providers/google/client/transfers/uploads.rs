@@ -1,7 +1,7 @@
 //! Single-request resumable operations and metadata-only conveniences.
 //! No queue, file reader, retry or automatic recovery query is created here.
-use super::client::{invalid_argument, query_for};
-use super::*;
+use super::super::transport::{invalid_argument, query_for};
+use super::super::*;
 use reqwest::{Method, Url};
 
 /// A sensitive server-issued URI, revalidated before every credentialed use.
@@ -98,7 +98,7 @@ impl GoogleDriveClient {
         total_bytes: Option<u64>,
         etag: &str,
     ) -> GoogleResult<GoogleUploadSession> {
-        super::conditional::strong_etag(etag)?;
+        super::super::conditional::strong_etag(etag)?;
         request.validate_update()?;
         let query = query_for(
             &options,
@@ -133,7 +133,7 @@ impl GoogleDriveClient {
         chunk: GoogleUploadChunk,
         etag: &str,
     ) -> GoogleResult<GoogleUploadProgress> {
-        super::conditional::strong_etag(etag)?;
+        super::super::conditional::strong_etag(etag)?;
         self.upload_chunk_request(session, upload, chunk, Some(etag))
             .await
     }
@@ -202,7 +202,7 @@ impl GoogleDriveClient {
         upload: &GoogleUploadSession,
         etag: &str,
     ) -> GoogleResult<GoogleUploadProgress> {
-        super::conditional::strong_etag(etag)?;
+        super::super::conditional::strong_etag(etag)?;
         self.query_upload_progress_request(session, upload, Some(etag))
             .await
     }
@@ -332,7 +332,7 @@ impl GoogleDriveClient {
         query.push(("uploadType".into(), "resumable".into()));
         url.query_pairs_mut().extend_pairs(query);
         let body = if conditional {
-            super::conditional::conditional_body(&request)?
+            super::super::conditional::conditional_body(&request)?
         } else {
             serde_json::to_vec(&request).map_err(|_| invalid_argument())?
         };
@@ -341,7 +341,7 @@ impl GoogleDriveClient {
             headers.push(("X-Upload-Content-Length", total.to_string()));
         }
         if let Some(etag) = etag {
-            super::conditional::strong_etag(etag)?;
+            super::super::conditional::strong_etag(etag)?;
             headers.push(("If-Match", etag.into()));
         }
         let response = self
@@ -446,7 +446,7 @@ impl GoogleDriveClient {
             }
             let body = self.response_body(response, status).await?;
             let file: GoogleFile =
-                super::conditional::conditional_file(&body).map_err(|mut failure| {
+                super::super::conditional::conditional_file(&body).map_err(|mut failure| {
                     failure.http_status = Some(status);
                     failure
                 })?;

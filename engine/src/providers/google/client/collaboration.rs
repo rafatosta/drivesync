@@ -12,7 +12,7 @@ impl GoogleDriveClient {
     ) -> GoogleResult<()> {
         let query = Vec::new();
         let body =
-            Some(serde_json::to_vec(&request).map_err(|_| super::client::invalid_argument())?);
+            Some(serde_json::to_vec(&request).map_err(|_| super::transport::invalid_argument())?);
         let _ = self
             .rest(
                 session,
@@ -36,8 +36,8 @@ impl GoogleDriveClient {
     ) -> GoogleResult<GoogleApproval> {
         let query = Vec::new();
         let body =
-            Some(serde_json::to_vec(&request).map_err(|_| super::client::invalid_argument())?);
-        super::client::decode_http(
+            Some(serde_json::to_vec(&request).map_err(|_| super::transport::invalid_argument())?);
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -61,8 +61,8 @@ impl GoogleDriveClient {
     ) -> GoogleResult<GoogleApproval> {
         let query = Vec::new();
         let body =
-            Some(serde_json::to_vec(&request).map_err(|_| super::client::invalid_argument())?);
-        super::client::decode_http(
+            Some(serde_json::to_vec(&request).map_err(|_| super::transport::invalid_argument())?);
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -86,8 +86,8 @@ impl GoogleDriveClient {
     ) -> GoogleResult<GoogleApproval> {
         let query = Vec::new();
         let body =
-            Some(serde_json::to_vec(&request).map_err(|_| super::client::invalid_argument())?);
-        super::client::decode_http(
+            Some(serde_json::to_vec(&request).map_err(|_| super::transport::invalid_argument())?);
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -111,8 +111,8 @@ impl GoogleDriveClient {
     ) -> GoogleResult<GoogleApproval> {
         let query = Vec::new();
         let body =
-            Some(serde_json::to_vec(&request).map_err(|_| super::client::invalid_argument())?);
-        super::client::decode_http(
+            Some(serde_json::to_vec(&request).map_err(|_| super::transport::invalid_argument())?);
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -136,8 +136,8 @@ impl GoogleDriveClient {
     ) -> GoogleResult<GoogleApproval> {
         let query = Vec::new();
         let body =
-            Some(serde_json::to_vec(&request).map_err(|_| super::client::invalid_argument())?);
-        super::client::decode_http(
+            Some(serde_json::to_vec(&request).map_err(|_| super::transport::invalid_argument())?);
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -160,8 +160,8 @@ impl GoogleDriveClient {
     ) -> GoogleResult<GoogleApproval> {
         let query = Vec::new();
         let body =
-            Some(serde_json::to_vec(&request).map_err(|_| super::client::invalid_argument())?);
-        super::client::decode_http(
+            Some(serde_json::to_vec(&request).map_err(|_| super::transport::invalid_argument())?);
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -182,7 +182,7 @@ impl GoogleDriveClient {
         options: ChangeWatchOptions,
         channel: GoogleChannelRequest,
     ) -> GoogleResult<GoogleChannel> {
-        let query = super::client::query_for(
+        let query = super::transport::query_for(
             &options,
             &[
                 "includePermissionsForView",
@@ -203,8 +203,8 @@ impl GoogleDriveClient {
             ],
         )?;
         let body =
-            Some(serde_json::to_vec(&channel).map_err(|_| super::client::invalid_argument())?);
-        super::client::decode_http(
+            Some(serde_json::to_vec(&channel).map_err(|_| super::transport::invalid_argument())?);
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -215,7 +215,7 @@ impl GoogleDriveClient {
                     body,
                 )
                 .await
-                .map_err(super::client::cursor_failure)?,
+                .map_err(super::transport::cursor_failure)?,
         )
     }
 
@@ -227,7 +227,7 @@ impl GoogleDriveClient {
     ) -> GoogleResult<()> {
         let query = Vec::new();
         let body =
-            Some(serde_json::to_vec(&channel).map_err(|_| super::client::invalid_argument())?);
+            Some(serde_json::to_vec(&channel).map_err(|_| super::transport::invalid_argument())?);
         let _ = self
             .rest(
                 session,
@@ -249,10 +249,10 @@ impl GoogleDriveClient {
         request: GoogleCommentWrite,
         options: CommentOptions,
     ) -> GoogleResult<GoogleComment> {
-        let query = super::client::query_for(&options, &["fields"])?;
+        let query = super::transport::query_for(&options, &["fields"])?;
         let body =
-            Some(serde_json::to_vec(&request).map_err(|_| super::client::invalid_argument())?);
-        super::client::decode_http(
+            Some(serde_json::to_vec(&request).map_err(|_| super::transport::invalid_argument())?);
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -297,10 +297,10 @@ impl GoogleDriveClient {
         request: GoogleCommentWrite,
         options: CommentOptions,
     ) -> GoogleResult<GoogleComment> {
-        let query = super::client::query_for(&options, &["fields"])?;
+        let query = super::transport::query_for(&options, &["fields"])?;
         let body =
-            Some(serde_json::to_vec(&request).map_err(|_| super::client::invalid_argument())?);
-        super::client::decode_http(
+            Some(serde_json::to_vec(&request).map_err(|_| super::transport::invalid_argument())?);
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -322,7 +322,7 @@ impl GoogleDriveClient {
         request: GooglePermissionWrite,
         options: PermissionCreateOptions,
     ) -> GoogleResult<GooglePermission> {
-        let query = super::client::query_for(
+        let query = super::transport::query_for(
             &options,
             &[
                 "useDomainAdminAccess",
@@ -338,8 +338,8 @@ impl GoogleDriveClient {
             ],
         )?;
         let body =
-            Some(serde_json::to_vec(&request).map_err(|_| super::client::invalid_argument())?);
-        super::client::decode_http(
+            Some(serde_json::to_vec(&request).map_err(|_| super::transport::invalid_argument())?);
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -361,7 +361,7 @@ impl GoogleDriveClient {
         permission_id: &PermissionId,
         options: PermissionDeleteOptions,
     ) -> GoogleResult<()> {
-        let query = super::client::query_for(
+        let query = super::transport::query_for(
             &options,
             &[
                 "useDomainAdminAccess",
@@ -394,7 +394,7 @@ impl GoogleDriveClient {
         request: GooglePermissionWrite,
         options: PermissionUpdateOptions,
     ) -> GoogleResult<GooglePermission> {
-        let query = super::client::query_for(
+        let query = super::transport::query_for(
             &options,
             &[
                 "transferOwnership",
@@ -407,8 +407,8 @@ impl GoogleDriveClient {
             ],
         )?;
         let body =
-            Some(serde_json::to_vec(&request).map_err(|_| super::client::invalid_argument())?);
-        super::client::decode_http(
+            Some(serde_json::to_vec(&request).map_err(|_| super::transport::invalid_argument())?);
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -431,10 +431,10 @@ impl GoogleDriveClient {
         request: GoogleReplyWrite,
         options: ReplyOptions,
     ) -> GoogleResult<GoogleReply> {
-        let query = super::client::query_for(&options, &["fields"])?;
+        let query = super::transport::query_for(&options, &["fields"])?;
         let body =
-            Some(serde_json::to_vec(&request).map_err(|_| super::client::invalid_argument())?);
-        super::client::decode_http(
+            Some(serde_json::to_vec(&request).map_err(|_| super::transport::invalid_argument())?);
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -488,10 +488,10 @@ impl GoogleDriveClient {
         request: GoogleReplyWrite,
         options: ReplyOptions,
     ) -> GoogleResult<GoogleReply> {
-        let query = super::client::query_for(&options, &["fields"])?;
+        let query = super::transport::query_for(&options, &["fields"])?;
         let body =
-            Some(serde_json::to_vec(&request).map_err(|_| super::client::invalid_argument())?);
-        super::client::decode_http(
+            Some(serde_json::to_vec(&request).map_err(|_| super::transport::invalid_argument())?);
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -535,8 +535,8 @@ impl GoogleDriveClient {
     ) -> GoogleResult<GoogleRevision> {
         let query = Vec::new();
         let body =
-            Some(serde_json::to_vec(&request).map_err(|_| super::client::invalid_argument())?);
-        super::client::decode_http(
+            Some(serde_json::to_vec(&request).map_err(|_| super::transport::invalid_argument())?);
+        super::transport::decode_http(
             &self
                 .rest(
                     session,

@@ -1,7 +1,7 @@
 //! Desktop OAuth, fixed identity endpoints and RS256 ID-token verification.
 //! No browser, callback server, account storage or credential persistence.
-use super::client::{decode_http as decode, invalid_argument};
-use super::*;
+use super::super::transport::{decode_http as decode, invalid_argument};
+use super::super::*;
 use reqwest::{Method, Url};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::io::AsyncReadExt;
@@ -337,7 +337,7 @@ impl GoogleDriveClient {
             .timeout(self.limits.request_timeout)
             .send()
             .await
-            .map_err(super::client::transport_failure)?;
+            .map_err(super::super::transport::transport_failure)?;
         self.response_body(response, 200).await
     }
 }

@@ -8,9 +8,9 @@ impl GoogleDriveClient {
         session: &GoogleSession,
         options: AboutOptions,
     ) -> GoogleResult<GoogleAbout> {
-        let query = super::client::query_for(&options, &["fields"])?;
+        let query = super::transport::query_for(&options, &["fields"])?;
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(session, reqwest::Method::GET, &["about"], "", query, body)
                 .await?,
@@ -26,7 +26,7 @@ impl GoogleDriveClient {
     ) -> GoogleResult<GoogleAccessProposal> {
         let query = Vec::new();
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -47,9 +47,9 @@ impl GoogleDriveClient {
         file_id: &FileId,
         options: PageOptions,
     ) -> GoogleResult<GoogleAccessProposalList> {
-        let query = super::client::query_for(&options, &["pageToken", "pageSize", "fields"])?;
+        let query = super::transport::query_for(&options, &["pageToken", "pageSize", "fields"])?;
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -72,7 +72,7 @@ impl GoogleDriveClient {
     ) -> GoogleResult<GoogleApproval> {
         let query = Vec::new();
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -93,9 +93,9 @@ impl GoogleDriveClient {
         file_id: &FileId,
         options: PageOptions,
     ) -> GoogleResult<GoogleApprovalList> {
-        let query = super::client::query_for(&options, &["pageToken", "pageSize", "fields"])?;
+        let query = super::transport::query_for(&options, &["pageToken", "pageSize", "fields"])?;
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -117,7 +117,7 @@ impl GoogleDriveClient {
     ) -> GoogleResult<GoogleApp> {
         let query = Vec::new();
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -137,7 +137,7 @@ impl GoogleDriveClient {
         session: &GoogleSession,
         options: AppListOptions,
     ) -> GoogleResult<GoogleAppList> {
-        let query = super::client::query_for(
+        let query = super::transport::query_for(
             &options,
             &[
                 "languageCode",
@@ -147,7 +147,7 @@ impl GoogleDriveClient {
             ],
         )?;
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(session, reqwest::Method::GET, &["apps"], "", query, body)
                 .await?,
@@ -160,7 +160,7 @@ impl GoogleDriveClient {
         session: &GoogleSession,
         options: ChangeScopeOptions,
     ) -> GoogleResult<GoogleStartPageToken> {
-        let query = super::client::query_for(
+        let query = super::transport::query_for(
             &options,
             &[
                 "driveId",
@@ -171,7 +171,7 @@ impl GoogleDriveClient {
             ],
         )?;
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -206,7 +206,7 @@ impl GoogleDriveClient {
         session: &GoogleSession,
         options: ChangeListOptions,
     ) -> GoogleResult<T> {
-        let query = super::client::query_for(
+        let query = super::transport::query_for(
             &options,
             &[
                 "spaces",
@@ -227,11 +227,11 @@ impl GoogleDriveClient {
             ],
         )?;
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(session, reqwest::Method::GET, &["changes"], "", query, body)
                 .await
-                .map_err(super::client::cursor_failure)?,
+                .map_err(super::transport::cursor_failure)?,
         )
     }
 
@@ -243,9 +243,9 @@ impl GoogleDriveClient {
         comment_id: &CommentId,
         options: CommentOptions,
     ) -> GoogleResult<GoogleComment> {
-        let query = super::client::query_for(&options, &["includeDeleted", "fields"])?;
+        let query = super::transport::query_for(&options, &["includeDeleted", "fields"])?;
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -266,7 +266,7 @@ impl GoogleDriveClient {
         file_id: &FileId,
         options: CommentListOptions,
     ) -> GoogleResult<GoogleCommentList> {
-        let query = super::client::query_for(
+        let query = super::transport::query_for(
             &options,
             &[
                 "pageSize",
@@ -277,7 +277,7 @@ impl GoogleDriveClient {
             ],
         )?;
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -298,9 +298,9 @@ impl GoogleDriveClient {
         drive_id: &DriveId,
         options: DriveGetOptions,
     ) -> GoogleResult<GoogleDrive> {
-        let query = super::client::query_for(&options, &["useDomainAdminAccess", "fields"])?;
+        let query = super::transport::query_for(&options, &["useDomainAdminAccess", "fields"])?;
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -320,7 +320,7 @@ impl GoogleDriveClient {
         session: &GoogleSession,
         options: DriveListOptions,
     ) -> GoogleResult<GoogleDriveList> {
-        let query = super::client::query_for(
+        let query = super::transport::query_for(
             &options,
             &[
                 "pageToken",
@@ -331,7 +331,7 @@ impl GoogleDriveClient {
             ],
         )?;
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(session, reqwest::Method::GET, &["drives"], "", query, body)
                 .await?,
@@ -344,9 +344,9 @@ impl GoogleDriveClient {
         session: &GoogleSession,
         options: CseTokenOptions,
     ) -> GoogleResult<GoogleCseToken> {
-        let query = super::client::query_for(&options, &["fileId", "parent", "fields"])?;
+        let query = super::transport::query_for(&options, &["fileId", "parent", "fields"])?;
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -366,9 +366,9 @@ impl GoogleDriveClient {
         session: &GoogleSession,
         options: GenerateIdsOptions,
     ) -> GoogleResult<GoogleGeneratedIds> {
-        let query = super::client::query_for(&options, &["type", "count", "space", "fields"])?;
+        let query = super::transport::query_for(&options, &["type", "count", "space", "fields"])?;
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -403,7 +403,7 @@ impl GoogleDriveClient {
         session: &GoogleSession,
         options: FileListOptions,
     ) -> GoogleResult<T> {
-        let query = super::client::query_for(
+        let query = super::transport::query_for(
             &options,
             &[
                 "includeItemsFromAllDrives",
@@ -425,7 +425,7 @@ impl GoogleDriveClient {
             ],
         )?;
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(session, reqwest::Method::GET, &["files"], "", query, body)
                 .await?,
@@ -439,15 +439,17 @@ impl GoogleDriveClient {
         file_id: &FileId,
         options: LabelListOptions,
     ) -> GoogleResult<GoogleLabelList> {
-        let mut query =
-            super::client::query_for(&options, &["pageToken", "maxResults", "pageSize", "fields"])?;
+        let mut query = super::transport::query_for(
+            &options,
+            &["pageToken", "maxResults", "pageSize", "fields"],
+        )?;
         for (key, _) in &mut query {
             if key == "pageSize" {
                 *key = "maxResults".into();
             }
         }
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -469,7 +471,7 @@ impl GoogleDriveClient {
     ) -> GoogleResult<GoogleOperation> {
         let query = Vec::new();
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -494,7 +496,7 @@ impl GoogleDriveClient {
         permission_id: &PermissionId,
         options: PermissionGetOptions,
     ) -> GoogleResult<GooglePermission> {
-        let query = super::client::query_for(
+        let query = super::transport::query_for(
             &options,
             &[
                 "supportsTeamDrives",
@@ -504,7 +506,7 @@ impl GoogleDriveClient {
             ],
         )?;
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -525,7 +527,7 @@ impl GoogleDriveClient {
         file_id: &FileId,
         options: PermissionListOptions,
     ) -> GoogleResult<GooglePermissionList> {
-        let query = super::client::query_for(
+        let query = super::transport::query_for(
             &options,
             &[
                 "useDomainAdminAccess",
@@ -538,7 +540,7 @@ impl GoogleDriveClient {
             ],
         )?;
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -561,9 +563,9 @@ impl GoogleDriveClient {
         reply_id: &ReplyId,
         options: ReplyOptions,
     ) -> GoogleResult<GoogleReply> {
-        let query = super::client::query_for(&options, &["includeDeleted", "fields"])?;
+        let query = super::transport::query_for(&options, &["includeDeleted", "fields"])?;
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -592,12 +594,12 @@ impl GoogleDriveClient {
         comment_id: &CommentId,
         options: ReplyListOptions,
     ) -> GoogleResult<GoogleReplyList> {
-        let query = super::client::query_for(
+        let query = super::transport::query_for(
             &options,
             &["includeDeleted", "pageSize", "pageToken", "fields"],
         )?;
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -619,9 +621,9 @@ impl GoogleDriveClient {
         revision_id: &RevisionId,
         options: RevisionGetOptions,
     ) -> GoogleResult<GoogleRevision> {
-        let query = super::client::query_for(&options, &["acknowledgeAbuse", "fields"])?;
+        let query = super::transport::query_for(&options, &["acknowledgeAbuse", "fields"])?;
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(
                     session,
@@ -642,9 +644,9 @@ impl GoogleDriveClient {
         file_id: &FileId,
         options: RevisionListOptions,
     ) -> GoogleResult<GoogleRevisionList> {
-        let query = super::client::query_for(&options, &["pageToken", "pageSize", "fields"])?;
+        let query = super::transport::query_for(&options, &["pageToken", "pageSize", "fields"])?;
         let body = None;
-        super::client::decode_http(
+        super::transport::decode_http(
             &self
                 .rest(
                     session,

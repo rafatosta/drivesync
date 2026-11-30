@@ -1329,7 +1329,7 @@ impl GoogleFileWrite {
     /// official addParents/removeParents query mechanism instead.
     pub(super) fn validate_update(&self) -> GoogleResult<()> {
         if self.id.is_some() || !matches!(self.parents, GooglePatch::Unchanged) {
-            return Err(super::client::invalid_argument());
+            return Err(super::transport::invalid_argument());
         }
         Ok(())
     }
