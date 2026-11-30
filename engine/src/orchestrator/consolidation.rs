@@ -165,7 +165,7 @@ impl Coordinator {
         for (_, issue) in worker.blockers.values() {
             conflicts += usize::from(issue.kind == SynchronizationIssueKind::Conflict);
             failures += usize::from(is_failure(issue.kind));
-            intervention |= !issue.retryable;
+            intervention |= requires_intervention(issue);
             unconfirmed |= matches!(
                 issue.kind,
                 SynchronizationIssueKind::RecoveryRequired
@@ -206,6 +206,34 @@ impl Coordinator {
         if **previous != frame {
             *previous = Arc::new(frame);
         }
+    }
+}
+
+fn requires_intervention(issue: &SynchronizationIssue) -> bool {
+    !issue.retryable
+        && !matches!(
+            issue.kind,
+            SynchronizationIssueKind::Deferred
+                | SynchronizationIssueKind::DeferredFor(_)
+                | SynchronizationIssueKind::PreconditionFailed
+        )
+}
+
+#[cfg(test)]
+mod attention_tests {
+    use super::*;
+
+    #[test]
+    fn non_retryable_verification_wait_is_not_intervention() {
+        let wait = SynchronizationIssue {
+            kind: SynchronizationIssueKind::DeferredFor(SynchronizationWait::RemoteObservation),
+            retryable: false,
+        };
+        assert!(!requires_intervention(&wait));
+        assert!(requires_intervention(&SynchronizationIssue {
+            kind: SynchronizationIssueKind::RecoveryRequired,
+            retryable: false,
+        }));
     }
 }
 

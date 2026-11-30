@@ -87,10 +87,7 @@ pub(super) fn show(
             descriptions.push(description);
         }
     }
-    if descriptions.is_empty()
-        && !has_duplicates
-        && (view.state.attention.failures > 0 || view.state.attention.intervention)
-    {
+    if descriptions.is_empty() && !has_duplicates && view.state.attention.has_problem() {
         problems.add(
             &adw::ActionRow::builder()
                 .title(gettext("Synchronization needs attention"))

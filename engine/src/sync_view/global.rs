@@ -50,7 +50,7 @@ pub(crate) fn compose(
     for account in accounts.values() {
         let s = &account.state;
         available_accounts += usize::from(s.available);
-        if s.attention.required() || !s.available {
+        if s.attention.has_problem() || !s.available {
             attention_accounts += 1;
         }
         attention.conflicts += s.attention.conflicts;

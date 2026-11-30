@@ -300,11 +300,8 @@ impl AccountStatus {
     }
     fn render_summary(&self, state: &State, activity: Option<&card::CardText>) {
         let needs_details = state.summary == Summary::NeedsAttention;
-        self.problem_indicator.set_visible(
-            state.attention.conflicts > 0
-                || state.attention.failures > 0
-                || state.attention.intervention,
-        );
+        self.problem_indicator
+            .set_visible(state.attention.has_problem());
         self.details.set_visible(needs_details);
         self.progress_content
             .set_opacity(if needs_details { 0.0 } else { 1.0 });

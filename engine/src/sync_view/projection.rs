@@ -747,7 +747,7 @@ pub(crate) fn classify(state: &mut State, actions: &[Arc<Action>]) {
         (_, Lifecycle::Closed) => Summary::Stopped,
         (_, Lifecycle::Active) => match state.functional {
             Functional::Synchronizing => Summary::Synchronizing,
-            _ if state.attention.required() => Summary::NeedsAttention,
+            _ if state.attention.has_problem() => Summary::NeedsAttention,
             Functional::Checking => Summary::Checking,
             Functional::Converged => Summary::Synchronized,
             _ if state.operational == Operational::Waiting => Summary::Waiting,
@@ -786,5 +786,30 @@ mod summary_tests {
         state.convergence = Convergence::Unverified;
         classify(&mut state, &[]);
         assert_ne!(state.summary, Summary::Synchronized);
+    }
+
+    #[test]
+    fn pending_verification_does_not_claim_a_problem() {
+        let mut state = State {
+            lifecycle: Lifecycle::Active,
+            operational: Operational::Waiting,
+            convergence: Convergence::Pending,
+            available: true,
+            attention: Attention {
+                pending: 2,
+                unconfirmed_effects: true,
+                ..Attention::default()
+            },
+            functional: Functional::NotEstablished,
+            summary: Summary::Unverified,
+        };
+        assert!(state.attention.required());
+        assert!(!state.attention.has_problem());
+        classify(&mut state, &[]);
+        assert_eq!(state.summary, Summary::Waiting);
+
+        state.attention.intervention = true;
+        classify(&mut state, &[]);
+        assert_eq!(state.summary, Summary::NeedsAttention);
     }
 }

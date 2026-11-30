@@ -293,12 +293,13 @@ pub struct Attention {
     pub unconfirmed_effects: bool,
 }
 impl Attention {
+    /// Reported conflicts, failures, or intervention that warrant a problem indicator.
+    pub fn has_problem(&self) -> bool {
+        self.conflicts > 0 || self.failures > 0 || self.intervention
+    }
+
     pub fn required(&self) -> bool {
-        self.conflicts > 0
-            || self.failures > 0
-            || self.pending > 0
-            || self.intervention
-            || self.unconfirmed_effects
+        self.has_problem() || self.pending > 0 || self.unconfirmed_effects
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
