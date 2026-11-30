@@ -9,7 +9,6 @@ use gettextrs::gettext;
 use presentation::*;
 use std::{
     cell::{Cell, RefCell},
-    collections::{BTreeMap, BTreeSet},
     rc::Rc,
 };
 
@@ -27,106 +26,9 @@ fn set(label: &gtk::Label, text: &str) {
     }
     label.set_visible(!text.is_empty());
 }
-fn row(title: &str) -> adw::ActionRow {
-    adw::ActionRow::builder()
-        .title(title)
-        .use_markup(false)
-        .build()
-}
 fn subtitle(row: &adw::ActionRow, text: &str) {
     if row.subtitle().as_deref().unwrap_or("") != text {
         row.set_subtitle(text);
-    }
-}
-fn section(title: &str) -> adw::PreferencesGroup {
-    adw::PreferencesGroup::builder()
-        .title(gettext(title))
-        .build()
-}
-
-#[derive(Clone)]
-pub struct GlobalStatus {
-    pub widget: adw::PreferencesGroup,
-    row: adw::ActionRow,
-}
-impl GlobalStatus {
-    pub fn new() -> Self {
-        let widget = section("Overall synchronization");
-        widget.set_margin_start(12);
-        widget.set_margin_end(12);
-        widget.set_margin_bottom(12);
-        let row = row("");
-        row.add_prefix(&gtk::Image::from_icon_name("folder-sync-symbolic"));
-        widget.add(&row);
-        Self { widget, row }
-    }
-    pub fn updater(&self) -> impl Fn(&EngineView) {
-        let row = self.row.downgrade();
-        move |v| {
-            if let Some(row) = row.upgrade() {
-                Self::render(&row, v);
-            }
-        }
-    }
-    fn render(row: &adw::ActionRow, v: &EngineView) {
-        row.set_title(&labels::summary(v.state.summary));
-        let mut parts = Vec::new();
-        for (count, label) in [
-            (v.working_accounts, "Active accounts"),
-            (v.actions.len(), "Active actions"),
-            (v.attention_accounts, "Accounts needing attention"),
-        ] {
-            if count > 0 {
-                parts.push(metric(label, count));
-            }
-        }
-        if let Some(a) = &v.featured {
-            parts.push(labels::action(a.kind));
-        }
-        subtitle(row, &parts.join(" · "));
-    }
-}
-
-/// Rows retain widget identity across coalesced samples and expand on demand.
-#[derive(Clone)]
-struct Rows<K> {
-    widget: adw::PreferencesGroup,
-    expander: adw::ExpanderRow,
-    rows: Rc<RefCell<BTreeMap<K, adw::ActionRow>>>,
-}
-impl<K: Ord> Rows<K> {
-    fn new(title: &str) -> Self {
-        let widget = adw::PreferencesGroup::new();
-        let expander = adw::ExpanderRow::builder().title(gettext(title)).build();
-        widget.add(&expander);
-        Self {
-            widget,
-            expander,
-            rows: Rc::default(),
-        }
-    }
-    fn update(&self, entries: Vec<(K, String, String)>) {
-        self.widget.set_visible(!entries.is_empty());
-        let mut rows = self.rows.borrow_mut();
-        let keys: BTreeSet<_> = entries.iter().map(|(key, _, _)| key).collect();
-        rows.retain(|k, r| {
-            let keep = keys.contains(&k);
-            if !keep {
-                self.expander.remove(r);
-            }
-            keep
-        });
-        for (key, title, detail) in entries {
-            let r = rows.entry(key).or_insert_with(|| {
-                let r = row("");
-                self.expander.add_row(&r);
-                r
-            });
-            if r.title() != title {
-                r.set_title(&title);
-            }
-            subtitle(r, &detail);
-        }
     }
 }
 #[derive(Clone)]
@@ -141,10 +43,7 @@ pub struct AccountStatus {
     progress: gtk::ProgressBar,
     progress_content: gtk::Box,
     indeterminate: Rc<Cell<bool>>,
-    active: Rows<[u64; 5]>,
     detectors: detectors::Detectors,
-    pending: Rows<usize>,
-    attention: adw::ActionRow,
     pub details: gtk::Button,
     pub problem_indicator: gtk::Button,
 }
@@ -251,9 +150,6 @@ impl AccountStatus {
         widget.append(&card);
         let detectors = detectors::Detectors::new();
         widget.append(&detectors.widget);
-        let active = Rows::new("Activities");
-        let pending = Rows::new("Pending verification");
-        let attention = row(&gettext("Attention required"));
         let details = gtk::Button::with_label(&gettext("Synchronization problems"));
         details.set_valign(gtk::Align::Center);
         details.set_halign(gtk::Align::Center);
@@ -270,15 +166,6 @@ impl AccountStatus {
         // Reuse the reserved progress area without adding a new card row.
         progress_area.add_overlay(&details);
 
-        let group = adw::PreferencesGroup::new();
-        group.add(&attention);
-        attention
-            .bind_property("visible", &group, "visible")
-            .sync_create()
-            .build();
-        for w in [&active.widget, &pending.widget, &group] {
-            widget.append(w);
-        }
         Self {
             widget,
             title,
@@ -290,10 +177,7 @@ impl AccountStatus {
             progress,
             progress_content,
             indeterminate,
-            active,
             detectors,
-            pending,
-            attention,
             details,
             problem_indicator,
         }
@@ -364,54 +248,6 @@ impl AccountStatus {
             })
             .map(|a| ((v.account.clone(), a.id), card::CardText::from_action(a)));
         self.render_summary(&v.state, operation.update(activity));
-        self.active.update(
-            v.actions()
-                .iter()
-                .filter(|a| !detectors::is_detector(a.kind))
-                .map(|a| {
-                    let t = ActionText::from(a.as_ref());
-                    (
-                        a.id.parts(),
-                        t.title,
-                        [t.item, t.stage, t.progress.text]
-                            .into_iter()
-                            .filter(|s| !s.is_empty())
-                            .collect::<Vec<_>>()
-                            .join("\n"),
-                    )
-                })
-                .collect(),
-        );
-
-        let root = v.root.as_deref();
-        self.pending.update(
-            root.into_iter()
-                .flat_map(|r| &r.pending)
-                .enumerate()
-                .map(|(i, p)| {
-                    let text = super::backend::pending_view(p, None);
-                    (
-                        i,
-                        text.description,
-                        super::components::pending_age(
-                            text.since_millis,
-                            gtk::glib::real_time() / 1000,
-                        ),
-                    )
-                })
-                .collect(),
-        );
-        let conditions = conditions(&v.state);
-        if v.state.attention.pending > root.map_or(0, |r| r.pending.len()) {
-            self.pending
-                .expander
-                .set_subtitle(&metric("Pending verification", v.state.attention.pending));
-            self.pending.widget.set_visible(true);
-        } else {
-            self.pending.expander.set_subtitle("");
-        }
-        subtitle(&self.attention, &conditions.join("\n"));
-        self.attention.set_visible(!conditions.is_empty());
     }
 }
 

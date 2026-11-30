@@ -1,10 +1,7 @@
-//! One account cursor follows the shared page. The global cursor belongs to the dashboard.
+//! One account cursor follows the shared page.
 use crate::{
     application::Context,
-    ui::dashboard::sync::{
-        controller::SubscriptionTask,
-        public::{AccountStatus, GlobalStatus},
-    },
+    ui::dashboard::sync::{controller::SubscriptionTask, public::AccountStatus},
 };
 use adw::{gtk, prelude::*};
 use drivesync_engine::{
@@ -15,32 +12,6 @@ use std::{
     cell::{Cell, RefCell},
     rc::Rc,
 };
-
-pub(super) fn global(context: &Context) -> adw::PreferencesGroup {
-    let card = GlobalStatus::new();
-    let task = SubscriptionTask::default();
-    let Some(engine) = context.engine.borrow().clone() else {
-        card.widget.set_visible(false);
-        return card.widget;
-    };
-    let mut cursor = engine.subscribe_synchronization_view();
-    let update = card.updater();
-    update(&cursor.current());
-    let weak = card.widget.downgrade();
-    // The widget owns the cancellation handle; the future only owns a weak widget reference.
-
-    let task = Rc::new(task);
-    task.set(gtk::glib::spawn_future_local(async move {
-        while let Some(v) = cursor.changed().await {
-            if weak.upgrade().is_none() {
-                break;
-            }
-            update(&v);
-        }
-    }));
-    card.widget.connect_destroy(move |_| task.abort());
-    card.widget
-}
 
 #[derive(Clone)]
 pub(super) struct SynchronizationView {
