@@ -277,6 +277,22 @@ local/remote evidence (presence, type, content, name, parent or trash state), wi
 provider diagnostics. A fresh complete comparison clears the wait. Restarting the worker
 starts a new in-memory waiting interval; Inventory remains the authority for operation receipts.
 
+`orchestrator/pending.rs` owns evidence-based retirement and execution retry admission.
+A source sends a completion barrier after delivering every File in its capture. Only completed
+local and remote batches at or beyond the current mutation epoch may retire a local-only
+`FreshObservations` wait: its path must be absent from the capture and from registered current
+and baseline locations. Partial/unavailable rounds, tracked items, conflicts and recovery
+conditions are never discarded by this rule. Pending-effect recovery suspends retirement.
+The completed pair also releases satisfied mutation-epoch refresh guards, including empty scopes.
+No filesystem/provider writes or periodic audit are needed for this reconciliation.
+
+Failed/skipped executions retain their blocker while unchanged actionable evidence is held.
+Retryable failures use a 5, 10, 20, 40, then 60 second admission delay; nonretryable failures
+wait for changed evidence. Capture generations, Inventory revisions and terminal journal
+receipts alone do not reopen execution. Changed evidence permits immediate reanalysis,
+and verified success or a conclusive NoOp removes retry admission state. This prevents an
+operation failure from sustaining a producer-refresh/execution feedback loop.
+
 The dashboard shows collection and the last analyzed item separately from this pending item.
 Waiting alone has no animated transfer bar. The elapsed waiting time comes from `pending.since`,
 not redraws or watch notifications. Remote directory content uses its own MIME-derived kind;

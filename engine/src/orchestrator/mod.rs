@@ -8,6 +8,7 @@ mod operations;
 pub(crate) use operations::{
     activity as operation_activity, models::OperationResultStatus as DispatchStatus,
 };
+pub(crate) mod pending;
 mod refresh;
 pub(crate) use crate::detectors::activity::Source;
 use crate::{
@@ -95,6 +96,15 @@ impl OrchestratorHandle {
     /// Await a coalesced request to collect current remote evidence.
     pub(crate) async fn remote_refresh(&self) {
         self.remote_refresh.notified().await;
+    }
+    pub(crate) async fn complete_round(
+        &self,
+        round: pending::CompletedRound,
+    ) -> Result<(), SynchronizationErrorKind> {
+        self.files
+            .send(Command::RoundCompleted(round))
+            .await
+            .map_err(|_| SynchronizationErrorKind::Stopped)
     }
     pub(crate) fn config(&self) -> &OrchestratorConfig {
         &self.config
@@ -332,6 +342,8 @@ fn start_guarded(
         refresh_wait: None,
         affected: Default::default(),
         unchanged: BTreeMap::new(),
+        reconciliation: Default::default(),
+        retries: Default::default(),
     };
     let task = tokio::spawn(async move {
         worker.run(files_rx, ownership).await;
@@ -366,6 +378,7 @@ enum Command {
     File(Box<File>, Option<CorrelationReference>),
     Source(Source, bool, Option<SynchronizationIssue>),
     Capture(Source, Option<u64>),
+    RoundCompleted(pending::CompletedRound),
 }
 struct Orchestrator {
     coordinator: Arc<Coordinator>,
@@ -390,6 +403,8 @@ struct Orchestrator {
     refresh_wait: Option<crate::performance::Sample>,
     affected: refresh::Refresh,
     unchanged: BTreeMap<crate::models::ItemId, File>,
+    reconciliation: pending::Reconciliation,
+    retries: pending::Retries,
 }
 impl Orchestrator {
     async fn run(&mut self, mut files: mpsc::Receiver<Command>, ownership: Arc<RwLock<()>>) {
@@ -429,6 +444,11 @@ impl Orchestrator {
                 Command::Capture(source, epoch) => {
                     let _update = self.coordinator.begin(Phase::SourceUpdate, None);
                     self.record_capture(source, epoch);
+                }
+                Command::RoundCompleted(round) => {
+                    self.reconciliation.complete(round);
+                    self.reconcile_pending();
+                    self.settle();
                 }
                 Command::Source(source, scanning, issue) => {
                     if !scanning && issue.is_some() {
@@ -550,7 +570,44 @@ impl Orchestrator {
             }
         }
     }
+    fn reconcile_pending(&mut self) {
+        if self.recovery_failed
+            || self.blockers.values().any(|(_, issue)| {
+                matches!(
+                    issue.kind,
+                    SynchronizationIssueKind::RecoveryRequired
+                        | SynchronizationIssueKind::TrashRecoveryRequired
+                )
+            })
+        {
+            return;
+        }
+        let epoch = self
+            .capture_epoch
+            .load(std::sync::atomic::Ordering::SeqCst)
+            .max(self.refresh_after.unwrap_or(0))
+            .max(self.affected.latest_epoch());
+        if !self.reconciliation.current(epoch) {
+            return;
+        }
+        // Empty scopes may have no File left to discharge the post-operation observation gate.
+        self.affected.advance(epoch);
+        self.refresh_after = None;
+        self.refresh_wait = None;
+        let obsolete = self
+            .pending
+            .iter()
+            .filter(|(_, wait)| self.reconciliation.obsolete(wait, epoch))
+            .map(|(key, _)| key.clone())
+            .collect::<Vec<_>>();
+        for key in obsolete {
+            self.pending.remove(&key);
+            self.blockers.remove(&key);
+            self.retries.resolved(&key);
+        }
+    }
     fn record_capture(&mut self, source: Source, epoch: Option<u64>) {
+        self.reconciliation.invalidate(source);
         match epoch {
             Some(epoch) => {
                 self.complete_captures.insert(source, epoch);
@@ -925,15 +982,18 @@ impl Orchestrator {
                 if self.refreshing_confirmed_update() {
                     return outcome;
                 }
-                self.block(
-                    item,
-                    issue(
-                        SynchronizationIssueKind::DeferredFor(
-                            SynchronizationWait::FreshObservations,
+                // Older queued inputs must not replace the actual failure with another wait.
+                if !self.retries.contains(&item) {
+                    self.block(
+                        item,
+                        issue(
+                            SynchronizationIssueKind::DeferredFor(
+                                SynchronizationWait::FreshObservations,
+                            ),
+                            true,
                         ),
-                        true,
-                    ),
-                );
+                    );
+                }
                 drop(admission);
                 self.settle();
                 return outcome;
@@ -945,6 +1005,12 @@ impl Orchestrator {
         }
         file.initial_association_authorized &= self.config.initial_association_authorized;
         file.environment.trash_propagation_authorized &= self.config.trash_propagation_authorized;
+        if !self.retries.ready(&item, &file, std::time::Instant::now()) {
+            outcome.decision = DecisionStatus::Defer;
+            drop(admission);
+            self.settle();
+            return outcome;
+        }
         if let Some(id) = &file.identity.item_id {
             if self
                 .unchanged
@@ -995,6 +1061,9 @@ impl Orchestrator {
             });
         }
         outcome.decision = decision.status;
+        if decision.status == DecisionStatus::NoOp {
+            self.retries.resolved(&item);
+        }
         if decision.status == DecisionStatus::NoOp && complete_epoch.is_some() {
             if let Some(id) = &file.identity.item_id {
                 if self.unchanged.len() >= 100_000 {
@@ -1408,6 +1477,7 @@ impl Orchestrator {
                 });
             execution.finish_dispatch(confirmed, result.status);
             if confirmed {
+                self.retries.resolved(&item);
                 self.operation_counts.confirmed += 1;
                 if let Some(effect) = &result.effect {
                     if let Some(local) = &effect.local {
@@ -1492,6 +1562,17 @@ impl Orchestrator {
                 } else {
                     kind
                 };
+                if matches!(
+                    result.status,
+                    OperationResultStatus::Failed | OperationResultStatus::Skipped
+                ) {
+                    self.retries.failed(
+                        &item,
+                        &file,
+                        result.error.as_ref().is_some_and(|error| error.retryable),
+                        std::time::Instant::now(),
+                    );
+                }
                 self.block(
                     item.clone(),
                     issue(

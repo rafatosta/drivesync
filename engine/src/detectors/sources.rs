@@ -191,7 +191,18 @@ async fn deliver(
                 };
                 let complete_epoch = (capture.coverage == ObservationCoverage::Complete)
                     .then_some(capture.collect_epoch);
-                Some((source, complete_epoch))
+                let retained_paths = match &capture.entries {
+                    CaptureEntries::Local(entries) => entries
+                        .iter()
+                        .filter_map(|entry| entry.path.clone())
+                        .collect(),
+                    CaptureEntries::Remote(_) => Default::default(),
+                };
+                Some(crate::orchestrator::pending::CompletedRound {
+                    source,
+                    epoch: complete_epoch,
+                    retained_paths,
+                })
             }
             _ => None,
         };
@@ -208,7 +219,23 @@ async fn deliver(
                 return true;
             }
         };
-        if let Some((source, complete_epoch)) = capture {
+        let mut capture = capture;
+        if let Some(round) = &mut capture {
+            if round.source == Source::Local {
+                for file in &files {
+                    if file.identity.item_id.is_some() {
+                        round.retained_paths.extend(file.local.path.clone());
+                        round.retained_paths.extend(
+                            file.baseline
+                                .local
+                                .as_ref()
+                                .and_then(|local| local.path.clone()),
+                        );
+                    }
+                }
+            }
+            let source = round.source;
+            let complete_epoch = round.epoch;
             tokio::select! {
                 biased;
                 _ = cancelled(cancel) => return false,
@@ -221,6 +248,13 @@ async fn deliver(
         }
         if !deliver_files(handle, files, cancel, &delivery).await {
             return false;
+        }
+        if let Some(round) = capture {
+            tokio::select! {
+                biased;
+                _ = cancelled(cancel) => return false,
+                result = handle.complete_round(round) => { if result.is_err() { return false; } }
+            }
         }
     }
     delivery.transition(State::Running, || {

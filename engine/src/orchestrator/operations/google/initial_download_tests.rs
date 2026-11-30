@@ -175,6 +175,8 @@ async fn assert_initial_download(
         refresh_wait: None,
         affected: Default::default(),
         unchanged: BTreeMap::new(),
+        reconciliation: Default::default(),
+        retries: Default::default(),
     };
     let scanner = Scanner::open(config.local_root.clone(), config.sync_root_id.clone()).unwrap();
     let epoch = worker.capture_epoch.clone();

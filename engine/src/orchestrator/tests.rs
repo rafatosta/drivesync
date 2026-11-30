@@ -192,6 +192,8 @@ fn direct(operator: Box<dyn Operator>) -> (Orchestrator, watch::Sender<bool>) {
             refresh_wait: None,
             affected: Default::default(),
             unchanged: BTreeMap::new(),
+            reconciliation: Default::default(),
+            retries: Default::default(),
         },
         stop,
     )
@@ -1583,4 +1585,286 @@ async fn consolidated_publication_cost() {
             ITEMS
         );
     }
+}
+
+fn completed_round(source: Source, epoch: Option<u64>, paths: &[&str]) -> pending::CompletedRound {
+    pending::CompletedRound {
+        source,
+        epoch,
+        retained_paths: paths.iter().map(PathBuf::from).collect(),
+    }
+}
+
+#[tokio::test]
+async fn vanished_provisional_path_wait_retires_only_after_current_complete_batches() {
+    let (operator, calls) = mock(OperationResultStatus::Succeeded);
+    let (mut worker, _stop) = direct(operator);
+    worker
+        .capture_epoch
+        .store(1, std::sync::atomic::Ordering::SeqCst);
+    worker.wait_for_refresh(1);
+    let mut stale = fixture();
+    stale.identity.item_id = None;
+    stale.identity.remote_id = None;
+    stale.local.path = Some("intermediate/sub".into());
+    stale.observations.local_epoch = Some(0);
+    stale.observations.remote_epoch = Some(0);
+    worker.process(stale).await;
+    assert_eq!(worker.pending.len(), 1);
+    let mut final_file = fixture();
+    final_file.observations.local_epoch = Some(1);
+    final_file.observations.remote_epoch = Some(1);
+    assert_eq!(
+        worker.process(final_file).await.decision,
+        DecisionStatus::NoOp
+    );
+    assert_eq!(worker.pending.len(), 1);
+    worker
+        .reconciliation
+        .complete(completed_round(Source::Local, Some(0), &[]));
+    worker
+        .reconciliation
+        .complete(completed_round(Source::Remote, Some(1), &[]));
+    worker.reconcile_pending();
+    assert_eq!(
+        worker.pending.len(),
+        1,
+        "pre-effect absence cannot retire the wait"
+    );
+    worker.record_capture(Source::Local, Some(1));
+    worker.reconcile_pending();
+    assert_eq!(
+        worker.pending.len(),
+        1,
+        "capture admission is not batch completion"
+    );
+    worker
+        .reconciliation
+        .complete(completed_round(Source::Local, Some(1), &["final/sub"]));
+    worker.reconcile_pending();
+    worker.settle();
+    assert!(worker.pending.is_empty());
+    assert!(worker.blockers.is_empty());
+    assert_eq!(worker.status.borrow().state, SynchronizationState::Idle);
+    assert!(calls.requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn reconciliation_preserves_real_conditions_and_unavailable_or_owned_paths() {
+    let (operator, _) = mock(OperationResultStatus::Succeeded);
+    let (mut worker, _stop) = direct(operator);
+    let anonymous = |path: &str| SynchronizationItem {
+        item_id: None,
+        remote_id: None,
+        local_path: Some(path.into()),
+        display_name: None,
+    };
+    let fresh = issue(
+        SynchronizationIssueKind::DeferredFor(SynchronizationWait::FreshObservations),
+        true,
+    );
+    worker.block(anonymous("still-present"), fresh.clone());
+    worker.block(anonymous("inventory-owned"), fresh.clone());
+    worker.block(
+        anonymous("conflict"),
+        issue(SynchronizationIssueKind::Conflict, false),
+    );
+    let registered = SynchronizationItem {
+        item_id: Some(crate::models::ItemId("registered".into())),
+        ..anonymous("registered")
+    };
+    worker.block(registered, fresh.clone());
+    worker.block(anonymous("vanished"), fresh);
+    worker.reconciliation.complete(completed_round(
+        Source::Local,
+        Some(0),
+        &["still-present", "inventory-owned"],
+    ));
+    worker
+        .reconciliation
+        .complete(completed_round(Source::Remote, None, &[]));
+    worker.reconcile_pending();
+    assert_eq!(worker.pending.len(), 5);
+    worker
+        .reconciliation
+        .complete(completed_round(Source::Remote, Some(0), &[]));
+    worker.block(
+        anonymous("recovery"),
+        issue(SynchronizationIssueKind::RecoveryRequired, false),
+    );
+    worker.reconcile_pending();
+    assert_eq!(
+        worker.pending.len(),
+        6,
+        "uncertain effects prevent retirement"
+    );
+    worker.blockers.remove(&key(&anonymous("recovery")));
+    worker.pending.remove(&key(&anonymous("recovery")));
+    worker.reconcile_pending();
+    assert_eq!(worker.pending.len(), 4);
+    assert!(!worker.pending.contains_key(&key(&anonymous("vanished"))));
+}
+
+#[tokio::test]
+async fn identical_terminal_failure_does_not_execute_again_on_new_round_numbers() {
+    let (operator, calls) = mock(OperationResultStatus::Failed);
+    let (mut worker, _stop) = direct(operator);
+    let mut file = changed_file();
+    // Use one operation so the failed input has no verified intermediate mutation.
+    file.local.name = fixture().local.name;
+    file.observations.local_epoch = None;
+    file.observations.remote_epoch = None;
+    worker.process(file.clone()).await;
+    assert_eq!(calls.requests.lock().unwrap().len(), 1);
+    for generation in 1..20 {
+        let mut repeated = file.clone();
+        repeated.observations.local_generation = Some(generation);
+        repeated.observations.remote_generation = Some(generation);
+        repeated.inventory_revision = Some(100 + generation);
+        repeated
+            .pending_operations
+            .push(crate::inventory::models::PendingOperation {
+                id: Id(format!("failed-{generation}")),
+                item_id: repeated.identity.item_id.clone().unwrap(),
+                action: OperationAction::UpdateRemoteContent,
+                state: crate::inventory::models::OperationState::Failed,
+                remote_id: repeated.identity.remote_id.clone(),
+                applied_effect: None,
+                idempotency_key: None,
+                recovery: None,
+                recovery_diagnostic: None,
+                created_at: timestamp(),
+                updated_at: timestamp(),
+            });
+        assert!(worker.process(repeated).await.results.is_empty());
+    }
+    assert_eq!(calls.requests.lock().unwrap().len(), 1);
+    assert!(
+        !worker.pending.is_empty(),
+        "rate limiting must preserve the failure"
+    );
+    file.local.size = Evidence::Known(123);
+    worker.process(file).await;
+    assert_eq!(
+        calls.requests.lock().unwrap().len(),
+        2,
+        "new evidence must allow a new attempt"
+    );
+}
+
+#[tokio::test]
+async fn queue_completion_barriers_retire_a_provisional_wait_after_both_batches() {
+    let (operator, calls) = mock(OperationResultStatus::Failed);
+    let handle = start(config(), operator, Arc::new(RwLock::new(())), 4);
+    let mut failure = changed_file();
+    failure.observations.local_epoch = Some(0);
+    failure.observations.remote_epoch = Some(0);
+    handle.submit(failure).await.unwrap();
+    consolidated_when(handle.subscribe_snapshots(), |s| s.work.pending_count == 1).await;
+    let epoch = handle.collection_epoch();
+    assert_eq!(epoch, 1);
+    let mut stale = fixture();
+    stale.identity.item_id = None;
+    stale.identity.remote_id = None;
+    stale.local.path = Some("intermediate/obsolete".into());
+    stale.observations.local_epoch = Some(0);
+    stale.observations.remote_epoch = Some(0);
+    handle.submit(stale).await.unwrap();
+    consolidated_when(handle.subscribe_snapshots(), |s| s.work.pending_count == 2).await;
+    handle
+        .source_capture(Source::Local, Some(epoch))
+        .await
+        .unwrap();
+    handle
+        .source_capture(Source::Remote, Some(epoch))
+        .await
+        .unwrap();
+    handle
+        .complete_round(completed_round(Source::Local, Some(epoch), &[]))
+        .await
+        .unwrap();
+    let local_only = consolidated_when(handle.subscribe_snapshots(), |s| {
+        s.work.verification.local_read && s.work.verification.remote_read
+    })
+    .await;
+    assert_eq!(local_only.work.pending_count, 2);
+    handle
+        .complete_round(completed_round(Source::Remote, Some(epoch), &[]))
+        .await
+        .unwrap();
+    let reconciled = consolidated_when(handle.subscribe_snapshots(), |s| {
+        s.work.pending_count == 1 && !s.work.awaiting_refresh
+    })
+    .await;
+    assert_eq!(
+        reconciled.work.pending[0].issue.kind,
+        SynchronizationIssueKind::OperationFailed
+    );
+    assert_eq!(calls.requests.lock().unwrap().len(), 1);
+    handle.stop().await;
+}
+
+#[tokio::test]
+async fn stale_batches_do_not_replace_a_held_execution_failure_with_a_refresh_wait() {
+    let (operator, calls) = mock(OperationResultStatus::Failed);
+    let (mut worker, _stop) = direct(operator);
+    let mut file = changed_file();
+    file.local.name = fixture().local.name;
+    file.observations.local_epoch = Some(0);
+    file.observations.remote_epoch = Some(0);
+    worker.process(file.clone()).await;
+    let failure = worker.pending.values().next().unwrap().clone();
+    assert_eq!(
+        failure.issue.kind,
+        SynchronizationIssueKind::OperationFailed
+    );
+    worker.process(file.clone()).await;
+    assert_eq!(worker.pending.values().next(), Some(&failure));
+    file.observations.local_epoch = Some(1);
+    file.observations.remote_epoch = Some(1);
+    worker.process(file).await;
+    assert_eq!(worker.pending.values().next(), Some(&failure));
+    assert_eq!(calls.requests.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn complete_empty_batches_release_refresh_without_another_file_to_process() {
+    let (operator, calls) = mock(OperationResultStatus::Succeeded);
+    let (mut worker, _stop) = direct(operator);
+    worker.wait_for_refresh(2);
+    let item = SynchronizationItem {
+        item_id: None,
+        remote_id: None,
+        local_path: Some("temporary".into()),
+        display_name: None,
+    };
+    worker.block(
+        item,
+        issue(
+            SynchronizationIssueKind::DeferredFor(SynchronizationWait::FreshObservations),
+            true,
+        ),
+    );
+    worker
+        .reconciliation
+        .complete(completed_round(Source::Local, Some(1), &[]));
+    worker
+        .reconciliation
+        .complete(completed_round(Source::Remote, Some(1), &[]));
+    worker.reconcile_pending();
+    assert_eq!(worker.refresh_after, Some(2));
+    assert_eq!(worker.pending.len(), 1);
+    worker
+        .reconciliation
+        .complete(completed_round(Source::Local, Some(2), &[]));
+    worker
+        .reconciliation
+        .complete(completed_round(Source::Remote, Some(2), &[]));
+    worker.reconcile_pending();
+    worker.settle();
+    assert!(worker.refresh_after.is_none());
+    assert!(!worker.affected.pending());
+    assert!(worker.pending.is_empty() && worker.blockers.is_empty());
+    assert_eq!(worker.status.borrow().state, SynchronizationState::Idle);
+    assert!(calls.requests.lock().unwrap().is_empty());
 }
