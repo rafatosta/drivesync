@@ -1,4 +1,4 @@
-//! Independent duplicate-name dialog. This component never opens an Engine or mutates files.
+//! Independent duplicate-name navigation page. This component never opens an Engine or mutates files.
 mod models;
 use adw::{gtk, prelude::*};
 use gettextrs::gettext;
@@ -9,8 +9,9 @@ use std::{
 };
 
 type RequestCallback = Rc<RefCell<Option<Rc<dyn Fn(RenameRequest)>>>>;
-pub struct RenameDialog {
-    pub dialog: adw::Dialog,
+pub struct RenamePage {
+    pub page: adw::NavigationPage,
+    navigation: gtk::glib::WeakRef<adw::NavigationView>,
     occurrence: Rc<DuplicateOccurrence>,
     selected: Rc<RefCell<Option<String>>>,
     automatic: gtk::CheckButton,
@@ -26,13 +27,8 @@ pub struct RenameDialog {
     preview_callback: RequestCallback,
     rename_callback: RequestCallback,
 }
-impl RenameDialog {
-    pub fn new(occurrence: DuplicateOccurrence) -> Rc<Self> {
-        let dialog = adw::Dialog::builder()
-            .title(gettext("Files with duplicate names"))
-            .content_width(560)
-            .content_height(720)
-            .build();
+impl RenamePage {
+    pub fn new(occurrence: DuplicateOccurrence, navigation: &adw::NavigationView) -> Rc<Self> {
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&adw::HeaderBar::new());
         let body = gtk::Box::new(gtk::Orientation::Vertical, 20);
@@ -138,7 +134,12 @@ impl RenameDialog {
         actions.set_margin_bottom(18);
         actions.set_margin_start(24);
         actions.set_margin_end(24);
-        toolbar.add_bottom_bar(&actions);
+        toolbar.add_bottom_bar(
+            &adw::Clamp::builder()
+                .maximum_size(600)
+                .child(&actions)
+                .build(),
+        );
         let clamp = adw::Clamp::builder().maximum_size(600).child(&body).build();
         toolbar.set_content(Some(
             &gtk::ScrolledWindow::builder()
@@ -146,9 +147,11 @@ impl RenameDialog {
                 .child(&clamp)
                 .build(),
         ));
-        dialog.set_child(Some(&toolbar));
+        let page = adw::NavigationPage::new(&toolbar, &gettext("Files with duplicate names"));
+        page.set_widget_name("duplicate-name-resolution");
         let value = Rc::new(Self {
-            dialog,
+            page,
+            navigation: navigation.downgrade(),
             occurrence: Rc::new(occurrence),
             selected,
             automatic,
@@ -198,10 +201,10 @@ impl RenameDialog {
             }
         });
         value.cancel.connect_clicked({
-            let dialog = value.dialog.downgrade();
+            let value = Rc::downgrade(&value);
             move |_| {
-                if let Some(dialog) = dialog.upgrade() {
-                    dialog.close();
+                if let Some(value) = value.upgrade() {
+                    value.close();
                 }
             }
         });
@@ -234,8 +237,8 @@ impl RenameDialog {
                 }
             }
         });
-        // Release backend callbacks when the dialog leaves its host.
-        value.dialog.connect_closed({
+        // Release backend callbacks when the user leaves this page.
+        value.page.connect_hidden({
             let preview = value.preview_callback.clone();
             let rename = value.rename_callback.clone();
             move |_| {
@@ -245,6 +248,13 @@ impl RenameDialog {
         });
         value.request_preview();
         value
+    }
+    fn close(&self) {
+        if let Some(navigation) = self.navigation.upgrade() {
+            if navigation.visible_page().as_ref() == Some(&self.page) {
+                navigation.pop();
+            }
+        }
     }
     pub fn request(&self) -> Option<RenameRequest> {
         Some(RenameRequest {
@@ -336,7 +346,7 @@ impl RenameDialog {
         self.running.set(running);
         self.controls.set_sensitive(!running);
         self.cancel.set_sensitive(!running);
-        self.dialog.set_can_close(!running);
+        self.page.set_can_pop(!running);
         self.rename
             .set_sensitive(!running && self.accepted.borrow().is_some());
         match state {
@@ -344,7 +354,7 @@ impl RenameDialog {
             RenameState::Running => self.feedback.set_label(&gettext("Renaming…")),
             RenameState::Failed(message) => self.feedback.set_label(&message),
             RenameState::Succeeded => {
-                self.dialog.close();
+                self.close();
             }
         }
     }
@@ -369,7 +379,7 @@ mod tests {
     use super::*;
     #[test]
     #[ignore = "Requires an isolated GTK display"]
-    fn duplicate_rename_dialog_contract_and_states() {
+    fn duplicate_rename_page_contract_and_states() {
         adw::init().unwrap();
         crate::core::i18n::init();
         if let Ok(dir) = std::env::var("DRIVESYNC_PREVIEW_LOCALEDIR") {
@@ -398,14 +408,19 @@ mod tests {
                 },
             ],
         };
-        let component = RenameDialog::new(occurrence);
+        let navigation = adw::NavigationView::new();
+        navigation.add(&adw::NavigationPage::new(
+            &gtk::Box::new(gtk::Orientation::Vertical, 0),
+            "Pending items",
+        ));
+        let component = RenamePage::new(occurrence, &navigation);
         let window = adw::Window::builder()
             .default_width(700)
             .default_height(900)
-            .content(&gtk::Box::new(gtk::Orientation::Vertical, 0))
+            .content(&navigation)
             .build();
         window.present();
-        component.dialog.present(Some(&window));
+        navigation.push(&component.page);
         gtk::glib::MainContext::default().block_on(gtk::glib::timeout_future(
             std::time::Duration::from_millis(300),
         ));
@@ -462,10 +477,10 @@ mod tests {
         });
         component.rename.emit_clicked();
         assert_eq!(*received.borrow(), Some(request));
-        assert!(!component.dialog.can_close());
+        assert!(!component.page.can_pop());
         assert!(!component.cancel.is_sensitive());
         component.set_state(RenameState::Failed("Controlled failure".into()));
-        assert!(component.dialog.can_close());
+        assert!(component.page.can_pop());
         assert_eq!(component.feedback.text(), "Controlled failure");
         component.automatic.set_active(true);
         let request = component.request().unwrap();
@@ -479,27 +494,34 @@ mod tests {
         gtk::glib::MainContext::default().block_on(gtk::glib::timeout_future(
             std::time::Duration::from_millis(300),
         ));
-        assert!(component.dialog.is_mapped());
+        assert!(component.page.is_mapped());
+        assert_eq!(component.page.width(), navigation.width());
+        assert_eq!(component.page.height(), navigation.height());
         if let Ok(dir) = std::env::var("DRIVESYNC_GUI_CAPTURES") {
-            let root = component
-                .dialog
-                .root()
-                .and_downcast::<gtk::Window>()
-                .unwrap();
+            let root = component.page.root().and_downcast::<gtk::Window>().unwrap();
             let child = root.child().unwrap();
             child.allocate(root.width(), root.height(), -1, None);
             gtk::glib::MainContext::default().block_on(gtk::glib::timeout_future(
                 std::time::Duration::from_millis(100),
             ));
             let snapshot = gtk::Snapshot::new();
+            let shade = if adw::StyleManager::default().is_dark() {
+                0.14
+            } else {
+                0.98
+            };
+            snapshot.append_color(
+                &gtk::gdk::RGBA::new(shade, shade, shade, 1.0),
+                &gtk::graphene::Rect::new(0.0, 0.0, root.width() as f32, root.height() as f32),
+            );
             root.snapshot_child(&child, &snapshot);
             let node = snapshot
                 .to_node()
-                .expect("the dialog must render on a display with frame delivery");
+                .expect("the page must render on a display with frame delivery");
             root.renderer()
                 .unwrap()
                 .render_texture(node, None)
-                .save_to_png(format!("{dir}/duplicate-rename.png"))
+                .save_to_png(format!("{dir}/duplicate-rename-page.png"))
                 .unwrap();
         }
         component.connect_rename_requested({
@@ -512,6 +534,10 @@ mod tests {
             }
         });
         component.rename.emit_clicked();
+        assert_ne!(
+            navigation.visible_page().unwrap().widget_name(),
+            "duplicate-name-resolution"
+        );
         window.close();
     }
 }

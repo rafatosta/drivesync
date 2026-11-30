@@ -1,7 +1,5 @@
 //! Projects existing per-item waits into duplicate-name presentation, without remote queries.
-use crate::ui::dashboard::sync::duplicate_names::{
-    DuplicateFile, DuplicateOccurrence, RenameDialog,
-};
+use crate::ui::dashboard::sync::duplicate_names::{DuplicateFile, DuplicateOccurrence, RenamePage};
 use adw::{gtk, prelude::*};
 use drivesync_engine::{
     SynchronizationIssueKind, SynchronizationPending, SynchronizationProjectionIssue,
@@ -68,12 +66,15 @@ pub(super) fn occurrences(pending: &[SynchronizationPending]) -> Vec<DuplicateOc
     groups.into_values().collect()
 }
 
-pub(super) fn build(occurrences: Vec<DuplicateOccurrence>) -> adw::PreferencesGroup {
+pub(super) fn build(
+    occurrences: Vec<DuplicateOccurrence>,
+    navigation: &adw::NavigationView,
+) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
         .title(gettext("Duplicate names"))
         .build();
     group.set_widget_name("duplicate-name-problems");
-    let dialogs: Rc<RefCell<Vec<Rc<RenameDialog>>>> = Rc::default();
+    let pages: Rc<RefCell<Vec<Rc<RenamePage>>>> = Rc::default();
     for occurrence in occurrences {
         let subtitle = if occurrence.files.len() > 1 {
             gettext("Multiple files use the same name · {count} identified files")
@@ -96,37 +97,21 @@ pub(super) fn build(occurrences: Vec<DuplicateOccurrence>) -> adw::PreferencesGr
         resolve.set_widget_name("duplicate-name-resolve");
         row.add_suffix(&resolve);
         resolve.connect_clicked({
-            let row = row.downgrade();
-            let dialogs = dialogs.clone();
+            let navigation = navigation.downgrade();
+            let pages = pages.clone();
             move |_| {
-                if let Some(row) = row.upgrade() {
-                    if let Some(dialog) = dialogs.borrow().iter().find(|dialog| {
-                        dialog.dialog.root().is_some()
-                            && dialog
-                                .request()
-                                .is_some_and(|request| request.occurrence_id == occurrence.id)
-                    }) {
-                        dialog.dialog.present(Some(&row));
-                        return;
-                    }
-                    let component = RenameDialog::new(occurrence.clone());
-                    dialogs
+                if let Some(navigation) = navigation.upgrade() {
+                    let component = RenamePage::new(occurrence.clone(), &navigation);
+                    pages
                         .borrow_mut()
-                        .retain(|dialog| dialog.dialog.root().is_some());
-                    dialogs.borrow_mut().push(component.clone());
-                    component.dialog.present(Some(&row));
+                        .retain(|component| component.page.parent().is_some());
+                    pages.borrow_mut().push(component.clone());
+                    navigation.push(&component.page);
                 }
             }
         });
         group.add(&row);
     }
-    group.connect_unrealize(move |_| {
-        for dialog in dialogs.borrow_mut().drain(..) {
-            if dialog.dialog.root().is_some() {
-                dialog.dialog.close();
-            }
-        }
-    });
     group
 }
 
@@ -152,11 +137,13 @@ mod tests {
                 modified_millis: None,
             }],
         });
-        let group = build(rows.into());
+        let navigation = adw::NavigationView::new();
+        let group = build(rows.into(), &navigation);
+        navigation.add(&adw::NavigationPage::new(&group, "Pending items"));
         let window = adw::Window::builder()
             .default_width(700)
             .default_height(900)
-            .content(&group)
+            .content(&navigation)
             .build();
         window.present();
         fn collect(widget: &gtk::Widget, rows: &mut Vec<adw::ActionRow>) {
@@ -190,16 +177,15 @@ mod tests {
             gtk::glib::MainContext::default().block_on(gtk::glib::timeout_future(
                 std::time::Duration::from_millis(100),
             ));
-            let dialog = window
-                .visible_dialog()
-                .expect("Resolve must present the native dialog");
+            let page = navigation.visible_page().unwrap();
+            assert_eq!(page.widget_name(), "duplicate-name-resolution");
             let mut files = Vec::new();
-            collect(dialog.upcast_ref(), &mut files);
+            collect(page.upcast_ref(), &mut files);
             assert!(
                 files.iter().any(|file| file.title() == row.title()),
-                "dialog must show the selected occurrence"
+                "page must show the selected occurrence"
             );
-            dialog.close();
+            assert!(navigation.pop());
             gtk::glib::MainContext::default().block_on(gtk::glib::timeout_future(
                 std::time::Duration::from_millis(50),
             ));

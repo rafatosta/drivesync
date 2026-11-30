@@ -37,7 +37,7 @@ pub(super) fn show(
     );
     let has_duplicates = !occurrences.is_empty();
     if has_duplicates {
-        content.add(&duplicate_names::build(occurrences));
+        content.add(&duplicate_names::build(occurrences, navigation));
     }
     let mut descriptions = Vec::new();
     if let Some(snapshot) = status
