@@ -13,7 +13,7 @@ The shared synchronization page owns one account cursor. Selection cancels the p
 | Component | Public input and presentation |
 | --- | --- |
 | Global status | Engine summary, working and attention account counts, active action count and Engine focus |
-| Account status | One title: current featured activity or wait, otherwise the account summary. No activity counts or convergence subtitle |
+| Account status | One title: featured operation while starting or synchronizing, otherwise the account summary. Local observation, remote observation and analysis remain in Other activities. Confirmed convergence and attention take precedence over background checking |
 | Progress indicator | One bar under the title during a featured activity. A primary quantity with a positive known total supports a fraction; otherwise the bar pulses without inventing a percentage |
 | Other activities | Three persistent rows for local observation, remote observation and analysis. Each reads its own published action or nested detector span, with independent counters and a spinner only while running. Missing activity retains explicitly labeled previous counters within the selected account; account changes clear them |
 | Activities | Remaining purposes retain expandable rows for item, stage and measurements, keyed by activity identity. Changing the featured purpose does not rename or hide these rows |

@@ -729,12 +729,13 @@ pub(crate) fn classify(state: &mut State, actions: &[Arc<Action>]) {
         Functional::Interrupted
     } else if actions.iter().any(|a| rank(a) <= 1) {
         Functional::Synchronizing
+    } else if state.convergence == Convergence::Confirmed {
+        // Background observation does not supersede confirmed convergence.
+        Functional::Converged
     } else if state.operational == Operational::Working
         || state.convergence == Convergence::Checking
     {
         Functional::Checking
-    } else if state.convergence == Convergence::Confirmed {
-        Functional::Converged
     } else {
         Functional::NotEstablished
     };
@@ -746,11 +747,44 @@ pub(crate) fn classify(state: &mut State, actions: &[Arc<Action>]) {
         (_, Lifecycle::Closed) => Summary::Stopped,
         (_, Lifecycle::Active) => match state.functional {
             Functional::Synchronizing => Summary::Synchronizing,
-            Functional::Checking => Summary::Checking,
             _ if state.attention.required() => Summary::NeedsAttention,
+            Functional::Checking => Summary::Checking,
             Functional::Converged => Summary::Synchronized,
             _ if state.operational == Operational::Waiting => Summary::Waiting,
             _ => Summary::Unverified,
         },
     };
+}
+
+#[cfg(test)]
+mod summary_tests {
+    use super::*;
+
+    #[test]
+    fn background_work_preserves_confirmed_or_failed_global_status() {
+        let mut state = State {
+            lifecycle: Lifecycle::Active,
+            operational: Operational::Working,
+            convergence: Convergence::Confirmed,
+            available: true,
+            attention: Attention::default(),
+            functional: Functional::NotEstablished,
+            summary: Summary::Unverified,
+        };
+        classify(&mut state, &[]);
+        assert_eq!(state.summary, Summary::Synchronized);
+        state.attention.failures = 1;
+        classify(&mut state, &[]);
+        assert_eq!(state.summary, Summary::NeedsAttention);
+        state.convergence = Convergence::Checking;
+        classify(&mut state, &[]);
+        assert_eq!(state.summary, Summary::NeedsAttention);
+        state.attention = Attention::default();
+        classify(&mut state, &[]);
+        assert_eq!(state.summary, Summary::Checking);
+        state.operational = Operational::Waiting;
+        state.convergence = Convergence::Unverified;
+        classify(&mut state, &[]);
+        assert_ne!(state.summary, Summary::Synchronized);
+    }
 }

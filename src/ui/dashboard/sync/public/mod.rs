@@ -322,7 +322,8 @@ impl AccountStatus {
             .featured()
             .filter(|a| {
                 matches!(v.state.lifecycle, Lifecycle::Starting | Lifecycle::Active)
-                    && !matches!(v.state.summary, Summary::NotStarted | Summary::Synchronized)
+                    && matches!(v.state.summary, Summary::Starting | Summary::Synchronizing)
+                    && !detectors::is_detector(a.kind)
                     && !matches!(a.state, ActivityState::Finished(_))
                     && (a.state != ActivityState::Waiting(WaitReason::NextObservation)
                         || a.steps.iter().any(|s| s.state == ActivityState::Running))
