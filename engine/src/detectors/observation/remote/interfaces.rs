@@ -172,6 +172,12 @@ impl RemoteObserverFactory for ProviderRemoteObserverFactory {
     }
 }
 
+pub(crate) async fn cancelled(token: &CancellationToken) {
+    while !token.is_cancelled() {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

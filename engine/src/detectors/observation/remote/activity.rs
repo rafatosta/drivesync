@@ -15,13 +15,13 @@ pub(crate) struct RemoteActivity<'a> {
 }
 
 /// Collection progress and the independently maintained compatibility page count.
-pub(super) struct Position {
-    pub(super) path: Option<Path>,
-    pub(super) displayed_pages: u64,
-    pub(super) counts: Collection,
+pub(crate) struct Position {
+    pub(crate) path: Option<Path>,
+    pub(crate) displayed_pages: u64,
+    pub(crate) counts: Collection,
 }
 
-pub(super) enum Collection {
+pub(crate) enum Collection {
     Capture {
         requested: u64,
         received: u64,
@@ -38,7 +38,7 @@ pub(super) enum Collection {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Step {
+pub(crate) enum Step {
     ObserverState,
     ValidateAccess,
     Checkpoint,
@@ -54,7 +54,7 @@ pub(super) enum Step {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Recovery {
+pub(crate) enum Recovery {
     InvalidContinuation,
     CaptureRequired,
     Budget,
@@ -68,7 +68,7 @@ impl<'a> RemoteActivity<'a> {
         }
     }
 
-    pub(super) fn position(self, immediate: bool, position: impl FnOnce() -> Position) {
+    pub(crate) fn position(self, immediate: bool, position: impl FnOnce() -> Position) {
         if let Some(parent) = self.parent {
             parent.report_scan(immediate, || {
                 let Position {
@@ -133,11 +133,11 @@ impl<'a> RemoteActivity<'a> {
         }
     }
 
-    pub(super) fn verifying(self, step: Step, total: Option<usize>) -> RemoteWork {
+    pub(crate) fn verifying(self, step: Step, total: Option<usize>) -> RemoteWork {
         self.begin(step, State::Running, total)
     }
 
-    pub(super) fn state_lock(self) -> RemoteWork {
+    pub(crate) fn state_lock(self) -> RemoteWork {
         self.begin(
             Step::ObserverState,
             State::Waiting(Wait::ObserverState),
@@ -145,7 +145,7 @@ impl<'a> RemoteActivity<'a> {
         )
     }
 
-    pub(super) async fn response<T, E>(
+    pub(crate) async fn response<T, E>(
         self,
         step: Step,
         response: impl Future<Output = Result<T, E>>,
@@ -201,20 +201,20 @@ impl<'a> RemoteActivity<'a> {
     }
 }
 
-pub(super) struct RemoteWork {
+pub(crate) struct RemoteWork {
     guard: Option<ActivityGuard>,
     unit: Option<Unit>,
     total: Option<usize>,
 }
 
 impl RemoteWork {
-    pub(super) fn advance(&self, completed: usize) {
+    pub(crate) fn advance(&self, completed: usize) {
         if let (Some(guard), Some(unit)) = (&self.guard, self.unit) {
             guard.report(|| Details::count(Progress::new(unit, completed, self.total)));
         }
     }
 
-    pub(super) fn complete(self, completed: usize) {
+    pub(crate) fn complete(self, completed: usize) {
         if let (Some(guard), Some(unit)) = (&self.guard, self.unit) {
             guard.transition(State::Running, || {
                 Details::count(Progress::new(unit, completed, self.total))
@@ -223,7 +223,7 @@ impl RemoteWork {
         self.finish(true);
     }
 
-    pub(super) fn finish(self, succeeded: bool) {
+    pub(crate) fn finish(self, succeeded: bool) {
         if let Some(guard) = self.guard {
             guard.finish(if succeeded {
                 State::Complete

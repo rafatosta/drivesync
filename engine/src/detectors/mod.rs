@@ -2,7 +2,7 @@
 
 pub(crate) mod activity;
 mod context;
-mod observation;
+pub(crate) mod observation;
 
 use activity::{ActivityChannel, ActivityGuard, Details, Origin, Phase, Scope, State, Wait};
 #[cfg(test)]

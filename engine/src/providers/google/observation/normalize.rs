@@ -34,7 +34,7 @@ pub(super) fn observation(
         .map(|id| RemoteId(id.0))
         .filter(|id| !id.0.is_empty())
         .ok_or(RemoteObserverError::IncompleteCoverage)?;
-    let observed_at = super::super::super::scanner::now();
+    let observed_at = crate::detectors::observation::scanner::now();
     let nonbinary = file
         .mime_type
         .as_ref()
@@ -156,7 +156,7 @@ pub(super) fn missing(id: RemoteId, config: &RemoteObserverConfig) -> RemoteObse
         modified_time: Evidence::NotCollected,
         trashed: Evidence::NotCollected,
         capabilities: Evidence::Unavailable,
-        observed_at: super::super::super::scanner::now(),
+        observed_at: crate::detectors::observation::scanner::now(),
         coverage: ObservationCoverage::Complete,
         page_token: None,
         event: None,

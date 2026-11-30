@@ -16,6 +16,7 @@ mod models;
 mod mutations;
 mod oauth;
 mod oauth_models;
+pub(crate) mod observation;
 mod reads;
 mod resources;
 mod uploads;

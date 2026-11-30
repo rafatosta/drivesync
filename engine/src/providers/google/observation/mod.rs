@@ -1,7 +1,9 @@
 //! Google read-only observation with incremental file evidence and scoped recovery.
 mod normalize;
-use super::activity::{Collection, Position, Recovery, RemoteActivity, Step};
-use super::{interfaces::*, models::*};
+use crate::detectors::observation::remote::activity::{
+    Collection, Position, Recovery, RemoteActivity, Step,
+};
+use crate::detectors::observation::remote::{interfaces::*, models::*};
 use crate::detectors::observation::{ObservationCoverage, RemoteObservation};
 use crate::{models::*, providers::google::*};
 use std::{
@@ -160,11 +162,6 @@ impl RemoteObserver for GoogleObserver {
             tokio::pin!(work);
             tokio::select! {biased;_=cancelled(cancel)=>Err(RemoteObserverError::Cancelled),result=&mut work=>result}
         })
-    }
-}
-pub(crate) async fn cancelled(token: &CancellationToken) {
-    while !token.is_cancelled() {
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
 }
 impl GoogleObserver {
@@ -432,7 +429,7 @@ impl GoogleObserver {
                         .enumerate()
                         .map(|(index, mut value)| {
                             // A drained change feed proves unchanged known metadata up to this checkpoint.
-                            value.observed_at = super::super::scanner::now();
+                            value.observed_at = crate::detectors::observation::scanner::now();
                             value.page_token = state.cursor.clone();
                             value.event.as_mut().unwrap().observed_at = value.observed_at;
                             if value

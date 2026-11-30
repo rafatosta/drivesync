@@ -7,12 +7,7 @@ use super::{
     observation::models::{CaptureEntries, ScopeCapture},
     observation::{
         local::LocalObserver,
-        remote::{
-            activity::RemoteActivity,
-            google::{cancelled, GoogleObserverProvider, GoogleObserverSession},
-            interfaces::*,
-            models::*,
-        },
+        remote::{activity::RemoteActivity, interfaces::*, models::*},
         scanner::{ScanError, Scanner},
         Observation, ObservationCoverage,
     },
@@ -23,7 +18,10 @@ use crate::{
     activity::CorrelationReference,
     models::*,
     orchestrator::{OrchestratorConfig, OrchestratorHandle},
-    providers::google::GoogleDriveClient,
+    providers::google::{
+        observation::{GoogleObserverProvider, GoogleObserverSession},
+        GoogleDriveClient,
+    },
     synchronization::{SynchronizationIssue, SynchronizationIssueKind, SynchronizationWait},
 };
 use std::{

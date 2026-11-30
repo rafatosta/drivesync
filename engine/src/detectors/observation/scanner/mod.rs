@@ -735,4 +735,4 @@ fn access(path: &StdPath, mode: i32) -> Evidence<bool> {
 }
 
 #[cfg(test)]
-pub(in crate::detectors) mod tests;
+pub(crate) mod tests;

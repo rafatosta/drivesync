@@ -151,7 +151,7 @@ fn finish_record(
 
 /// Per-Orchestrator latest-state mailbox. Producers never take the public watch lock.
 /// The supervisor only holds this lock while taking changed slots; no callbacks run under it.
-pub(super) struct ActivityChannel {
+pub(crate) struct ActivityChannel {
     scope: Scope,
     session: u64,
     latest: Mutex<Latest>,
@@ -159,14 +159,14 @@ pub(super) struct ActivityChannel {
 }
 
 impl ActivityChannel {
-    pub(super) fn new(scope: Scope) -> Arc<Self> {
+    pub(crate) fn new(scope: Scope) -> Arc<Self> {
         Self::with_diagnostics(
             scope,
             std::env::var_os("DRIVESYNC_TRACE_DETECTORS").is_some_and(|value| value == "1"),
         )
     }
 
-    pub(super) fn with_diagnostics(scope: Scope, enabled: bool) -> Arc<Self> {
+    pub(crate) fn with_diagnostics(scope: Scope, enabled: bool) -> Arc<Self> {
         static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
         let diagnostics = enabled.then(|| Box::new(Diagnostics::new(&scope)));
         Arc::new(Self {
@@ -180,7 +180,7 @@ impl ActivityChannel {
         })
     }
 
-    pub(super) fn open(self: &Arc<Self>, source: Source) -> ActivitySession {
+    pub(crate) fn open(self: &Arc<Self>, source: Source) -> ActivitySession {
         let (generation, cleared) = {
             let mut latest = self.latest.lock().unwrap();
             let generation = latest.next_id();
@@ -220,7 +220,7 @@ impl ActivityChannel {
         }
     }
 
-    pub(super) fn inbox(self: &Arc<Self>) -> ActivityInbox {
+    pub(crate) fn inbox(self: &Arc<Self>) -> ActivityInbox {
         ActivityInbox(self.clone())
     }
 

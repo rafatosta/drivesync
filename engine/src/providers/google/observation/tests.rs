@@ -1078,6 +1078,6 @@ async fn benchmark_remote_capture_with_optional_activity() {
         "remote pages={page_count} items={} observed={observed} duration={:?} {}",
         result.observations.len(),
         start.elapsed(),
-        super::super::super::scanner::tests::peak_memory()
+        crate::detectors::observation::scanner::tests::peak_memory()
     );
 }

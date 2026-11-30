@@ -407,7 +407,7 @@ fn benchmark_checksum_with_optional_activity() {
     );
 }
 
-pub(in crate::detectors) fn peak_memory() -> String {
+pub(crate) fn peak_memory() -> String {
     std::fs::read_to_string("/proc/self/status")
         .unwrap()
         .lines()
