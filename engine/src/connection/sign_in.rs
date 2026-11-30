@@ -391,9 +391,18 @@ async fn callback(listener: &TcpListener, redirect: &str, state: &str) -> Engine
             .ok()
             .flatten();
         let response = if result.is_some() {
-            "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 32\r\nConnection: close\r\n\r\nYou may now return to DriveSync."
+            // This link only activates the application; OAuth stays on loopback.
+            let scheme = match option_env!("DRIVESYNC_APP_ID") {
+                Some("com.rtosta.DriveSync") => "drivesync",
+                _ => "drivesync-devel",
+            };
+            let body = include_str!("return_to_app.html").replace("{{scheme}}", scheme);
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\nConnection: close\r\n\r\n{}",
+                body.len(), body
+            )
         } else {
-            "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()
         };
         let _ = tokio::time::timeout(
             Duration::from_secs(2),

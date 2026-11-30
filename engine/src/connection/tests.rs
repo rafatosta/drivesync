@@ -159,9 +159,18 @@ async fn valid_callback_persists_via_accounts_and_pkce_stays_internal() {
             .finish_google_sign_in(FinishGoogleSignInRequest { connection_id: id })
             .await
     });
-    assert!(Fixture::callback(&begin, None)
-        .await
-        .starts_with("HTTP/1.1 200"));
+    let response = Fixture::callback(&begin, None).await;
+    assert!(response.starts_with("HTTP/1.1 200"));
+    assert!(response.contains("Content-Type: text/html; charset=utf-8"));
+    let scheme = match option_env!("DRIVESYNC_APP_ID") {
+        Some("com.rtosta.DriveSync") => "drivesync",
+        _ => "drivesync-devel",
+    };
+    assert!(response.contains(&format!("href=\"{scheme}://return\"")));
+    assert!(!response.contains("synthetic-code"));
+    assert!(!response.contains(&params["state"]));
+    let (headers, body) = response.split_once("\r\n\r\n").unwrap();
+    assert!(headers.contains(&format!("Content-Length: {}\r\n", body.len())));
     let result = finish.await.unwrap().unwrap();
     assert!(result.created);
     assert_eq!(result.account.provider_user_id, "stable-user");

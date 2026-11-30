@@ -32,6 +32,8 @@ pub(crate) fn install_startup(
     let weak_window = window.downgrade();
     let weak_toasts = toasts.downgrade();
     app.connect_command_line(move |app, command| {
+        // A desktop URI launch is forwarded to this primary instance just like
+        // a manual launch. URI contents never participate in authentication.
         let hidden = command.options_dict().contains("background");
         if !hidden {
             app.activate();
