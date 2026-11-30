@@ -242,6 +242,10 @@ impl AccountStatus {
         let attention = row(&gettext("Attention required"));
         let details = gtk::Button::with_label(&gettext("Synchronization details"));
         details.set_valign(gtk::Align::Center);
+        details.set_halign(gtk::Align::Center);
+        details.add_css_class("suggested-action");
+        details.set_visible(false);
+        body.append(&details);
 
         let group = adw::PreferencesGroup::new();
         group.add(&attention);
@@ -252,8 +256,6 @@ impl AccountStatus {
         for w in [&active.widget, &pending.widget, &group, &recent.widget] {
             widget.append(w);
         }
-        details.set_halign(gtk::Align::Center);
-        widget.append(&details);
         Self {
             widget,
             title,
@@ -273,6 +275,8 @@ impl AccountStatus {
         }
     }
     fn render_summary(&self, state: &State, activity: Option<&card::CardText>) {
+        self.details
+            .set_visible(state.summary == Summary::NeedsAttention || state.attention.required());
         let set = |label: &gtk::Label, text: &str| {
             let line = if text.is_empty() {
                 "\u{a0}".into()

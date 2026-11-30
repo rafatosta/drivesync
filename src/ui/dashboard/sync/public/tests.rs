@@ -333,3 +333,45 @@ fn public_card_visual_fixture() {
 
     window.close();
 }
+
+#[test]
+#[ignore = "Requires GTK display"]
+fn attention_details_button_is_inside_card_and_only_visible_for_issues() {
+    adw::init().unwrap();
+    let card = AccountStatus::new();
+    let summary = card.widget.first_child().unwrap();
+    assert!(card.details.is_ancestor(&summary));
+    assert!(!card.details.is_visible());
+    let mut state = State {
+        functional: Functional::Converged,
+        lifecycle: Lifecycle::Active,
+        operational: Operational::Idle,
+        convergence: Convergence::Confirmed,
+        available: true,
+        attention: Attention::default(),
+        summary: Summary::Synchronized,
+    };
+    for summary in [
+        Summary::Synchronized,
+        Summary::Checking,
+        Summary::Unavailable,
+    ] {
+        state.summary = summary;
+        card.render_summary(&state, None);
+        assert!(!card.details.is_visible());
+    }
+    state.summary = Summary::NeedsAttention;
+    card.render_summary(&state, None);
+    assert!(card.details.is_visible());
+    state.summary = Summary::Synchronizing;
+    state.attention.conflicts = 1;
+    card.render_summary(&state, None);
+    assert!(card.details.is_visible());
+    state.attention = Attention::default();
+    state.attention.failures = 1;
+    card.render_summary(&state, None);
+    assert!(card.details.is_visible());
+    state.attention = Attention::default();
+    card.render_summary(&state, None);
+    assert!(!card.details.is_visible());
+}
