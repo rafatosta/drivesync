@@ -266,6 +266,7 @@ impl Filesystem {
         &self,
         expected: &LocalState,
         scope: &SyncRootId,
+        provider: &crate::ProviderId,
     ) -> Result<(), OperatorError> {
         use crate::detectors::{verify_local_scope, LocalVerification};
         self.validate_root()?;
@@ -273,6 +274,7 @@ impl Filesystem {
         let entries = verify_local_scope(
             self.absolute.clone(),
             scope.clone(),
+            provider,
             LocalVerification::Once,
         )
         .map_err(|_| stale())?;

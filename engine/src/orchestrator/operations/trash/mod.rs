@@ -56,8 +56,11 @@ impl PersistingOperator {
             {
                 return Err(filesystem::stale());
             }
-            self.filesystem
-                .confirm_missing_incarnation(&r.local, &self.config.sync_root_id)?;
+            self.filesystem.confirm_missing_incarnation(
+                &r.local,
+                &self.config.sync_root_id,
+                &self.config.provider_id,
+            )?;
         } else {
             let mut expected = remote.clone();
             expected.state = FileState::Absent;

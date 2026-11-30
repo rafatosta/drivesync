@@ -846,8 +846,12 @@ impl GoogleOperator {
                             .await
                             .map_err(OperatorError::uncertain)?;
                     }
-                    fs.confirm_missing_incarnation(&r.local, &config.sync_root_id)
-                        .map_err(OperatorError::uncertain)?;
+                    fs.confirm_missing_incarnation(
+                        &r.local,
+                        &config.sync_root_id,
+                        &config.provider_id,
+                    )
+                    .map_err(OperatorError::uncertain)?;
                 }
                 after
             }

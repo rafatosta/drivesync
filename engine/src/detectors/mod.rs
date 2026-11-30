@@ -126,13 +126,14 @@ pub(crate) enum LocalVerification {
 pub(crate) fn verify_local_scope(
     root: crate::models::Path,
     scope: crate::models::SyncRootId,
+    provider: &crate::ProviderId,
     verification: LocalVerification,
 ) -> Result<std::collections::BTreeMap<crate::models::Path, observation::LocalObservation>, ()> {
     use observation::{
         remote::interfaces::CancellationToken,
         scanner::{ScanIssueKind, Scanner},
     };
-    let mut scanner = Scanner::open(root, scope).map_err(|_| ())?;
+    let mut scanner = Scanner::open(root, scope, provider).map_err(|_| ())?;
     let cancellation = CancellationToken::new();
     loop {
         let scan = scanner.scan(&cancellation).map_err(|_| ())?;

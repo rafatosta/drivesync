@@ -358,6 +358,7 @@ impl PersistingOperator {
             verify_local_scope(
                 self.config.local_root.clone(),
                 self.config.sync_root_id.clone(),
+                &self.config.provider_id,
                 LocalVerification::ExpandLimit,
             )
             .map_err(|_| filesystem::stale())
@@ -405,6 +406,7 @@ impl PersistingOperator {
             verify_local_scope(
                 self.config.local_root.clone(),
                 self.config.sync_root_id.clone(),
+                &self.config.provider_id,
                 LocalVerification::ExpandLimit,
             )
             .map_err(|_| filesystem::stale())

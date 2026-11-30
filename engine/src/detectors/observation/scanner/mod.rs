@@ -4,7 +4,7 @@ mod watch;
 
 use super::{remote::interfaces::CancellationToken, LocalObservation, ObservationCoverage};
 use crate::models::*;
-use sha2::{Digest, Sha256};
+use crate::providers::ContentStrategy;
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
@@ -63,6 +63,7 @@ pub(crate) struct ScanResult {
 pub(crate) struct Scanner {
     progress: Option<activity::Reporter>,
     traversal: Cell<activity::Traversal>,
+    strategy: ContentStrategy,
     root: File,
     absolute: PathBuf,
     sync_root_id: SyncRootId,
@@ -102,8 +103,13 @@ fn root(path: &StdPath) -> Result<File, ScanError> {
 }
 impl Scanner {
     /// Opens each root component without following symlinks, and pins its identity.
-    pub(crate) fn open(path: PathBuf, sync_root_id: SyncRootId) -> Result<Self, ScanError> {
+    pub(crate) fn open(
+        path: PathBuf,
+        sync_root_id: SyncRootId,
+        provider: &ProviderId,
+    ) -> Result<Self, ScanError> {
         Ok(Self {
+            strategy: ContentStrategy::for_provider(provider).ok_or(ScanError::Unavailable)?,
             progress: None,
             traversal: Cell::default(),
             root: root(&path)?,
@@ -490,14 +496,21 @@ impl Scanner {
         let mut checksum = Evidence::NotApplicable;
         let mut can_read = Evidence::NotApplicable;
         if kind == FileKind::Regular {
-            match hash(&anchored, meta, previous, cancel, |event| match event {
-                HashProgress::Reused => self.count(|counts| counts.hashes_reused += 1),
-                HashProgress::Start(total) => {
-                    self.emit(activity::Event::ChecksumStart { path, total })
-                }
-                HashProgress::Bytes(bytes) => self.emit(activity::Event::ChecksumBytes(bytes)),
-                HashProgress::End(result) => self.emit(activity::Event::ChecksumEnd(result)),
-            }) {
+            match hash(
+                self.strategy,
+                &anchored,
+                meta,
+                previous,
+                cancel,
+                |event| match event {
+                    HashProgress::Reused => self.count(|counts| counts.hashes_reused += 1),
+                    HashProgress::Start(total) => {
+                        self.emit(activity::Event::ChecksumStart { path, total })
+                    }
+                    HashProgress::Bytes(bytes) => self.emit(activity::Event::ChecksumBytes(bytes)),
+                    HashProgress::End(result) => self.emit(activity::Event::ChecksumEnd(result)),
+                },
+            ) {
                 Ok(verified) => {
                     checksum = Evidence::Known(verified.digest.clone());
                     verified_hash = Some(verified);
@@ -608,6 +621,7 @@ enum HashProgress {
 }
 
 fn hash(
+    strategy: ContentStrategy,
     path: &StdPath,
     expected: &std::fs::Metadata,
     previous: Option<&CachedHash>,
@@ -642,7 +656,7 @@ fn hash(
             digest: if before.len() >= crate::activity::HASH_PROGRESS_MIN {
                 let total = before.len();
                 progress(HashProgress::Start(total));
-                let result = digest(&mut file, cancel, |bytes| {
+                let result = digest(strategy, &mut file, cancel, |bytes| {
                     progress(HashProgress::Bytes(bytes))
                 });
                 progress(HashProgress::End(
@@ -650,7 +664,7 @@ fn hash(
                 ));
                 result?
             } else {
-                digest(&mut file, cancel, |_| {})?
+                digest(strategy, &mut file, cancel, |_| {})?
             },
             checked: Instant::now(),
         },
@@ -686,12 +700,13 @@ fn cacheable(file: &File) -> bool {
 }
 
 fn digest(
+    strategy: ContentStrategy,
     file: &mut File,
     cancel: &CancellationToken,
     progress: impl Fn(u64),
 ) -> Result<Checksum, ScanError> {
     let _sample = crate::performance::Sample::begin("local_sha256");
-    let mut hash = Sha256::new();
+    let mut hash = strategy.start();
     let mut buffer = [0; 65536];
     let mut bytes = 0;
     loop {
@@ -706,10 +721,7 @@ fn digest(
         bytes += count as u64;
         progress(bytes);
     }
-    Ok(Checksum {
-        algorithm: "sha256".into(),
-        value: format!("{:x}", hash.finalize()),
-    })
+    Ok(hash.finish())
 }
 
 fn access(path: &StdPath, mode: i32) -> Evidence<bool> {

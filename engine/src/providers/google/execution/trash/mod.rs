@@ -14,7 +14,7 @@ impl GoogleOperator {
         }
         self.trash_root(config, session).await?;
         if r.operation.action == OperationAction::TrashRemote {
-            fs.confirm_missing_incarnation(&r.local, &config.sync_root_id)?;
+            fs.confirm_missing_incarnation(&r.local, &config.sync_root_id, &config.provider_id)?;
         } else {
             fs.check(&r.local)?;
         }
@@ -133,7 +133,11 @@ impl GoogleOperator {
                 || remote.size != record.remote.size
                 || !matches!((&remote.version,&record.remote.version),(Evidence::Known(a),Evidence::Known(b)) if a>b)
                 || fs
-                    .confirm_missing_incarnation(&record.local, &config.sync_root_id)
+                    .confirm_missing_incarnation(
+                        &record.local,
+                        &config.sync_root_id,
+                        &config.provider_id,
+                    )
                     .is_err()
             {
                 return unknown();

@@ -331,6 +331,7 @@ async fn local(worker: Arc<SourceWorker>) {
         if observer.is_none() {
             let path = config.roots.local_root.clone();
             let root_id = config.sync_root_id.clone();
+            let provider = config.provider_id.clone();
             let initialization = activity.child(
                 Phase::Initialize,
                 State::Waiting(Wait::Worker),
@@ -338,7 +339,7 @@ async fn local(worker: Arc<SourceWorker>) {
             );
             let scanner = tokio::task::spawn_blocking(move || {
                 initialization.transition(State::Running, Details::default);
-                let result = Scanner::open(path, root_id);
+                let result = Scanner::open(path, root_id, &provider);
                 initialization.finish(if result.is_ok() {
                     State::Complete
                 } else {

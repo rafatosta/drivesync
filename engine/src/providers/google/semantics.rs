@@ -42,3 +42,25 @@ pub(crate) fn kind(mime: &str) -> RemoteKind {
         _ => RemoteKind::Binary,
     }
 }
+
+pub(crate) struct ContentDigest(sha2::Sha256);
+
+impl ContentDigest {
+    pub(crate) fn start() -> Self {
+        use sha2::Digest;
+        Self(sha2::Sha256::new())
+    }
+
+    pub(crate) fn update(&mut self, bytes: &[u8]) {
+        use sha2::Digest;
+        self.0.update(bytes);
+    }
+
+    pub(crate) fn finish(self) -> Checksum {
+        use sha2::Digest;
+        Checksum {
+            algorithm: "sha256".into(),
+            value: format!("{:x}", self.0.finalize()),
+        }
+    }
+}

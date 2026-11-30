@@ -178,7 +178,12 @@ async fn assert_initial_download(
         reconciliation: Default::default(),
         retries: Default::default(),
     };
-    let scanner = Scanner::open(config.local_root.clone(), config.sync_root_id.clone()).unwrap();
+    let scanner = Scanner::open(
+        config.local_root.clone(),
+        config.sync_root_id.clone(),
+        &crate::ProviderId("google".into()),
+    )
+    .unwrap();
     let epoch = worker.capture_epoch.clone();
     let capture = |generation, entries| {
         Observation::Capture(Box::new(ScopeCapture {

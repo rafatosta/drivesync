@@ -1,4 +1,5 @@
 use super::*;
+use sha2::{Digest, Sha256};
 use std::{
     os::unix::fs::symlink,
     sync::atomic::{AtomicU64, Ordering},
@@ -38,10 +39,14 @@ fn scanner_preserves_bytes_hashes_and_ignores_internal_artifacts_without_followi
     let bytes = PathBuf::from(OsString::from_vec(vec![0xff]));
     std::fs::write(s.0.join(&bytes), b"bytes").unwrap();
     symlink("/etc", s.0.join("link")).unwrap();
-    let scan = Scanner::open(s.0.clone(), SyncRootId("scope".into()))
-        .unwrap()
-        .scan(&CancellationToken::new())
-        .unwrap();
+    let scan = Scanner::open(
+        s.0.clone(),
+        SyncRootId("scope".into()),
+        &crate::ProviderId("google".into()),
+    )
+    .unwrap()
+    .scan(&CancellationToken::new())
+    .unwrap();
     assert_eq!(scan.coverage, ObservationCoverage::Complete);
     assert!(
         matches!(&scan.entries[&PathBuf::from("nested/file")].capabilities, Evidence::Known(c) if c.can_rename == Evidence::Known(true))
@@ -71,7 +76,12 @@ fn cancellation_limits_and_replaced_roots_never_report_complete() {
     let s = Sandbox::new();
     std::fs::write(s.0.join("one"), b"a").unwrap();
     std::fs::write(s.0.join("two"), b"b").unwrap();
-    let mut scanner = Scanner::open(s.0.clone(), SyncRootId("scope".into())).unwrap();
+    let mut scanner = Scanner::open(
+        s.0.clone(),
+        SyncRootId("scope".into()),
+        &crate::ProviderId("google".into()),
+    )
+    .unwrap();
     scanner.max_items = 1;
     let scan = scanner.scan(&CancellationToken::new()).unwrap();
     assert_eq!(scan.coverage, ObservationCoverage::Partial);
@@ -86,7 +96,12 @@ fn cancellation_limits_and_replaced_roots_never_report_complete() {
     let moved = s.0.join("moved");
     let original = s.0.join("root");
     std::fs::create_dir(&original).unwrap();
-    let scanner = Scanner::open(original.clone(), SyncRootId("scope".into())).unwrap();
+    let scanner = Scanner::open(
+        original.clone(),
+        SyncRootId("scope".into()),
+        &crate::ProviderId("google".into()),
+    )
+    .unwrap();
     std::fs::rename(&original, &moved).unwrap();
     std::fs::create_dir(&original).unwrap();
     assert!(matches!(
@@ -104,10 +119,14 @@ fn denied_content_is_explicit_and_cannot_be_a_complete_snapshot() {
     let s = Sandbox::new();
     std::fs::write(s.0.join("denied"), b"private").unwrap();
     std::fs::set_permissions(s.0.join("denied"), std::fs::Permissions::from_mode(0o000)).unwrap();
-    let scan = Scanner::open(s.0.clone(), SyncRootId("scope".into()))
-        .unwrap()
-        .scan(&CancellationToken::new())
-        .unwrap();
+    let scan = Scanner::open(
+        s.0.clone(),
+        SyncRootId("scope".into()),
+        &crate::ProviderId("google".into()),
+    )
+    .unwrap()
+    .scan(&CancellationToken::new())
+    .unwrap();
     assert_eq!(scan.coverage, ObservationCoverage::Partial);
     assert_eq!(
         scan.entries[&PathBuf::from("denied")].checksum,
@@ -151,7 +170,12 @@ fn large_tree(activity: Option<&crate::detectors::activity::ActivityGuard>) {
         std::fs::write(s.0.join(format!("file-{n:06}")), []).unwrap();
     }
     println!("created {count} files in {:?}", create.elapsed());
-    let mut scanner = Scanner::open(s.0.clone(), SyncRootId("large-tree".into())).unwrap();
+    let mut scanner = Scanner::open(
+        s.0.clone(),
+        SyncRootId("large-tree".into()),
+        &crate::ProviderId("google".into()),
+    )
+    .unwrap();
     let started = std::time::Instant::now();
     let partial = scale_scan(&mut scanner, activity);
     assert_eq!(partial.coverage, ObservationCoverage::Partial);
@@ -202,7 +226,12 @@ fn hashes_are_reused_only_for_stable_native_file_evidence() {
     let key = StdPath::new("file");
     let cancel = CancellationToken::new();
     std::fs::write(&path, b"abc").unwrap();
-    let scanner = Scanner::open(sandbox.0.clone(), SyncRootId("cache".into())).unwrap();
+    let scanner = Scanner::open(
+        sandbox.0.clone(),
+        SyncRootId("cache".into()),
+        &crate::ProviderId("google".into()),
+    )
+    .unwrap();
     let scan = || scanner.scan(&cancel).unwrap().entries[key].checksum.clone();
     let cached = || scanner.hashes.borrow().get(key).unwrap().clone();
 
@@ -240,7 +269,12 @@ fn partial_scans_do_not_carry_hash_evidence_into_recovery() {
     std::fs::write(sandbox.0.join("a"), b"abc").unwrap();
     std::fs::write(sandbox.0.join("b"), b"xyz").unwrap();
     let cancel = CancellationToken::new();
-    let mut scanner = Scanner::open(sandbox.0.clone(), SyncRootId("cache".into())).unwrap();
+    let mut scanner = Scanner::open(
+        sandbox.0.clone(),
+        SyncRootId("cache".into()),
+        &crate::ProviderId("google".into()),
+    )
+    .unwrap();
     assert_eq!(
         scanner.scan(&cancel).unwrap().coverage,
         ObservationCoverage::Complete
@@ -261,7 +295,12 @@ fn native_events_recheck_dirty_files_and_rebuild_on_directory_changes() {
     std::fs::write(sandbox.0.join("folder/a"), b"before").unwrap();
     std::fs::write(sandbox.0.join("b"), b"stable").unwrap();
     let cancel = CancellationToken::new();
-    let scanner = Scanner::open(sandbox.0.clone(), SyncRootId("watched".into())).unwrap();
+    let scanner = Scanner::open(
+        sandbox.0.clone(),
+        SyncRootId("watched".into()),
+        &crate::ProviderId("google".into()),
+    )
+    .unwrap();
     let initial = scanner.poll(None, &cancel).unwrap();
     let started = || scanner.watcher.borrow().as_ref().unwrap().started;
     let original_watch = started();
@@ -314,7 +353,12 @@ fn large_checksum_reports_each_read_before_eof_and_can_be_cancelled_during_hashi
         .unwrap()
         .set_len(total)
         .unwrap();
-    let mut scanner = Scanner::open(sandbox.0.clone(), SyncRootId("scope".into())).unwrap();
+    let mut scanner = Scanner::open(
+        sandbox.0.clone(),
+        SyncRootId("scope".into()),
+        &crate::ProviderId("google".into()),
+    )
+    .unwrap();
     let observed = Arc::new(Mutex::new(Vec::new()));
     let progress = observed.clone();
     scanner.set_progress(Some(Box::new(move |event| match event {
@@ -392,7 +436,12 @@ fn benchmark_checksum_with_optional_activity() {
         Details::default(),
     );
     let observed = std::env::var_os("DRIVESYNC_BENCH_ACTIVITY").is_some_and(|value| value == "1");
-    let mut scanner = Scanner::open(sandbox.0.clone(), scope).unwrap();
+    let mut scanner = Scanner::open(
+        sandbox.0.clone(),
+        scope,
+        &crate::ProviderId("google".into()),
+    )
+    .unwrap();
     let start = Instant::now();
     let result = scale_scan(&mut scanner, observed.then_some(&guard));
     assert_eq!(result.coverage, ObservationCoverage::Complete);

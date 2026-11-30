@@ -10,8 +10,14 @@ fn kind(observation: &Observation) -> ObservationKind {
 fn initial_snapshot_and_continuous_edits_removals_and_renames_are_facts_only() {
     let s = Sandbox::new();
     std::fs::write(s.0.join("file"), b"original").unwrap();
-    let mut observer =
-        LocalObserver::new(Scanner::open(s.0.clone(), SyncRootId("scope".into())).unwrap());
+    let mut observer = LocalObserver::new(
+        Scanner::open(
+            s.0.clone(),
+            SyncRootId("scope".into()),
+            &crate::ProviderId("google".into()),
+        )
+        .unwrap(),
+    );
     let token = CancellationToken::new();
     let (first, _) = observer.poll(&token, None).unwrap();
     assert_eq!(kind(&first[0]), ObservationKind::Snapshot);
@@ -32,8 +38,14 @@ fn initial_snapshot_and_continuous_edits_removals_and_renames_are_facts_only() {
 fn failed_round_keeps_previous_snapshot_and_recovery_republishes_evidence() {
     let s = Sandbox::new();
     std::fs::write(s.0.join("file"), b"original").unwrap();
-    let mut observer =
-        LocalObserver::new(Scanner::open(s.0.clone(), SyncRootId("scope".into())).unwrap());
+    let mut observer = LocalObserver::new(
+        Scanner::open(
+            s.0.clone(),
+            SyncRootId("scope".into()),
+            &crate::ProviderId("google".into()),
+        )
+        .unwrap(),
+    );
     let token = CancellationToken::new();
     observer.poll(&token, None).unwrap();
     let cancelled = CancellationToken::new();
@@ -47,8 +59,14 @@ fn failed_round_keeps_previous_snapshot_and_recovery_republishes_evidence() {
 fn absence_is_emitted_only_after_a_complete_recovery_round() {
     let s = Sandbox::new();
     std::fs::write(s.0.join("file"), b"original").unwrap();
-    let mut observer =
-        LocalObserver::new(Scanner::open(s.0.clone(), SyncRootId("scope".into())).unwrap());
+    let mut observer = LocalObserver::new(
+        Scanner::open(
+            s.0.clone(),
+            SyncRootId("scope".into()),
+            &crate::ProviderId("google".into()),
+        )
+        .unwrap(),
+    );
     let token = CancellationToken::new();
     observer.poll(&token, None).unwrap();
     let failed = CancellationToken::new();
