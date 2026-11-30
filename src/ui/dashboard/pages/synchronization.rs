@@ -45,6 +45,7 @@ pub(super) fn global(context: &Context) -> adw::PreferencesGroup {
 #[derive(Clone)]
 pub(super) struct SynchronizationView {
     pub widget: gtk::Box,
+    pub problem_indicator: gtk::Image,
     card: AccountStatus,
     pub history: crate::ui::dashboard::sync::recent_activity::RecentActivityList,
     pub history_visible: Rc<Cell<bool>>,
@@ -64,6 +65,7 @@ impl SynchronizationView {
         widget.set_visible(false);
         Self {
             widget,
+            problem_indicator: card.problem_indicator.clone(),
             card,
             history: crate::ui::dashboard::sync::recent_activity::RecentActivityList::new(),
             history_visible: Rc::default(),
@@ -82,6 +84,7 @@ impl SynchronizationView {
         navigation: &adw::NavigationView,
         account: Option<&Account>,
     ) {
+        self.problem_indicator.set_visible(false);
         self.generation.set(self.generation.get().wrapping_add(1));
         self.history_task.abort();
         self.history.clear();
@@ -216,6 +219,7 @@ impl SynchronizationView {
                     }
                 }
                 let Some(next) = cursor.changed().await else {
+                    card.problem_indicator.set_visible(false);
                     if let Some(widget) = widget.upgrade() {
                         widget.set_visible(false);
                     }

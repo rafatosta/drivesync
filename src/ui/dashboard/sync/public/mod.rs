@@ -146,6 +146,7 @@ pub struct AccountStatus {
     pending: Rows<usize>,
     attention: adw::ActionRow,
     pub details: gtk::Button,
+    pub problem_indicator: gtk::Image,
 }
 impl AccountStatus {
     #[cfg(test)]
@@ -154,6 +155,14 @@ impl AccountStatus {
     }
     pub fn new() -> Self {
         let widget = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        let problem_indicator = gtk::Image::from_icon_name("dialog-warning-symbolic");
+        problem_indicator.set_widget_name("dashboard-sync-problems");
+        problem_indicator.add_css_class("warning");
+        problem_indicator.set_tooltip_text(Some(&gettext("Attention required")));
+        problem_indicator.update_property(&[gtk::accessible::Property::Label(&gettext(
+            "Attention required",
+        ))]);
+        problem_indicator.set_visible(false);
         let card = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(12)
@@ -276,10 +285,13 @@ impl AccountStatus {
             pending,
             attention,
             details,
+            problem_indicator,
         }
     }
     fn render_summary(&self, state: &State, activity: Option<&card::CardText>) {
         let needs_details = state.summary == Summary::NeedsAttention;
+        self.problem_indicator
+            .set_visible(needs_details || state.attention.required());
         self.details.set_visible(needs_details);
         self.progress_content
             .set_opacity(if needs_details { 0.0 } else { 1.0 });

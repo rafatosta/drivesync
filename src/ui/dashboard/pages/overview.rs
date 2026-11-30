@@ -112,6 +112,7 @@ fn build_with_accounts(
         .sync_create()
         .build();
     header.pack_end(&activities);
+    header.pack_end(&synchronization.problem_indicator);
     synchronization.history.use_sidebar_style();
     synchronization
         .history_visible

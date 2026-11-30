@@ -390,3 +390,40 @@ fn attention_details_button_only_appears_after_synchronization_stops() {
     assert!(!card.details.is_visible());
     assert_eq!(card.progress_content.opacity(), 1.0);
 }
+
+#[test]
+#[ignore = "Requires GTK display"]
+fn header_problem_indicator_is_independent_of_card_visibility_and_operation_state() {
+    adw::init().unwrap();
+    let card = AccountStatus::new();
+    let header = adw::HeaderBar::new();
+    header.pack_end(&card.problem_indicator);
+    card.widget.set_visible(false);
+    let mut state = State {
+        functional: Functional::Synchronizing,
+        lifecycle: Lifecycle::Active,
+        operational: Operational::Working,
+        convergence: Convergence::Pending,
+        available: true,
+        attention: Attention::default(),
+        summary: Summary::Synchronizing,
+    };
+    card.render_summary(&state, None);
+    assert!(!card.problem_indicator.is_visible());
+    state.attention.conflicts = 1;
+    card.render_summary(&state, None);
+    assert!(card.problem_indicator.is_visible());
+    assert!(!card.details.is_visible());
+    assert!(card.problem_indicator.is_ancestor(&header));
+    state.attention = Attention::default();
+    state.attention.failures = 1;
+    card.render_summary(&state, None);
+    assert!(card.problem_indicator.is_visible());
+    state.summary = Summary::NeedsAttention;
+    card.render_summary(&state, None);
+    assert!(card.problem_indicator.is_visible());
+    state.attention = Attention::default();
+    state.summary = Summary::Synchronized;
+    card.render_summary(&state, None);
+    assert!(!card.problem_indicator.is_visible());
+}
