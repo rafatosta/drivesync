@@ -34,8 +34,13 @@ pub struct RenamePreview {
 }
 #[derive(Clone, Debug)]
 pub enum RenameState {
+    #[expect(dead_code, reason = "Reserved for the duplicate-name backend")]
     Editing,
     Running,
     Failed(String),
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "Reserved for the duplicate-name backend")
+    )]
     Succeeded,
 }

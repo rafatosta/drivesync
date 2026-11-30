@@ -36,40 +36,6 @@ pub(super) fn action(value: ActionKind) -> String {
         _ => "Synchronization activity",
     })
 }
-pub(super) fn stage(value: StepKind) -> String {
-    gettext(match value {
-        StepKind::Prepare => "Preparing",
-        StepKind::ReadInformation => "Reading information",
-        StepKind::ReadLocal => "Reading local files and folders",
-        StepKind::ReadRemote => "Reading Drive files and folders",
-        StepKind::ReadChanges => "Reading changes",
-        StepKind::CheckAccess => "Checking access",
-        StepKind::CheckIdentity => "Checking item identity",
-        StepKind::CheckDestination => "Checking destination",
-        StepKind::CheckPreconditions => "Checking requirements",
-        StepKind::Analyze => "Analyzing changes",
-        StepKind::PrepareTransfer => "Preparing transfer",
-        StepKind::Transfer => "Transferring content",
-        StepKind::Hash => "Calculating checksum",
-        StepKind::VerifyIntegrity => "Verifying integrity",
-        StepKind::Dispatch => "Starting operation",
-        StepKind::UpdateStatus => "Updating status",
-        StepKind::RequestObservation => "Requesting observation",
-        StepKind::Apply => "Applying changes",
-        StepKind::Publish => "Publishing changes",
-        StepKind::Persist => "Recording changes",
-        StepKind::Confirm => "Confirming changes",
-        StepKind::CheckPriorEffect => "Checking previous operation",
-        StepKind::Recover => "Recovering operation",
-        StepKind::ResolveParents => "Locating parent folders",
-        StepKind::AwaitConfirmation => "Waiting for confirmation",
-        StepKind::AwaitResource => "Waiting for resource",
-        StepKind::Compare => "Comparing items",
-        StepKind::Deliver => "Delivering observations",
-        StepKind::RollBack => "Reverting changes",
-        _ => "Processing",
-    })
-}
 pub(super) fn outcome(value: Outcome) -> String {
     gettext(match value {
         Outcome::Completed => "Completed",

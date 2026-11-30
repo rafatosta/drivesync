@@ -6,7 +6,6 @@ mod presentation;
 use adw::{gtk, prelude::*};
 use drivesync_engine::sync_view::*;
 use gettextrs::gettext;
-use presentation::*;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -19,12 +18,6 @@ fn label(style: &str) -> gtk::Label {
         .wrap_mode(gtk::pango::WrapMode::WordChar)
         .justify(gtk::Justification::Center)
         .build()
-}
-fn set(label: &gtk::Label, text: &str) {
-    if label.text() != text {
-        label.set_label(text);
-    }
-    label.set_visible(!text.is_empty());
 }
 fn subtitle(row: &adw::ActionRow, text: &str) {
     if row.subtitle().as_deref().unwrap_or("") != text {

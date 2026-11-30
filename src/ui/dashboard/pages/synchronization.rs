@@ -1,8 +1,5 @@
 //! One account cursor follows the shared page.
-use crate::{
-    application::Context,
-    ui::dashboard::sync::{controller::SubscriptionTask, public::AccountStatus},
-};
+use crate::{application::Context, ui::dashboard::sync::public::AccountStatus};
 use adw::{gtk, prelude::*};
 use drivesync_engine::{
     sync_view::{AccountView, Convergence, Lifecycle, Operational},
@@ -12,6 +9,28 @@ use std::{
     cell::{Cell, RefCell},
     rc::Rc,
 };
+
+/// Aborts a detached GLib future when its last UI owner is destroyed, even before realization.
+#[derive(Default)]
+struct SubscriptionTask(RefCell<Option<gtk::glib::JoinHandle<()>>>);
+impl SubscriptionTask {
+    fn abort(&self) {
+        if let Some(task) = self.0.borrow_mut().take() {
+            task.abort();
+        }
+    }
+    fn set(&self, task: gtk::glib::JoinHandle<()>) {
+        self.abort();
+        *self.0.borrow_mut() = Some(task);
+    }
+}
+impl Drop for SubscriptionTask {
+    fn drop(&mut self) {
+        if let Some(task) = self.0.get_mut().take() {
+            task.abort();
+        }
+    }
+}
 
 #[derive(Clone)]
 pub(super) struct SynchronizationView {
@@ -25,7 +44,6 @@ pub(super) struct SynchronizationView {
     audit: Rc<SubscriptionTask>,
     detail: Rc<SubscriptionTask>,
     generation: Rc<Cell<u64>>,
-    dialogs: Rc<RefCell<Vec<gtk::Window>>>,
     handler: Rc<RefCell<Option<gtk::glib::SignalHandlerId>>>,
 }
 impl SynchronizationView {
@@ -45,7 +63,6 @@ impl SynchronizationView {
             audit: Rc::default(),
             detail: Rc::default(),
             generation: Rc::default(),
-            dialogs: Rc::default(),
             handler: Rc::default(),
         }
     }
@@ -64,9 +81,6 @@ impl SynchronizationView {
         self.detail.abort();
         if let Some(id) = self.handler.take() {
             self.card.details.disconnect(id);
-        }
-        for dialog in self.dialogs.borrow_mut().drain(..) {
-            dialog.close();
         }
         let Some((account, engine)) = account.cloned().zip(context.engine.borrow().clone()) else {
             self.widget.set_visible(false);
@@ -106,15 +120,13 @@ impl SynchronizationView {
         self.handler
             .replace(Some(self.card.details.connect_clicked({
                 let nav = navigation.downgrade();
-                let dialogs = self.dialogs.clone();
                 let engine = engine.clone();
                 let account = account.clone();
                 let detail = self.detail.clone();
                 let generations = self.generation.clone();
                 move |_| {
-                    let (nav, dialogs, engine, account, generations) = (
+                    let (nav, engine, account, generations) = (
                         nav.clone(),
-                        dialogs.clone(),
                         engine.clone(),
                         account.clone(),
                         generations.clone(),
@@ -131,7 +143,6 @@ impl SynchronizationView {
                                     &engine,
                                     &account,
                                     (&view, status.as_ref()),
-                                    &dialogs,
                                 );
                             }
                         }

@@ -1,13 +1,8 @@
 //! Account-scoped synchronization problems and revision-bound conflict review.
 use super::{conflicts, duplicate_names};
-use crate::ui::dashboard::sync::{
-    backend::{map_status, pending_view},
-    models::AttentionAction,
-};
 use adw::{gtk, prelude::*};
 use drivesync_engine::{Account, Engine, SynchronizationIssueKind};
 use gettextrs::gettext;
-use std::{cell::RefCell, rc::Rc};
 
 pub(super) fn show(
     navigation: &adw::NavigationView,
@@ -17,7 +12,6 @@ pub(super) fn show(
         &drivesync_engine::sync_view::AccountView,
         Option<&drivesync_engine::SynchronizationStatus>,
     ),
-    dialogs: &Rc<RefCell<Vec<gtk::Window>>>,
 ) {
     if navigation
         .visible_page()
@@ -40,7 +34,7 @@ pub(super) fn show(
         content.add(&duplicate_names::build(occurrences, navigation));
     }
     let mut descriptions = Vec::new();
-    if let Some(snapshot) = status
+    if let Some(status) = status
         .filter(|status| {
             !has_duplicates
                 || !status
@@ -48,23 +42,52 @@ pub(super) fn show(
                     .as_ref()
                     .is_some_and(|issue| duplicate_names::is_duplicate(issue.kind))
         })
-        .map(|s| map_status(s, false))
+        .filter(|s| s.state != drivesync_engine::SynchronizationState::Stopped)
     {
-        for issue in snapshot
-            .attention
-            .into_iter()
-            .filter(|issue| issue.action != AttentionAction::OpenConflictList)
-        {
+        if let Some(issue) = status.issue.as_ref().filter(|issue| {
+            issue.kind != SynchronizationIssueKind::Conflict
+                && (status.state == drivesync_engine::SynchronizationState::Failed
+                    || !matches!(
+                        issue.kind,
+                        SynchronizationIssueKind::Deferred
+                            | SynchronizationIssueKind::DeferredFor(_)
+                            | SynchronizationIssueKind::PreconditionFailed
+                    ))
+        }) {
+            use SynchronizationIssueKind as I;
+            let title = match issue.kind {
+                I::Unsupported(_) => gettext("Item could not be synchronized"),
+                I::TrashRefused => gettext("Move to trash refused"),
+                I::RecoveryRequired => gettext("Interrupted operation needs verification"),
+                I::TrashRecoveryRequired => gettext("Trash recovery needs verification"),
+                _ => gettext("Synchronization needs attention"),
+            };
+            let description = crate::services::synchronization::description(status);
             let row = adw::ActionRow::builder()
-                .title(issue.title)
-                .subtitle(&issue.summary)
+                .title(title)
+                .subtitle(&description)
                 .use_markup(false)
                 .build();
-            if let Some(item) = &snapshot.item {
-                row.set_title(&item.name);
-                row.set_tooltip_text(item.path.as_deref());
+            if let Some(item) = &status.current_item {
+                let path = item
+                    .local_path
+                    .as_ref()
+                    .filter(|path| !path.as_os_str().is_empty());
+                if let Some(name) = status
+                    .current_operation
+                    .as_ref()
+                    .and_then(|op| op.display_name.clone())
+                    .or_else(|| {
+                        path.and_then(|p| p.file_name())
+                            .map(|n| n.to_string_lossy().into_owned())
+                    })
+                    .or_else(|| item.display_name.clone())
+                {
+                    row.set_title(&name);
+                    row.set_tooltip_text(path.map(|p| p.to_string_lossy()).as_deref());
+                }
             }
-            descriptions.push(issue.summary);
+            descriptions.push(description);
             problems.add(&row);
         }
     }
@@ -74,7 +97,7 @@ pub(super) fn show(
             .iter()
             .filter(|pending| is_problem(pending.issue.kind))
         {
-            let description = pending_view(pending, None).description;
+            let description = pending_description(pending);
             if descriptions.contains(&description) {
                 continue;
             }
@@ -127,14 +150,6 @@ pub(super) fn show(
     toolbar.set_content(Some(&content));
     let page = adw::NavigationPage::new(&toolbar, &gettext("Synchronization problems"));
     page.set_widget_name("synchronization-diagnostic");
-    page.connect_hidden({
-        let dialogs = dialogs.clone();
-        move |_| {
-            for dialog in dialogs.borrow_mut().drain(..) {
-                dialog.close();
-            }
-        }
-    });
     navigation.push(&page);
 }
 
@@ -146,6 +161,53 @@ fn is_problem(kind: SynchronizationIssueKind) -> bool {
                 | SynchronizationIssueKind::DeferredFor(_)
                 | SynchronizationIssueKind::PreconditionFailed
         )
+}
+
+fn pending_description(pending: &drivesync_engine::SynchronizationPending) -> String {
+    use drivesync_engine::{
+        SynchronizationAttribute as Attribute, SynchronizationVerificationSource as Source,
+    };
+    let name = pending
+        .item
+        .local_path
+        .as_ref()
+        .map(|p| p.to_string_lossy().into_owned())
+        .or_else(|| pending.item.display_name.clone())
+        .unwrap_or_else(|| gettext("Unidentified item"));
+    let mut description = gettext("Pending verification: {name}").replace("{name}", &name);
+    description.push('\n');
+    description.push_str(&crate::services::synchronization::issue_description(
+        &pending.issue,
+        false,
+        None,
+    ));
+    if !pending.missing.is_empty() {
+        let missing = pending
+            .missing
+            .iter()
+            .map(|e| {
+                let attribute = gettext(match e.attribute {
+                    Attribute::Existence => "Presence",
+                    Attribute::Kind => "Item type",
+                    Attribute::Content => "Content",
+                    Attribute::Name => "Name",
+                    Attribute::Parent => "Parent folder",
+                    Attribute::Trashed => "Trash state",
+                });
+                let source = gettext(match e.source {
+                    Source::Local => "Computer",
+                    Source::Remote => "Drive",
+                    Source::Both => "Computer and Drive",
+                    Source::Unspecified => "Unknown source",
+                });
+                format!("{attribute} ({source})")
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        description.push('\n');
+        description.push_str(&gettext("Still missing: {evidence}").replace("{evidence}", &missing));
+    }
+    description
 }
 
 #[cfg(test)]

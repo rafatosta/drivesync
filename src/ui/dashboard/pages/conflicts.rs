@@ -1,8 +1,5 @@
 //! Real conflict review. Buttons submit revision-bound Engine choices, never simulated outcomes.
-use crate::ui::dashboard::sync::{
-    components::ConflictResolver,
-    models::{ConflictChoice as ViewChoice, ConflictResolverState, ConflictView},
-};
+mod resolver;
 use adw::{gtk, prelude::*};
 use drivesync_engine::{
     conflicts::{
@@ -12,6 +9,9 @@ use drivesync_engine::{
     Account, Engine,
 };
 use gettextrs::gettext;
+use resolver::{
+    ConflictChoice as ViewChoice, ConflictResolver, ConflictResolverState, ConflictView,
+};
 #[cfg(test)]
 pub(super) fn present(
     parent: &impl IsA<gtk::Widget>,

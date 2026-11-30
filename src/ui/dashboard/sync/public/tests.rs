@@ -11,41 +11,26 @@ fn measured_stage_is_independent_of_action_completion() {
         }),
         quantities: vec![],
     };
-    let m = Measurement::from_progress(&p, None);
+    let m = card::measurement(ActionKind::Download, &p, None, true);
     assert!(m.fraction.is_none());
     p.primary.as_mut().unwrap().total = Some(100);
-    assert_eq!(Measurement::from_progress(&p, None).fraction, Some(0.64));
+    assert_eq!(
+        card::measurement(ActionKind::Download, &p, None, true).fraction,
+        Some(0.64)
+    );
     p.primary.as_mut().unwrap().processed = 100;
-    assert_eq!(Measurement::from_progress(&p, None).fraction, Some(1.0));
+    assert_eq!(
+        card::measurement(ActionKind::Download, &p, None, true).fraction,
+        Some(1.0)
+    );
     p.primary = None;
     p.coverage = Coverage::Indeterminate;
-    assert!(Measurement::from_progress(&p, None).fraction.is_none());
+    assert!(card::measurement(ActionKind::Download, &p, None, true)
+        .fraction
+        .is_none());
     p.coverage = Coverage::Unavailable;
-    let m = Measurement::from_progress(&p, None);
+    let m = card::measurement(ActionKind::Download, &p, None, true);
     assert!(m.fraction.is_none() && m.text.is_empty());
-}
-
-#[test]
-fn remote_read_preserves_failures_and_conflicts_without_repeating_unavailable() {
-    let state = State {
-        functional: Functional::Synchronizing,
-        lifecycle: Lifecycle::Active,
-        operational: Operational::Working,
-        convergence: Convergence::CannotConfirm,
-        available: false,
-        attention: Attention {
-            conflicts: 2,
-            failures: 1,
-            ..Default::default()
-        },
-        summary: Summary::Unavailable,
-    };
-    let checking = conditions(&state);
-    assert_eq!(
-        checking,
-        vec![metric("Conflicts", 2), metric("Failures", 1)]
-    );
-    assert!(!conditions(&state).contains(&gettext("Please wait")));
 }
 
 #[test]

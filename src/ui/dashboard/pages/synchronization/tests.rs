@@ -243,3 +243,127 @@ fn find_widget(widget: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
     }
     None
 }
+
+#[test]
+fn dropping_the_owner_cancels_its_subscription() {
+    gtk::glib::MainContext::new().block_on(async {
+        let marker = std::rc::Rc::new(std::cell::Cell::new(false));
+        struct OnDrop(std::rc::Rc<std::cell::Cell<bool>>);
+        impl Drop for OnDrop {
+            fn drop(&mut self) {
+                self.0.set(true);
+            }
+        }
+        let slot = SubscriptionTask::default();
+        let observed = marker.clone();
+        slot.set(
+            gtk::glib::MainContext::ref_thread_default().spawn_local(async move {
+                let _guard = OnDrop(observed);
+                std::future::pending::<()>().await;
+            }),
+        );
+        gtk::glib::timeout_future(std::time::Duration::from_millis(10)).await;
+        drop(slot);
+        gtk::glib::timeout_future(std::time::Duration::from_millis(10)).await;
+        assert!(
+            marker.get(),
+            "destroying the owner must cancel pending listeners"
+        );
+    });
+}
+
+#[test]
+#[ignore = "Requires an authorized Google account, fresh isolated event1 root and GTK display"]
+fn real_event1_download_updates_the_selected_account_card() {
+    adw::init().unwrap();
+    crate::core::i18n::init();
+    gtk::glib::MainContext::default().block_on(async {
+        let env = |key: &str| std::env::var(key).expect(key);
+        let local = std::path::PathBuf::from(env("DRIVESYNC_STAGE12_LOCAL_ROOT"));
+        assert!(
+            local.is_absolute()
+                && local
+                    .file_name()
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .starts_with("DriveSync-stage12-event1-")
+        );
+        std::fs::create_dir(&local).expect("download acceptance requires a fresh root");
+        let engine = drivesync_engine::Engine::open(drivesync_engine::EngineConfig {
+            data_directory: env("DRIVESYNC_REAL_ACCOUNTS_DIRECTORY").into(),
+            application_id: "com.rtosta.DriveSync.Devel".into(),
+            google_oauth_file: Some(env("DRIVESYNC_REAL_OAUTH_FILE").into()),
+        })
+        .await
+        .unwrap();
+        let accounts = engine
+            .list_accounts(drivesync_engine::ListAccountsRequest { provider: None })
+            .await
+            .unwrap();
+        let matching: Vec<_> = accounts
+            .accounts
+            .iter()
+            .filter(|a| a.email.as_deref() == Some("rtosta.coc@gmail.com"))
+            .collect();
+        let [account] = matching.as_slice() else {
+            panic!("expected one test account")
+        };
+        let context = Context::default();
+        context.engine.replace(Some(engine.clone()));
+        let page = SynchronizationView::new();
+        let nav = adw::NavigationView::new();
+        let window = gtk::Window::builder().child(&page.widget).build();
+        window.present();
+        engine
+            .start_synchronization(drivesync_engine::StartSynchronizationRequest {
+                account_id: account.id.clone(),
+                local_root: local.clone(),
+                remote_root_id: drivesync_engine::models::RemoteId(env(
+                    "DRIVESYNC_STAGE12_REMOTE_ROOT",
+                )),
+            })
+            .await
+            .unwrap();
+        page.select(&context, &nav, Some(account));
+        let mut download_visible = false;
+        let mut synchronized = false;
+        for _ in 0..1800 {
+            let title = page.card.summary_text();
+            if title == gettextrs::gettext("Downloading file") {
+                download_visible |= engine
+                    .account_synchronization_view(&account.id)
+                    .is_some_and(|v| {
+                        v.featured().is_some_and(|a| {
+                            a.kind == drivesync_engine::sync_view::ActionKind::Download
+                                && a.item.as_ref().and_then(|i| i.display_name.as_deref())
+                                    == Some("Relatório-evento-1.bin")
+                        })
+                    });
+            }
+            if title == gettextrs::gettext("Synchronized") {
+                synchronized = engine
+                    .account_synchronization_view(&account.id)
+                    .is_some_and(|v| v.state.convergence == Convergence::Confirmed);
+                break;
+            }
+            gtk::glib::timeout_future(std::time::Duration::from_millis(100)).await;
+        }
+        engine
+            .stop_synchronization(account.id.clone())
+            .await
+            .unwrap();
+        window.close();
+        assert!(
+            download_visible,
+            "the selected account must show the download"
+        );
+        assert!(synchronized, "completion requires confirmed convergence");
+        assert_eq!(
+            std::fs::metadata(local.join("Relatório-evento-1.bin"))
+                .unwrap()
+                .len(),
+            16777216
+        );
+    });
+}

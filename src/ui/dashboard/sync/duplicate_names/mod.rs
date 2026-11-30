@@ -267,10 +267,15 @@ impl RenamePage {
             },
         })
     }
+    #[expect(dead_code, reason = "Reserved for the duplicate-name backend")]
     pub fn connect_preview_requested(&self, callback: impl Fn(RenameRequest) + 'static) {
         *self.preview_callback.borrow_mut() = Some(Rc::new(callback));
         self.request_preview();
     }
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "Reserved for the duplicate-name backend")
+    )]
     pub fn connect_rename_requested(&self, callback: impl Fn(RenameRequest) + 'static) {
         *self.rename_callback.borrow_mut() = Some(Rc::new(callback));
     }
@@ -291,6 +296,10 @@ impl RenamePage {
         }
     }
     /// Accepts only previews for the exact current selection and mode, with every displayed file.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "Reserved for the duplicate-name backend")
+    )]
     pub fn set_preview(&self, preview: RenamePreview) {
         if self.running.get()
             || self.request().as_ref() != Some(&preview.request)
