@@ -1,5 +1,8 @@
 //! Account identity, local metadata and private credential ownership.
+// The access adapter receives the private Accounts credential envelope.
 mod credentials;
+#[path = "../providers/google/access.rs"]
+mod google_access;
 mod models;
 mod operations;
 mod provider;
@@ -45,7 +48,7 @@ impl AccountsConfig {
         client: crate::providers::google::GoogleDriveClient,
         config: crate::providers::google::GoogleOAuthConfig,
     ) -> Self {
-        self.google = Some(Arc::new(provider::GoogleAccess { client, config }));
+        self.google = Some(Arc::new(google_access::GoogleAccess { client, config }));
         self
     }
 }

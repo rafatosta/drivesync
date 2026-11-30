@@ -2,7 +2,7 @@
 mod audit;
 mod conflicts;
 mod models;
-mod remote_folders;
+pub(crate) mod remote_folders;
 mod scope;
 mod sign_in;
 mod synchronization;

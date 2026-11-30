@@ -859,7 +859,7 @@ async fn google_adapter_uses_only_existing_provider_operations() {
     let client = GoogleDriveClient::new()
         .with_oauth_base(&server.base)
         .unwrap();
-    f.accounts.google = Some(Arc::new(provider::GoogleAccess {
+    f.accounts.google = Some(Arc::new(google_access::GoogleAccess {
         client,
         config: GoogleOAuthConfig {
             client_id: "synthetic-client".into(),
@@ -906,7 +906,7 @@ async fn google_adapter_maps_provider_failures_without_secret_diagnostics() {
     ] {
         let server = Server::start(vec![Reply::json(status, body)]);
         let mut f = Fixture::new();
-        f.accounts.google = Some(Arc::new(provider::GoogleAccess {
+        f.accounts.google = Some(Arc::new(google_access::GoogleAccess {
             client: GoogleDriveClient::new()
                 .with_oauth_base(&server.base)
                 .unwrap(),

@@ -12,6 +12,7 @@ mod conditional;
 pub use conditional::GoogleFileSnapshot;
 mod downloads;
 mod errors;
+pub(crate) mod folders;
 mod models;
 mod mutations;
 mod oauth;
