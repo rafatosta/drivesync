@@ -4,6 +4,7 @@
 pub mod backend;
 pub mod components;
 pub mod controller;
+pub mod duplicate_names;
 pub mod models;
 pub mod public;
 pub(super) mod recent_activity;

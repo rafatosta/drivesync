@@ -1,5 +1,5 @@
 //! Account-scoped synchronization problems and revision-bound conflict review.
-use super::conflicts;
+use super::{conflicts, duplicate_names};
 use crate::ui::dashboard::sync::{
     backend::{map_status, pending_view},
     models::AttentionAction,
@@ -30,8 +30,26 @@ pub(super) fn show(
     let problems = adw::PreferencesGroup::builder()
         .title(gettext("Problems found"))
         .build();
+    let occurrences = duplicate_names::occurrences(
+        view.root
+            .as_ref()
+            .map_or(&[], |root| root.pending.as_slice()),
+    );
+    let has_duplicates = !occurrences.is_empty();
+    if has_duplicates {
+        content.add(&duplicate_names::build(occurrences));
+    }
     let mut descriptions = Vec::new();
-    if let Some(snapshot) = status.map(|s| map_status(s, false)) {
+    if let Some(snapshot) = status
+        .filter(|status| {
+            !has_duplicates
+                || !status
+                    .issue
+                    .as_ref()
+                    .is_some_and(|issue| duplicate_names::is_duplicate(issue.kind))
+        })
+        .map(|s| map_status(s, false))
+    {
         for issue in snapshot
             .attention
             .into_iter()
@@ -51,7 +69,11 @@ pub(super) fn show(
         }
     }
     if let Some(root) = &view.root {
-        for pending in &root.pending {
+        for pending in root
+            .pending
+            .iter()
+            .filter(|pending| !duplicate_names::is_duplicate(pending.issue.kind))
+        {
             let description = pending_view(pending, None).description;
             if descriptions.contains(&description) {
                 continue;
@@ -66,6 +88,7 @@ pub(super) fn show(
         }
     }
     if descriptions.is_empty()
+        && !has_duplicates
         && (view.state.attention.failures > 0
             || view.state.attention.intervention
             || view.state.attention.unconfirmed_effects)
@@ -102,7 +125,7 @@ pub(super) fn show(
         engine.clone(),
         account.clone(),
         Some(navigation.clone()),
-        descriptions.is_empty(),
+        descriptions.is_empty() && !has_duplicates,
     );
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&adw::HeaderBar::new());

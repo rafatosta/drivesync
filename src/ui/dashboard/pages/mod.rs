@@ -10,3 +10,5 @@ mod synchronization;
 mod conflicts;
 
 mod diagnostic;
+
+mod duplicate_names;

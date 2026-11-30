@@ -2558,3 +2558,69 @@ msgstr "Nenhuma pendência de sincronização"
 
 msgid "There are no published problems or unresolved conflicts for this account."
 msgstr "Não há problemas informados ou conflitos não resolvidos nesta conta."
+
+msgid "Files with duplicate names"
+msgstr "Arquivos com nomes duplicados"
+
+msgid "Select the file you want to rename. The other files will keep their names."
+msgstr "Selecione qual arquivo deseja renomear. Os demais manterão seus nomes."
+
+msgid "Only currently identified files are shown. The full file list is not available yet."
+msgstr "São exibidos apenas os arquivos identificados até o momento. A lista completa ainda não está disponível."
+
+msgid "Select file"
+msgstr "Selecionar arquivo"
+
+msgid "Automatic"
+msgstr "Automática"
+
+msgid "Custom"
+msgstr "Personalizada"
+
+msgid "New name"
+msgstr "Novo nome"
+
+msgid "Result"
+msgstr "Resultado"
+
+msgid "Rename"
+msgstr "Renomear"
+
+msgid "An available numbered name, such as file (1).txt, will be suggested."
+msgstr "Será sugerido um nome numerado disponível, como arquivo (1).txt."
+
+msgid "Renaming is not available yet."
+msgstr "A renomeação ainda não está disponível."
+
+msgid "Name preview and renaming are not available yet."
+msgstr "A prévia dos nomes e a renomeação ainda não estão disponíveis."
+
+msgid "Preparing preview…"
+msgstr "Preparando prévia…"
+
+msgid "Awaiting name preview"
+msgstr "Aguardando prévia do nome"
+
+msgid "Will be renamed"
+msgstr "Será renomeado"
+
+msgid "Unchanged"
+msgstr "Mantido"
+
+msgid "Modification date unavailable"
+msgstr "Data de modificação indisponível"
+
+msgid "Duplicate names"
+msgstr "Nomes duplicados"
+
+msgid "Multiple files use the same name · {count} identified files"
+msgstr "Vários arquivos usam o mesmo nome · {count} arquivos identificados"
+
+msgid "Multiple files use the same name"
+msgstr "Vários arquivos usam o mesmo nome"
+
+msgid "Resolve"
+msgstr "Resolver"
+
+msgid "Rename mode"
+msgstr "Renomeação"
