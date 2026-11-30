@@ -12,7 +12,7 @@ pub(super) fn summary(value: Summary) -> String {
         Summary::Unverified => "Synchronization unverified",
         Summary::Stopping => "Stopping synchronization",
         Summary::Stopped => "Synchronization stopped",
-        Summary::Unavailable => "Synchronization unavailable",
+        Summary::Unavailable => "Please wait",
     })
 }
 pub(super) fn action(value: ActionKind) -> String {

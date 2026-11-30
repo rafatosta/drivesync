@@ -127,16 +127,13 @@ fn public_dashboard_two_profiles() {
                     gettextrs::gettext(if expected.state.available {
                         "Synchronization not started"
                     } else {
-                        "Synchronization unavailable"
+                        "Please wait"
                     })
                 );
             }
         }
         gtk::glib::timeout_future(std::time::Duration::from_millis(30)).await;
-        assert_eq!(
-            page.card.summary_text(),
-            gettextrs::gettext("Synchronization unavailable")
-        );
+        assert_eq!(page.card.summary_text(), gettextrs::gettext("Please wait"));
         assert_eq!(engine.synchronization_view().accounts.len(), 2);
         let dashboard = super::super::overview::build(&context, &navigation);
         navigation.add(&dashboard);

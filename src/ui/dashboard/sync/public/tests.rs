@@ -45,7 +45,7 @@ fn remote_read_preserves_failures_and_conflicts_without_repeating_unavailable() 
         checking,
         vec![metric("Conflicts", 2), metric("Failures", 1)]
     );
-    assert!(!conditions(&state).contains(&gettext("Synchronization unavailable")));
+    assert!(!conditions(&state).contains(&gettext("Please wait")));
 }
 
 #[test]

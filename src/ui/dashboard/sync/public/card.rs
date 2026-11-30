@@ -203,8 +203,8 @@ impl CardText {
                 false,
             ),
             Summary::Unavailable => (
-                "dialog-warning-symbolic",
-                "Could not access the account",
+                "content-loading-symbolic",
+                "Waiting for account availability",
                 false,
             ),
         };
