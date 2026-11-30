@@ -1,28 +1,40 @@
 # DriveSync
 
-**A Google Drive client for Linux.**
+**Cloud file synchronization for Linux — currently supporting Google Drive.**
 
-DriveSync is an early-stage Linux application for connecting Google accounts and synchronizing explicitly selected native folders. Its GTK4/Libadwaita interface follows the GNOME design guidelines; GNOME is not a requirement for using the application. It is a technical preview, not a stable release.
+DriveSync is a free and open-source desktop application built with Rust, GTK4 and Libadwaita. It follows GNOME design guidelines and can also be used on other Linux desktop environments.
 
-## What you can do today
+Connect multiple Google accounts, configure synchronization folders and monitor file synchronization from a single application.
 
-This checkout includes conservative synchronization for explicitly configured native folders.
-The [Stage 11 acceptance matrix](https://github.com/rafatosta/drivesync/blob/07471f09e771233a8009dc09cc017f7489d249a3/docs/FUNCTIONAL_CORRECTION_STAGE_11.md) records installed
-and real-account results separately from controlled tests. Published `main` artifacts may
-not include these unpublished functional corrections. DriveSync binds each scope to a
-private proof in application storage and a matching marker in the root's reserved
-`.drivesync` directory. On Btrfs, the proof uses the filesystem UUID, subvolume, inode
-and creation time so device renumbering does not invalidate it. Existing inventory
-requires a matching proof in the current format. Inventory stays in application storage.
+> DriveSync is under active development. Experimental builds are available for testing; they are not stable releases. Back up important files before testing.
 
-| Feature | Current availability and limits |
+## Features
+
+| Feature | Description |
 | --- | --- |
-| Google accounts | Connect and manage multiple accounts, each with its own settings and credentials. |
-| Account identity | Edit and save a local name without changing the Google profile. New accounts open this editor automatically. |
-| Native folder synchronization | Initial upload/download, binary content updates, and verified rename/move operations for supported items. Scope, identity and access checks can defer an operation. |
-| Workspace documents | Read-only local links for supported Google document types; no offline document-content editing or remote-shortcut traversal. |
-| Trash | Disabled by default; explicit authorization and recoverability checks required. Default sandbox trash may refuse local moves. Permanent deletion is never used. |
-| Background operation | Keep the application running when allowed by the desktop; synchronization runs only for a completed configured scope. |
+| Multiple accounts | Independent credentials, settings, inventory and synchronization state for each account. |
+| Bidirectional synchronization | Upload and download supported files, synchronize content changes, create folders and propagate verified renames and moves within configured scopes. |
+| Synchronization dashboard | Global status across accounts and individual account status, with operation progress and attention indicators. |
+| Transfer monitoring | File transfer quantities, percentage and speed when measurable; indeterminate progress when a total is unavailable. |
+| Recent activity | Toggleable sidebar showing recent confirmed file operations for the selected account. |
+| Conflict management | Review conflicts and make assisted resolution choices while preserving evidence and checking revisions. |
+| Google Workspace documents | Read-only local HTML links for supported native documents, opening the online documents rather than editing their contents offline. |
+| Recoverable deletion | Optional trash propagation, subject to authorization and safety checks. Permanent deletion is prohibited. |
+| Background operation | Synchronization can continue independently of the selected account page while the application is running, subject to desktop permissions and scope availability. |
+
+## Synchronization and safety
+
+DriveSync synchronizes explicitly configured folders. Each account currently supports one configured synchronization root. Scope identity checks, persistent inventory and verified operation receipts help prevent unintended changes.
+
+- Accounts and synchronization scopes are isolated.
+- Missing access or incomplete observations are not treated as proof of deletion.
+- Trash propagation is disabled by default and requires explicit authorization and recoverable evidence.
+- Unsupported operations or uncertain effects can be deferred or require intervention.
+- A completed transfer or idle worker does not by itself establish that the entire scope is synchronized.
+
+The inventory is stored in private application storage. A matching root identity proof and a marker in the reserved `.drivesync` directory protect the association with the configured local root. Do not manually modify this directory.
+
+See [validation and known limitations](docs/VALIDATION.md) for acceptance gaps, including limitations of sandbox trash transport and real-account testing.
 
 ## Download and install the experimental Flatpak
 
@@ -96,10 +108,25 @@ flatpak run com.rtosta.DriveSync
 flatpak run com.rtosta.DriveSync.Devel
 ```
 
+## Architecture and development
+
+DriveSync separates the desktop interface from its Rust synchronization Engine. Local and remote observation, context and file analysis, orchestration, operations, persistent inventory and provider-specific behavior have distinct responsibilities.
+
+The interface consumes public Engine-wide and account-scoped synchronization views. Selecting a different account does not stop other account workers.
+
+Development and validation use the GNOME 50 Flatpak SDK and the Rust extension defined in the manifests. The production workflow runs formatting, Clippy, workspace tests and documentation checks before packaging. Controlled tests do not replace installed-app and real-provider acceptance.
+
+Technical documentation:
+
+- [Documentation index](docs/README.md)
+- [Engine architecture](docs/engine/README.md)
+- [Public synchronization API](docs/SYNCHRONIZATION_API.md)
+- [Synchronization dashboard](docs/GUI_ARCHITECTURE.md)
+- [Validation and known limitations](docs/VALIDATION.md)
+
 ## What's next
 
-Synchronization will be redesigned separately. Future behavior must preserve
-the project's safety invariants and be validated before it is exposed.
+Planned directions include additional cloud providers (such as OneDrive and Dropbox), on-demand file materialization and additional options for handling provider-native documents. These are not advertised as available features. Continued real-account validation and safety improvements remain priorities.
 
 ## Support development
 
