@@ -184,7 +184,7 @@ fn public_dashboard_two_profiles() {
         let pending_page = navigation.visible_page().unwrap();
         assert_eq!(
             pending_page.title(),
-            gettextrs::gettext("Synchronization pending items")
+            gettextrs::gettext("Synchronization problems")
         );
         assert!(find_widget(pending_page.upcast_ref(), "dashboard-recent-activity").is_none());
         assert!(navigation.pop());

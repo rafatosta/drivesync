@@ -270,7 +270,7 @@ impl SyncStatus {
             .set_cursor_from_name(actionable.then_some("pointer"));
         self.row.set_tooltip_text(
             actionable
-                .then(|| gettext("Synchronization pending items"))
+                .then(|| gettext("Synchronization problems"))
                 .as_deref(),
         );
         *self.state.borrow_mut() = state;

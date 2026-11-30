@@ -2550,6 +2550,9 @@ msgstr "Verificando alterações remotas"
 msgid "Synchronization pending items"
 msgstr "Pendências de sincronização"
 
+msgid "Synchronization problems"
+msgstr "Problemas de sincronização"
+
 msgid "Problem details are unavailable. Reopen this page to try again."
 msgstr "Os detalhes do problema estão indisponíveis. Reabra esta página para tentar novamente."
 

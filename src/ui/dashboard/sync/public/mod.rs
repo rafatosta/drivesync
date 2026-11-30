@@ -243,7 +243,7 @@ impl AccountStatus {
         let active = Rows::new("Activities");
         let pending = Rows::new("Pending verification");
         let attention = row(&gettext("Attention required"));
-        let details = gtk::Button::with_label(&gettext("Synchronization pending items"));
+        let details = gtk::Button::with_label(&gettext("Synchronization problems"));
         details.set_valign(gtk::Align::Center);
         details.set_halign(gtk::Align::Center);
         details.add_css_class("suggested-action");

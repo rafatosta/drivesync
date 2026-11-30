@@ -5,7 +5,7 @@ use crate::ui::dashboard::sync::{
     models::AttentionAction,
 };
 use adw::{gtk, prelude::*};
-use drivesync_engine::{Account, Engine};
+use drivesync_engine::{Account, Engine, SynchronizationIssueKind};
 use gettextrs::gettext;
 use std::{cell::RefCell, rc::Rc};
 
@@ -72,14 +72,14 @@ pub(super) fn show(
         for pending in root
             .pending
             .iter()
-            .filter(|pending| !duplicate_names::is_duplicate(pending.issue.kind))
+            .filter(|pending| is_problem(pending.issue.kind))
         {
             let description = pending_view(pending, None).description;
             if descriptions.contains(&description) {
                 continue;
             }
             let row = adw::ActionRow::builder()
-                .title(gettext("Pending verification"))
+                .title(gettext("Synchronization needs attention"))
                 .subtitle(&description)
                 .use_markup(false)
                 .build();
@@ -89,9 +89,7 @@ pub(super) fn show(
     }
     if descriptions.is_empty()
         && !has_duplicates
-        && (view.state.attention.failures > 0
-            || view.state.attention.intervention
-            || view.state.attention.unconfirmed_effects)
+        && (view.state.attention.failures > 0 || view.state.attention.intervention)
     {
         problems.add(
             &adw::ActionRow::builder()
@@ -130,7 +128,7 @@ pub(super) fn show(
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&adw::HeaderBar::new());
     toolbar.set_content(Some(&content));
-    let page = adw::NavigationPage::new(&toolbar, &gettext("Synchronization pending items"));
+    let page = adw::NavigationPage::new(&toolbar, &gettext("Synchronization problems"));
     page.set_widget_name("synchronization-diagnostic");
     page.connect_hidden({
         let dialogs = dialogs.clone();
@@ -141,4 +139,32 @@ pub(super) fn show(
         }
     });
     navigation.push(&page);
+}
+
+fn is_problem(kind: SynchronizationIssueKind) -> bool {
+    !duplicate_names::is_duplicate(kind)
+        && !matches!(
+            kind,
+            SynchronizationIssueKind::Deferred
+                | SynchronizationIssueKind::DeferredFor(_)
+                | SynchronizationIssueKind::PreconditionFailed
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verification_waits_are_not_problems() {
+        use drivesync_engine::{SynchronizationVerificationSource, SynchronizationWait};
+        assert!(!is_problem(SynchronizationIssueKind::DeferredFor(
+            SynchronizationWait::ItemVerification {
+                source: SynchronizationVerificationSource::Remote,
+                confirmed_action: None,
+            }
+        )));
+        assert!(!is_problem(SynchronizationIssueKind::PreconditionFailed));
+        assert!(is_problem(SynchronizationIssueKind::OperationFailed));
+    }
 }
