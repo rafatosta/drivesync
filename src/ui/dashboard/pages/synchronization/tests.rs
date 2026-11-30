@@ -167,7 +167,7 @@ fn public_dashboard_two_profiles() {
                 .save_to_png(format!("{dir}/dashboard.png"))
                 .unwrap();
         }
-        page.card.details.emit_clicked();
+        page.problem_indicator.emit_clicked();
         for _ in 0..50 {
             if navigation
                 .visible_page()

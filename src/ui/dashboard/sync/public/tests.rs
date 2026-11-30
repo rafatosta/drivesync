@@ -410,11 +410,25 @@ fn header_problem_indicator_is_independent_of_card_visibility_and_operation_stat
     };
     card.render_summary(&state, None);
     assert!(!card.problem_indicator.is_visible());
+    state.attention.pending = 2;
+    state.attention.unconfirmed_effects = true;
+    state.summary = Summary::NeedsAttention;
+    card.render_summary(&state, None);
+    assert!(!card.problem_indicator.is_visible());
+    state.summary = Summary::Synchronizing;
+    state.attention = Attention::default();
     state.attention.conflicts = 1;
     card.render_summary(&state, None);
     assert!(card.problem_indicator.is_visible());
     assert!(!card.details.is_visible());
     assert!(card.problem_indicator.is_ancestor(&header));
+    let activated = Rc::new(Cell::new(false));
+    card.details.connect_clicked({
+        let activated = activated.clone();
+        move |_| activated.set(true)
+    });
+    card.problem_indicator.emit_clicked();
+    assert!(activated.get());
     state.attention = Attention::default();
     state.attention.failures = 1;
     card.render_summary(&state, None);

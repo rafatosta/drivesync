@@ -45,7 +45,7 @@ pub(super) fn global(context: &Context) -> adw::PreferencesGroup {
 #[derive(Clone)]
 pub(super) struct SynchronizationView {
     pub widget: gtk::Box,
-    pub problem_indicator: gtk::Image,
+    pub problem_indicator: gtk::Button,
     card: AccountStatus,
     pub history: crate::ui::dashboard::sync::recent_activity::RecentActivityList,
     pub history_visible: Rc<Cell<bool>>,
