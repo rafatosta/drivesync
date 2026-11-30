@@ -30,7 +30,7 @@ fn public_dashboard_account_selection() {
         context.engine.replace(Some(engine.clone()));
         let navigation = adw::NavigationView::new();
         let page = SynchronizationView::new();
-        let global = global(&context);
+        let global = super::super::overview::build(&context, &navigation);
         let global_weak = global.downgrade();
         let original = page.widget.first_child().unwrap();
         let start = std::time::Instant::now();
