@@ -336,7 +336,7 @@ fn public_card_visual_fixture() {
 
 #[test]
 #[ignore = "Requires GTK display"]
-fn attention_details_button_is_inside_card_and_only_visible_for_issues() {
+fn attention_details_button_only_appears_after_synchronization_stops() {
     adw::init().unwrap();
     let card = AccountStatus::new();
     let summary = card.widget.first_child().unwrap();
@@ -369,14 +369,22 @@ fn attention_details_button_is_inside_card_and_only_visible_for_issues() {
         idle_height
     );
     assert_eq!(card.progress_content.opacity(), 0.0);
-    state.summary = Summary::Synchronizing;
-    state.attention.conflicts = 1;
-    card.render_summary(&state, None);
-    assert!(card.details.is_visible());
-    state.attention = Attention::default();
-    state.attention.failures = 1;
-    card.render_summary(&state, None);
-    assert!(card.details.is_visible());
+    for summary_state in [
+        Summary::Starting,
+        Summary::Synchronizing,
+        Summary::Checking,
+        Summary::Waiting,
+        Summary::Unavailable,
+        Summary::Stopping,
+        Summary::Stopped,
+    ] {
+        state.summary = summary_state;
+        state.attention.conflicts = 1;
+        state.attention.failures = 1;
+        card.render_summary(&state, None);
+        assert!(!card.details.is_visible());
+        assert_eq!(card.progress_content.opacity(), 1.0);
+    }
     state.attention = Attention::default();
     card.render_summary(&state, None);
     assert!(!card.details.is_visible());

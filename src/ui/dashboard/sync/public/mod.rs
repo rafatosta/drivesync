@@ -279,7 +279,7 @@ impl AccountStatus {
         }
     }
     fn render_summary(&self, state: &State, activity: Option<&card::CardText>) {
-        let needs_details = state.summary == Summary::NeedsAttention || state.attention.required();
+        let needs_details = state.summary == Summary::NeedsAttention;
         self.details.set_visible(needs_details);
         self.progress_content
             .set_opacity(if needs_details { 0.0 } else { 1.0 });
