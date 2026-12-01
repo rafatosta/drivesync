@@ -2342,3 +2342,6 @@ msgstr "Aguardando retomada"
 
 msgid "Waiting for synchronization information"
 msgstr "Aguardando informações da sincronização"
+
+msgid "Analyzing local and remote files"
+msgstr "Analisando arquivos locais e remotos"

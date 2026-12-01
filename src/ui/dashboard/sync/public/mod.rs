@@ -29,7 +29,6 @@ pub struct AccountStatus {
     icon: gtk::Image,
     item: gtk::Label,
     measurement: gtk::Label,
-    secondary_metric: gtk::Label,
     operation: Rc<RefCell<card::CardState<(drivesync_engine::AccountId, ActivityKey)>>>,
     progress: gtk::ProgressBar,
     progress_content: gtk::Box,
@@ -112,14 +111,9 @@ impl AccountStatus {
         let measurement = region_label("caption");
         measurement.set_label(&gettext("Waiting for initialization"));
         measurement.add_css_class("dim-label");
-        measurement.set_xalign(0.0);
-        let secondary_metric = region_label("caption");
-        secondary_metric.add_css_class("dim-label");
-        secondary_metric.set_xalign(1.0);
+        measurement.set_xalign(0.5);
         let indeterminate = card_animation::Animation::attach(&progress, &measurement);
-        metrics.set_homogeneous(true);
         metrics.append(&measurement);
-        metrics.append(&secondary_metric);
         let metric_region = gtk::Overlay::new();
         metric_region.set_child(Some(&metrics));
         metrics.set_valign(gtk::Align::Center);
@@ -164,7 +158,6 @@ impl AccountStatus {
             icon,
             item,
             measurement,
-            secondary_metric,
             operation: Rc::default(),
             progress,
             progress_content,
@@ -175,7 +168,12 @@ impl AccountStatus {
             problem_indicator,
         }
     }
+    #[cfg(test)]
     fn render_summary(&self, state: &State, activity: Option<&card::CardText>) {
+        let fallback = card::CardText::from_state(state);
+        self.render_card(state, activity.unwrap_or(&fallback));
+    }
+    fn render_card(&self, state: &State, text: &card::CardText) {
         self.progress_content.set_opacity(1.0);
         let needs_details = state.summary == Summary::NeedsAttention;
         self.problem_indicator
@@ -195,15 +193,18 @@ impl AccountStatus {
                 label.set_tooltip_text(tooltip);
             }
         };
-        let fallback = card::CardText::from_state(state);
-        let text = activity.unwrap_or(&fallback);
         set(&self.title, &text.title);
         if self.icon.icon_name().as_deref() != Some(text.icon) {
             self.icon.set_icon_name(Some(text.icon));
         }
         set(&self.item, &text.item);
-        set(&self.measurement, &text.progress.text);
-        set(&self.secondary_metric, &text.progress.secondary);
+        let caption = [&text.progress.text, &text.progress.secondary]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(" · ");
+        set(&self.measurement, &caption);
         let abstract_progress = !text.progress.inactive && text.progress.fraction.is_none();
         let key = format!("{}:{}:{}", self.account.borrow(), text.icon, text.title);
         self.indeterminate
@@ -230,7 +231,8 @@ impl AccountStatus {
                         || a.steps.iter().any(|s| s.state == ActivityState::Running))
             })
             .map(|a| ((v.account.clone(), a.id), card::CardText::from_action(a)));
-        self.render_summary(&v.state, operation.update(activity));
+        let fallback = card::CardText::from_view(v);
+        self.render_card(&v.state, operation.update(activity).unwrap_or(&fallback));
     }
 }
 

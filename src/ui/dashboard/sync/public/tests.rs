@@ -197,7 +197,6 @@ fn public_card_visual_fixture() {
                         &card.title.clone().upcast(),
                         &card.item.clone().upcast(),
                         &card.measurement.clone().upcast(),
-                        &card.secondary_metric.clone().upcast(),
                         &card.progress.clone().upcast(),
                         &following.clone().upcast(),
                     ]
@@ -444,4 +443,97 @@ fn header_problem_indicator_is_independent_of_card_visibility_and_operation_stat
     state.summary = Summary::Synchronized;
     card.render_summary(&state, None);
     assert!(!card.problem_indicator.is_visible());
+}
+
+#[test]
+#[ignore = "Requires isolated GTK display"]
+fn known_checking_without_featured_operation_activates_continuous_centered_card() {
+    use std::{
+        sync::Arc,
+        time::{Duration, Instant},
+    };
+    adw::init().unwrap();
+    let card = AccountStatus::new();
+    let state = State {
+        functional: Functional::Unavailable,
+        lifecycle: Lifecycle::Active,
+        operational: Operational::Working,
+        convergence: Convergence::CannotConfirm,
+        available: false,
+        attention: Attention::default(),
+        summary: Summary::Unavailable,
+    };
+    let account = drivesync_engine::AccountId("isolated-card-check".into());
+    let mut root = RootView {
+        updated: Instant::now(),
+        audit_in_progress: true,
+        root: drivesync_engine::models::SyncRootId("isolated-root".into()),
+        account: account.clone(),
+        session: 1,
+        revision: 1,
+        state: state.clone(),
+        actions: vec![],
+        featured: None,
+        progress: Progress {
+            coverage: Coverage::Indeterminate,
+            primary: None,
+            quantities: vec![],
+        },
+        pending: vec![],
+        source_waits: vec![],
+        unattached_steps: vec![],
+        recent: vec![],
+        audit: None,
+    };
+    let mut view = AccountView {
+        account,
+        revision: 1,
+        state,
+        root: Some(Arc::new(root.clone())),
+    };
+    let settings = card.progress.settings();
+    let enabled = settings.is_gtk_enable_animations();
+    settings.set_gtk_enable_animations(true);
+    let window = gtk::Window::builder()
+        .child(&card.widget)
+        .default_width(620)
+        .build();
+    card.update(&view);
+    assert_eq!(card.title.text(), gettext("Checking for changes"));
+    assert_eq!(
+        card.item.text(),
+        gettext("Analyzing local and remote files")
+    );
+    assert_eq!(card.measurement.text(), gettext("Collecting information"));
+    assert_eq!(card.measurement.xalign(), 0.5);
+    assert_eq!(
+        card.measurement.parent().unwrap().first_child().unwrap(),
+        card.measurement
+    );
+    assert!(card.indeterminate.active.get());
+    window.present();
+    let initial = card.progress.fraction();
+    let end = Instant::now() + Duration::from_millis(250);
+    while Instant::now() < end {
+        while gtk::glib::MainContext::default().iteration(false) {}
+        view.revision += 1;
+        card.update(&view);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        card.progress.fraction() > initial,
+        "Engine updates must not reset the animation"
+    );
+    assert!(card.progress.is_visible());
+    root.audit_in_progress = false;
+    view.root = Some(Arc::new(root));
+    card.update(&view);
+    assert_eq!(
+        card.title.text(),
+        gettext("Synchronization status unavailable")
+    );
+    assert!(!card.indeterminate.active.get());
+    assert_eq!(card.progress.fraction(), 0.0);
+    window.close();
+    settings.set_gtk_enable_animations(enabled);
 }

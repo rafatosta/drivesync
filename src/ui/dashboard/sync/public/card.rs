@@ -171,6 +171,80 @@ fn active_transfer_measurement(
 }
 
 impl CardText {
+    pub fn from_view(view: &AccountView) -> Self {
+        let actions = view.actions().iter().map(|a| (a.kind, a.state));
+        let steps = view
+            .actions()
+            .iter()
+            .flat_map(|a| &a.steps)
+            .chain(
+                view.root
+                    .iter()
+                    .flat_map(|r| &r.unattached_steps)
+                    .map(|s| &s.step),
+            )
+            .map(|s| (s.kind, s.state));
+        Self::from_activity_samples(
+            &view.state,
+            actions,
+            steps,
+            view.root.as_ref().is_some_and(|r| r.audit_in_progress),
+        )
+    }
+
+    fn from_activity_samples(
+        state: &State,
+        mut actions: impl Iterator<Item = (ActionKind, ActivityState)>,
+        mut steps: impl Iterator<Item = (StepKind, ActivityState)>,
+        audit_in_progress: bool,
+    ) -> Self {
+        // Global confirmation can be unavailable while independently sampled work is known.
+        // Preserve confirmed convergence, attention and lifecycle transitions above background work.
+        let checking = audit_in_progress
+            || actions.any(|(kind, status)| {
+                status == ActivityState::Running
+                    && matches!(
+                        kind,
+                        ActionKind::CheckLocal
+                            | ActionKind::CheckRemote
+                            | ActionKind::Analyze
+                            | ActionKind::Verify
+                    )
+            })
+            || steps.any(|(kind, status)| {
+                status == ActivityState::Running
+                    && matches!(
+                        kind,
+                        StepKind::ReadLocal
+                            | StepKind::ReadRemote
+                            | StepKind::ReadChanges
+                            | StepKind::Analyze
+                            | StepKind::Compare
+                            | StepKind::VerifyIntegrity
+                            | StepKind::Confirm
+                    )
+            });
+        if state.lifecycle == Lifecycle::Active
+            && (state.summary == Summary::Checking
+                || checking
+                    && matches!(
+                        state.summary,
+                        Summary::Unavailable | Summary::Waiting | Summary::Unverified
+                    ))
+        {
+            return Self {
+                icon: "view-refresh-symbolic",
+                title: gettext("Checking for changes"),
+                item: gettext("Analyzing local and remote files"),
+                progress: CardMeasurement {
+                    text: gettext("Collecting information"),
+                    ..Default::default()
+                },
+            };
+        }
+        Self::from_state(state)
+    }
+
     pub fn from_state(state: &State) -> Self {
         let (icon, subtitle, active) = match state.summary {
             Summary::NotStarted => ("view-refresh-symbolic", "Waiting for initialization", false),
@@ -180,7 +254,11 @@ impl CardText {
                 true,
             ),
             Summary::Synchronizing => ("view-refresh-symbolic", "Processing file changes", true),
-            Summary::Checking => ("edit-find-symbolic", "Looking for file changes", true),
+            Summary::Checking => (
+                "view-refresh-symbolic",
+                "Analyzing local and remote files",
+                true,
+            ),
             Summary::Waiting => ("content-loading-symbolic", "Waiting for new changes", false),
             Summary::NeedsAttention => (
                 "dialog-warning-symbolic",
@@ -571,5 +649,139 @@ mod continuity_tests {
                 .item,
             "new"
         );
+    }
+}
+
+#[cfg(test)]
+mod activity_fallback_tests {
+    use super::*;
+
+    fn state() -> State {
+        State {
+            functional: Functional::Unavailable,
+            lifecycle: Lifecycle::Active,
+            operational: Operational::Working,
+            convergence: Convergence::CannotConfirm,
+            available: false,
+            attention: Attention::default(),
+            summary: Summary::Unavailable,
+        }
+    }
+
+    fn resolve(
+        state: &State,
+        actions: &[(ActionKind, ActivityState)],
+        steps: &[(StepKind, ActivityState)],
+    ) -> CardText {
+        CardText::from_activity_samples(
+            state,
+            actions.iter().copied(),
+            steps.iter().copied(),
+            false,
+        )
+    }
+
+    fn assert_checking(text: &CardText) {
+        assert_eq!(text.icon, "view-refresh-symbolic");
+        assert_eq!(text.title, gettext("Checking for changes"));
+        assert_eq!(text.item, gettext("Analyzing local and remote files"));
+        assert_eq!(text.progress.text, gettext("Collecting information"));
+        assert!(!text.progress.inactive);
+        assert!(text.progress.fraction.is_none());
+    }
+
+    #[test]
+    fn known_checks_without_a_featured_transfer_override_unavailable_confirmation() {
+        for kind in [
+            ActionKind::CheckLocal,
+            ActionKind::CheckRemote,
+            ActionKind::Analyze,
+            ActionKind::Verify,
+        ] {
+            assert_checking(&resolve(&state(), &[(kind, ActivityState::Running)], &[]));
+        }
+        // These samples cover both attached child spans and spans with a missing parent.
+        for kind in [
+            StepKind::ReadLocal,
+            StepKind::ReadRemote,
+            StepKind::ReadChanges,
+            StepKind::Analyze,
+            StepKind::Compare,
+            StepKind::VerifyIntegrity,
+            StepKind::Confirm,
+        ] {
+            assert_checking(&resolve(&state(), &[], &[(kind, ActivityState::Running)]));
+        }
+        for summary in [Summary::Checking, Summary::Waiting, Summary::Unverified] {
+            let mut state = state();
+            state.summary = summary;
+            assert_checking(&resolve(
+                &state,
+                &[(ActionKind::Analyze, ActivityState::Running)],
+                &[],
+            ));
+        }
+    }
+
+    #[test]
+    fn historical_counts_waits_and_internal_work_do_not_invent_running_checks() {
+        for status in [
+            ActivityState::Waiting(WaitReason::NextObservation),
+            ActivityState::Waiting(WaitReason::Provider),
+            ActivityState::Finished(Outcome::Completed),
+            ActivityState::Finished(Outcome::Failed),
+        ] {
+            let text = resolve(
+                &state(),
+                &[(ActionKind::CheckLocal, status)],
+                &[(StepKind::Analyze, status)],
+            );
+            assert_eq!(text.title, gettext("Synchronization status unavailable"));
+            assert!(text.progress.inactive);
+        }
+        let text = resolve(&state(), &[], &[(StepKind::Hash, ActivityState::Running)]);
+        assert!(text.progress.inactive);
+        assert!(resolve(&state(), &[], &[]).progress.inactive);
+    }
+
+    #[test]
+    fn checks_preserve_confirmed_attention_and_lifecycle_precedence() {
+        for summary in [
+            Summary::NotStarted,
+            Summary::Starting,
+            Summary::Synchronizing,
+            Summary::Synchronized,
+            Summary::NeedsAttention,
+            Summary::Stopping,
+            Summary::Stopped,
+        ] {
+            let mut state = state();
+            state.summary = summary;
+            let expected = CardText::from_state(&state);
+            let text = resolve(
+                &state,
+                &[(ActionKind::Analyze, ActivityState::Running)],
+                &[],
+            );
+            assert_eq!(text.title, expected.title);
+            assert_eq!(text.progress.inactive, expected.progress.inactive);
+        }
+        for lifecycle in [
+            Lifecycle::NotStarted,
+            Lifecycle::Stopping,
+            Lifecycle::Closed,
+        ] {
+            let mut state = state();
+            state.lifecycle = lifecycle;
+            assert!(
+                resolve(
+                    &state,
+                    &[(ActionKind::Analyze, ActivityState::Running)],
+                    &[]
+                )
+                .progress
+                .inactive
+            );
+        }
     }
 }
