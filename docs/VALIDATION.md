@@ -22,13 +22,59 @@ Run in the manifest GNOME SDK and Rust extension, never on the host:
 
 ```sh
 cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cargo doc --workspace --no-deps --document-private-items
-cargo test --workspace --doc
+cargo clippy --workspace --all-targets --offline -- -D warnings
+cargo test --workspace --offline
+cargo doc --workspace --no-deps --document-private-items --offline
+cargo test --workspace --doc --offline
 ```
 
 Use isolated fixtures and explicit consent for real-account tests. Record actual outcomes and ignored tests; do not infer acceptance from test counts.
+
+## Autonomous convergence audit (2026-12-01)
+
+The baseline at `5146cc3` and the implementation were exercised in GNOME SDK 50 with the
+manifest Rust extension, offline. Final `fmt --check`, workspace Clippy with warnings denied,
+workspace tests, private-item rustdoc and doctests passed. The workspace run reported 810
+passing tests including doctests, zero failures and 46 ignored tests.
+
+Seven added deterministic tests use notifications and admission guards, real Detector Context
+and Inventory, and controlled operation receipts. They cover autonomous empty-root confirmation
+without consumers, overlapping explicit/automatic requests, later explicit verification,
+queued work priority, an operation and an assisted-write lease waiting for a running audit,
+horizon changes, stop, independent accounts, completed-round/coverage/recovery barriers,
+Inventory contention without a retry loop, and inconclusive evidence. The existing simulated
+Drive download integration now waits for autonomous proof instead of repeatedly requesting
+it; its fresh/stale public projection and changes-cursor assertions remain enabled. Existing
+transfer, recovery, conflict and session-lifecycle regressions also pass. This is not a claim
+that every requested interleaving or all 43 consumer/functional cases have independent tests.
+In particular, the assisted-write concurrency test exercises the actual gate and Inventory
+lease; end-to-end concurrent user conflict resolution still needs live acceptance.
+
+On an isolated Broadway display, `public_dashboard_two_profiles` passed. The copied-roster
+selection fixture passed 32 select/deselect cycles (about 0.64 ms), but its read-only Google
+root probe returned `Accounts(CredentialMissing)` for `rtosta.coc@gmail.com`. No live
+synchronization was claimed. `com.rtosta.DriveSync.Devel` was not installed. The card visual
+fixture failed its fixed-height assertion (180 versus 178 pixels) on both the baseline and
+current code under Broadway. The unchanged layout was not redesigned to hide this preexisting
+backend-specific acceptance failure. Installed window close/reopen and real-provider
+multi-account throughput remain unvalidated.
+
+Five process-isolated debug runs of the same simulated download integration were compared
+against `5146cc3`, outside compilation, in the same SDK. The baseline drove explicit checks;
+the implementation waited for autonomous confirmation. Median elapsed time was 224.65 ms
+before and 219.18 ms after; median process CPU was 38.21 ms and 31.89 ms. Maximum observed
+RSS was 34,444 KiB and 34,888 KiB. One additional instrumented implementation run performed
+one audit taking 0.336 ms. Two overlapping explicit requests shared one automatic execution
+in the deterministic test; a later request produced a second execution. The baseline audit
+count, admission-wait distributions, large-tree costs and multi-account throughput were not
+measured. These small debug fixtures are indicative only and do not establish absence of
+performance impact or a statistically significant improvement.
+
+The original functional audit algorithm and Inventory schema were not changed. Failure or
+inconclusive evidence is attempted once per unchanged horizon; external contention requires
+new functional evidence, capture invalidation/restoration or an explicit request to retry.
+There is no periodic audit or additional provider scan. The diagnostics-only installed GUI
+helper also reads published convergence rather than requesting audits.
 
 ## Historical evidence
 

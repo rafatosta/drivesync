@@ -93,11 +93,22 @@ The action and stage enums provide stable localization keys such as `sync.downlo
 
 A completed transfer remains available in `last_transfer` while its bounded source record is retained. The current integrity or persistence stage then supplies its own progress. Action progress stays indeterminate for material operations because bytes measure only the transfer. For running transfer samples at least 200 ms into a phase, the producer's received bytes or attempt-submitted bytes divided by elapsed phase time can supply a mean bytes/second value. The contract publishes no ETA, weighted stage percentage or cross-account percentage.
 
-An explicit audit uses the existing captured-replica criteria, root identity check and execution lease. The Engine associates the result with the session, effect epoch and captured evidence revision. Capture reuse with unchanged evidence, Inventory records and epoch preserves that revision. A changed capture, rebuilt context or a new effect epoch invalidates the previous horizon. A closed worker's evidence remains history. A new worker starts without it.
+An autonomous or explicit audit uses the existing captured-replica criteria, root identity check and execution lease. The Engine associates the result with the session, effect epoch and captured evidence revision. Capture reuse with unchanged evidence, Inventory records and epoch preserves that revision. A changed capture, rebuilt context or a new effect epoch invalidates the previous horizon. A closed worker's evidence remains history. A new worker starts without it.
 
 A root can report unverified, checking, confirmed at the known horizon, stale, pending work, or unable to confirm. Pending work, failures, unavailability and shutdown prevent a positive summary. `audit_in_progress` and the last audit's `current` flag remain inspectable even when one of those conditions takes precedence. A later verification wait has its own session-local episode and ID. A confirmed file operation never proves whole-root convergence.
 
-Any Engine client can request an audit. Overlapping requests for the same session and unchanged horizon share the completed result. A new explicit request after completion can recheck current root identity and storage. Reads, publication and subscription do not initiate audits. The functional audit shares an exclusive nonblocking Inventory lease with operations and conflict resolution. An automatic audit based on an idle snapshot could acquire that lease immediately before a mutation and cause a functional failure. Automatic scheduling would require coordination with execution admission. The current GUI continues to request audits through the existing API.
+The Orchestrator schedules audits autonomously after healthy complete captures, delivered
+rounds and functional work settle. Any Engine client can still request an audit through the
+same worker admission. Overlapping requests for the same session and unchanged horizon share
+a completed result; a request made after completion can recheck root identity and storage.
+Reads, publication and subscriptions never initiate audits. Whole plans, recovery and assisted
+conflict writes share account-local admission with verification, so a running audit cannot
+cause their nonblocking Inventory execution lease to fail. Pending synchronization commands
+have priority. Stop drains an executing audit and rejects its result; replacement cannot
+inherit it. An unchanged attempted horizon is not automatically retried after a negative
+result or failure. See [Orchestrator](ORCHESTRATOR.md#autonomous-convergence-admission) for
+eligibility, invalidation and retry boundaries. GUI selection and subscriber lifetime do not
+participate in this policy.
 
 ## Validation and cost
 

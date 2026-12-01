@@ -80,8 +80,8 @@ leaves accounts and saved choices intact. The Stage 12 presentation uses control
 and a replaceable public-API adapter. Download activity is indeterminate: operation counts are
 not transfer bytes. Incremental component telemetry is bound to account and operation IDs.
 Only a positive captured-scope synchronization audit can produce the synchronized title; the
-adapter rechecks the subscription after awaiting the audit. New snapshots invalidate the old
-presentation. This remains a coalescing feed, not a complete operation history. See
+adapter consumes the Engine-published convergence state. A changed functional horizon
+invalidates the previous proof; presentation-only snapshots do not. This remains a coalescing feed, not a complete operation history. See
 [Stage 12](https://github.com/rafatosta/drivesync/blob/07471f09e771233a8009dc09cc017f7489d249a3/docs/FUNCTIONAL_CORRECTION_STAGE_12.md) for evidence and installed-GUI limitations.
 Folder changes stop and replace the prior
 scope before activating the newly saved one.
@@ -98,7 +98,7 @@ their snapshots and counters.
 
 The root view combines lifecycle, functional coordination, current and recent coordination
 activities, pending items, plan dependencies, progress coverage, source summaries and the
-latest completed audit requested in that session. Operational activity can coexist with
+latest completed autonomous or explicit audit in that session. Operational activity can coexist with
 verification waits, blockers and attention conditions. For example, an execution heading
 toward persistence can appear alongside a source retry and an unrelated pending conflict.
 The worker records preparation, ownership, recovery, source updates, admission, analysis
@@ -146,11 +146,55 @@ An idle worker can have unproven whole-tree convergence. The state reflects curr
 functional coordination and source health. A positive `SynchronizationAudit.initial_complete`
 attests convergence at the audit's captured horizon. The supervisor preserves that evidence
 separately, including the audit epoch and monotonic request time. Its presence alone does
-not assert that subsequent observations are covered. The existing audit entry point has
-all the original checks and remains the only producer of this evidence. The supervisor
+not assert that subsequent observations are covered. The existing Detector Context audit retains
+all original checks and remains the only producer of this evidence. The supervisor
 issues no audit or Inventory queries. A result for a replaced worker cannot update the new
 session. The public `SynchronizationStatus`, `work`, `pending`, subscriptions and recent
 activities retain their existing projection paths.
+
+### Autonomous convergence admission
+
+The sequential Orchestrator worker owns scheduling. After queued commands have drained,
+it considers an audit only when the root has an expected identity, both sources are healthy
+and not scanning, complete captures cover the current effect epoch, both completed-round
+barriers have been delivered, and there are no blockers, recovery failures or refresh
+barriers. These conditions permit scheduling, not convergence. Root identity and persisted
+pending effects/conflicts are still checked by the original read-only audit.
+
+A per-session asynchronous admission gate covers worker recovery, whole plans, audits and
+assisted conflict choices. Normal commands win over a scheduled audit. After acquiring the
+gate and connection ownership, the worker rechecks its queue before starting verification.
+A mutation arriving during verification waits for completion; the blocking audit is drained
+before admission is released, including on stop. Conflict resolution releases the sessions
+map before waiting, rechecks that its worker is active, holds admission through its Inventory
+write and effect-epoch invalidation, and requests the existing observation refresh.
+The worker drains admitted choices before publishing termination. Independent accounts have
+separate gates. Inventory's nonblocking execution lease and database schema are unchanged.
+The order is account admission, connection ownership (worker), Context round (audit),
+Inventory execution lease, then Context captures/database access as before.
+
+Explicit requests enter the same worker queue and are coalesced while waiting. A cached result
+is shared only if its evidence revision and effect epoch still match and it completed after
+all bundled request times. A later explicit request therefore forces a new check. Automatic
+scheduling remembers the last attempted revision/epoch, including negative results and
+failures, so an unchanged horizon cannot trigger a retry loop. Loss of capture coverage
+rearms this attempt state; otherwise another functional horizon or explicit request is
+required. There is no audit timer, new provider scan, subscriber-triggered work or per-snapshot
+Inventory query. Continuous synchronization work deliberately defers verification.
+
+Session ownership supplies account/root/session identity; the cache key uses captured evidence
+revision and effect epoch, never publication revision. Stop or a changed key rejects a result;
+old evidence may remain historical and public projection checks its freshness. A replaced
+session owns different coordination state. Capture reuse and presentation changes preserve
+proofs. Scheduling/waiting is not reported as running. Actual execution uses the existing
+Detector audit activity, its scoped identity, real Context/Inventory stages and item counts,
+and the public Verify action. The supervisor only samples and publishes. A negative audit
+is not a material operation failure; storage/read failures remain visible as inability to
+confirm. External Inventory contention is not hidden or retried continuously.
+
+`DRIVESYNC_MEASURE_SYNC=1` records `convergence_audit` execution time through existing performance
+instrumentation. This includes Context/Inventory acquisition and comparison, not queue wait.
+No separate CPU, memory or admission-latency guarantee follows from this measurement.
 
 ### Publication and retention
 
@@ -190,7 +234,7 @@ number and excludes scope identifiers, paths, credentials, provider responses an
 | Analysis and decision distributions | Analyzer | Invocations and decisions per root session | Current and cumulative | Bounded distributions and last result. Planned steps are reported separately from admission. | Analyzer produced a decision. |
 | Transfer, execution and recovery | Operations | Stage-specific units per operation and root session | Current and recent | Bytes, pages and counts stay in their own records. Some totals are unknown. | Transfer, effect, persistence and terminal execution state are distinct. |
 | Lookup, mutex, lease, and persistence | Inventory | Lookups, transactions and records per root session | Current, recent and cumulative lookup totals | Lookup results can exist without a promoted activity. A result can be unavailable or evicted. | Inventory reports the actual read outcome or transaction result. |
-| Convergence proof | Functional audit | Captured horizon per root session | Latest requested audit | Absent until an existing consumer requests an audit and it returns. No cross-root proof is inferred. | `initial_complete` applies to the audited horizon. |
+| Convergence proof | Functional audit | Captured horizon per root session | Latest autonomous or explicit audit | Scheduled by the worker without a consumer. No cross-root proof is inferred. | `initial_complete` applies to the audited horizon. |
 
 ### Performance fixture
 

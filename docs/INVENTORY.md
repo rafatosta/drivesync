@@ -5,6 +5,16 @@ state. It owns the SQLite connection, typed reads, scoped enumerations, transact
 and execution lease. Detectors and Operations call its typed facade. Neither callers nor the
 Orchestrator inspect SQL or stored records for telemetry.
 
+## Execution admission
+
+The Orchestrator coordinates autonomous/explicit audits, whole operation plans, recovery and
+assisted conflict choices with one session-local admission gate before they use Inventory's
+existing exclusive nonblocking execution lease. The lease itself, SQLite schema, transactions
+and failure semantics are unchanged. A queued mutation waits for an executing audit to drain;
+it does not report a material failure solely because that audit owns the lease. External
+contention can still make a check unavailable. Context reads retain their existing acquisition
+order. See [Orchestrator](ORCHESTRATOR.md#autonomous-convergence-admission).
+
 ## Observability contract
 
 Each account and optional synchronization root has an in-memory `ActivityInbox`, shared with
