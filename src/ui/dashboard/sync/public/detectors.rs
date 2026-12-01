@@ -11,10 +11,6 @@ const KINDS: [ActionKind; 3] = [
     ActionKind::Analyze,
 ];
 
-pub(super) fn is_detector(kind: ActionKind) -> bool {
-    KINDS.contains(&kind)
-}
-
 fn counts(kind: ActionKind, progress: &[&Progress]) -> String {
     let units: &[Unit] = match kind {
         ActionKind::CheckLocal => &[

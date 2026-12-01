@@ -529,9 +529,21 @@ fn known_checking_without_featured_operation_activates_continuous_centered_card(
     view.state.operational = Operational::Idle;
     view.root = Some(Arc::new(root));
     card.update(&view);
-    assert_eq!(card.title.text(), labels::summary(Summary::Unverified));
-    assert!(!card.indeterminate.active.get());
-    assert_eq!(card.progress.fraction(), 0.0);
+    assert_eq!(card.title.text(), labels::summary(Summary::Checking));
+    assert!(card.indeterminate.active.get());
+    view.state.available = true;
+    view.state.convergence = Convergence::Confirmed;
+    for operational in [
+        Operational::Idle,
+        Operational::Working,
+        Operational::Waiting,
+    ] {
+        view.state.operational = operational;
+        card.update(&view);
+        assert_eq!(card.title.text(), labels::summary(Summary::Synchronized));
+        assert!(!card.indeterminate.active.get());
+        assert_eq!(card.progress.fraction(), 1.0);
+    }
     window.close();
     settings.set_gtk_enable_animations(enabled);
 }
