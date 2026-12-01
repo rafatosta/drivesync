@@ -526,12 +526,10 @@ fn known_checking_without_featured_operation_activates_continuous_centered_card(
     );
     assert!(card.progress.is_visible());
     root.audit_in_progress = false;
+    view.state.operational = Operational::Idle;
     view.root = Some(Arc::new(root));
     card.update(&view);
-    assert_eq!(
-        card.title.text(),
-        gettext("Synchronization status unavailable")
-    );
+    assert_eq!(card.title.text(), labels::summary(Summary::Unverified));
     assert!(!card.indeterminate.active.get());
     assert_eq!(card.progress.fraction(), 0.0);
     window.close();

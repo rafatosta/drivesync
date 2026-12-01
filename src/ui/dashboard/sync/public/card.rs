@@ -172,24 +172,64 @@ fn active_transfer_measurement(
 
 impl CardText {
     pub fn from_view(view: &AccountView) -> Self {
-        let actions = view.actions().iter().map(|a| (a.kind, a.state));
-        let steps = view
-            .actions()
-            .iter()
-            .flat_map(|a| &a.steps)
-            .chain(
-                view.root
-                    .iter()
-                    .flat_map(|r| &r.unattached_steps)
-                    .map(|s| &s.step),
-            )
-            .map(|s| (s.kind, s.state));
+        let root = view.root.as_ref().filter(|r| r.account == view.account);
+        let actions = root
+            .into_iter()
+            .flat_map(|r| &r.actions)
+            .filter(|a| a.account == view.account);
+        if root.is_none()
+            && !view.state.available
+            && view.state.lifecycle == Lifecycle::Active
+            && view.state.operational == Operational::Idle
+        {
+            return Self::from_state(&view.state);
+        }
+        let mut state = view.state.clone();
+        // Pending evidence is a wait, never proof of active work or convergence.
+        if root.is_some_and(|r| !r.pending.is_empty() || !r.source_waits.is_empty()) {
+            state.convergence = Convergence::Pending;
+            state.operational = Operational::Waiting;
+        }
         Self::from_activity_samples(
-            &view.state,
-            actions,
-            steps,
-            view.root.as_ref().is_some_and(|r| r.audit_in_progress),
+            &state,
+            actions.clone().map(|a| (a.kind, a.state)),
+            actions
+                .flat_map(|a| &a.steps)
+                .chain(
+                    root.into_iter()
+                        .flat_map(|r| &r.unattached_steps)
+                        .map(|s| &s.step),
+                )
+                .map(|s| (s.kind, s.state)),
+            root.is_some_and(|r| r.audit_in_progress),
         )
+    }
+
+    /// Resolve the entire card before rendering; featured selection is only a detail policy.
+    pub fn resolve(view: &AccountView) -> (Option<ActivityKey>, Self) {
+        let fallback = Self::from_view(view);
+        let action = view
+            .root
+            .as_ref()
+            .filter(|r| r.account == view.account)
+            .and_then(|r| r.featured.as_ref())
+            .filter(|a| {
+                a.account == view.account
+                    && matches!(
+                        view.state.lifecycle,
+                        Lifecycle::Starting | Lifecycle::Active
+                    )
+                    && !view.state.attention.has_problem()
+                    && !super::detectors::is_detector(a.kind)
+                    && !matches!(a.state, ActivityState::Finished(_))
+                    && (a.state == ActivityState::Running
+                        || a.steps.iter().any(|s| s.state == ActivityState::Running)
+                        || a.steps.iter().any(|s| {
+                            s.kind == StepKind::Transfer
+                                && !matches!(s.state, ActivityState::Finished(_))
+                        }))
+            });
+        action.map_or((None, fallback), |a| (Some(a.id), Self::from_action(a)))
     }
 
     fn from_activity_samples(
@@ -198,23 +238,26 @@ impl CardText {
         mut steps: impl Iterator<Item = (StepKind, ActivityState)>,
         audit_in_progress: bool,
     ) -> Self {
-        // Global confirmation can be unavailable while independently sampled work is known.
-        // Preserve confirmed convergence, attention and lifecycle transitions above background work.
+        let actions: Vec<_> = actions.by_ref().collect();
+        let steps: Vec<_> = steps.by_ref().collect();
+        let checking_kind = |kind| {
+            matches!(
+                kind,
+                ActionKind::CheckLocal
+                    | ActionKind::CheckRemote
+                    | ActionKind::Analyze
+                    | ActionKind::Verify
+                    | ActionKind::ReadInformation
+            )
+        };
         let checking = audit_in_progress
-            || actions.any(|(kind, status)| {
-                status == ActivityState::Running
+            || actions
+                .iter()
+                .any(|(k, s)| *s == ActivityState::Running && checking_kind(*k))
+            || steps.iter().any(|(k, s)| {
+                *s == ActivityState::Running
                     && matches!(
-                        kind,
-                        ActionKind::CheckLocal
-                            | ActionKind::CheckRemote
-                            | ActionKind::Analyze
-                            | ActionKind::Verify
-                    )
-            })
-            || steps.any(|(kind, status)| {
-                status == ActivityState::Running
-                    && matches!(
-                        kind,
+                        k,
                         StepKind::ReadLocal
                             | StepKind::ReadRemote
                             | StepKind::ReadChanges
@@ -224,25 +267,47 @@ impl CardText {
                             | StepKind::Confirm
                     )
             });
-        if state.lifecycle == Lifecycle::Active
-            && (state.summary == Summary::Checking
-                || checking
-                    && matches!(
-                        state.summary,
-                        Summary::Unavailable | Summary::Waiting | Summary::Unverified
-                    ))
-        {
-            return Self {
-                icon: "view-refresh-symbolic",
-                title: gettext("Checking for changes"),
-                item: gettext("Analyzing local and remote files"),
-                progress: CardMeasurement {
-                    text: gettext("Collecting information"),
-                    ..Default::default()
-                },
-            };
-        }
-        Self::from_state(state)
+        let operating = actions
+            .iter()
+            .any(|(k, s)| *s == ActivityState::Running && !checking_kind(*k));
+        let working = steps.iter().any(|(_, s)| *s == ActivityState::Running);
+        let waiting = actions
+            .iter()
+            .any(|(_, s)| matches!(s, ActivityState::Waiting(_)))
+            || steps
+                .iter()
+                .any(|(_, s)| matches!(s, ActivityState::Waiting(_)));
+        let mut resolved = state.clone();
+        resolved.summary = match state.lifecycle {
+            Lifecycle::NotStarted => Summary::NotStarted,
+            Lifecycle::Starting => Summary::Starting,
+            Lifecycle::Stopping => Summary::Stopping,
+            Lifecycle::Closed => Summary::Stopped,
+            Lifecycle::Active => {
+                if state.attention.has_problem() {
+                    Summary::NeedsAttention
+                } else if state.functional == Functional::Synchronizing
+                    || operating
+                    || working && !checking
+                {
+                    Summary::Synchronizing
+                } else if state.available && state.convergence == Convergence::Confirmed {
+                    Summary::Synchronized
+                } else if checking || state.convergence == Convergence::Checking {
+                    Summary::Checking
+                } else if waiting
+                    || state.operational == Operational::Waiting
+                    || state.convergence == Convergence::Pending
+                {
+                    Summary::Waiting
+                } else if state.operational == Operational::Working {
+                    Summary::Checking
+                } else {
+                    Summary::Unverified
+                }
+            }
+        };
+        Self::from_state(&resolved)
     }
 
     pub fn from_state(state: &State) -> Self {
@@ -394,7 +459,7 @@ impl CardText {
 mod tests {
     use super::*;
 
-    fn progress(unit: Unit, processed: u64, total: Option<u64>) -> Progress {
+    pub(super) fn progress(unit: Unit, processed: u64, total: Option<u64>) -> Progress {
         Progress {
             coverage: Coverage::Partial,
             primary: Some(Quantity {
@@ -724,64 +789,125 @@ mod activity_fallback_tests {
     }
 
     #[test]
-    fn historical_counts_waits_and_internal_work_do_not_invent_running_checks() {
-        for status in [
-            ActivityState::Waiting(WaitReason::NextObservation),
-            ActivityState::Waiting(WaitReason::Provider),
-            ActivityState::Finished(Outcome::Completed),
-            ActivityState::Finished(Outcome::Failed),
-        ] {
-            let text = resolve(
-                &state(),
-                &[(ActionKind::CheckLocal, status)],
-                &[(StepKind::Analyze, status)],
-            );
-            assert_eq!(text.title, gettext("Synchronization status unavailable"));
-            assert!(text.progress.inactive);
-        }
-        let text = resolve(&state(), &[], &[(StepKind::Hash, ActivityState::Running)]);
-        assert!(text.progress.inactive);
-        assert!(resolve(&state(), &[], &[]).progress.inactive);
+    fn account_scope_queues_and_historical_counters_are_independent() {
+        use std::{sync::Arc, time::Instant};
+        let mut state = state();
+        state.operational = Operational::Idle;
+        let account = drivesync_engine::AccountId("first".into());
+        let mut root = RootView {
+            updated: Instant::now(),
+            audit_in_progress: true,
+            root: drivesync_engine::models::SyncRootId("root".into()),
+            account: account.clone(),
+            session: 1,
+            revision: 1,
+            state: state.clone(),
+            actions: vec![],
+            featured: None,
+            progress: super::tests::progress(Unit::Analyses, 9999, None),
+            pending: vec![],
+            source_waits: vec![],
+            unattached_steps: vec![],
+            recent: vec![],
+            audit: None,
+        };
+        let mut view = AccountView {
+            account,
+            revision: 1,
+            state,
+            root: Some(Arc::new(root.clone())),
+        };
+        assert_checking(&CardText::resolve(&view).1);
+        view.account = drivesync_engine::AccountId("second".into());
+        assert!(CardText::resolve(&view).1.progress.inactive);
+        view.account = root.account.clone();
+        root.audit_in_progress = false;
+        view.root = Some(Arc::new(root.clone()));
+        assert_eq!(
+            CardText::resolve(&view).1.title,
+            labels::summary(Summary::Unverified)
+        );
+        root.source_waits
+            .push(drivesync_engine::SynchronizationWait::FreshObservations);
+        view.root = Some(Arc::new(root));
+        assert_eq!(
+            CardText::resolve(&view).1.title,
+            labels::summary(Summary::Waiting)
+        );
+        view.root = None;
+        view.state.lifecycle = Lifecycle::Starting;
+        assert_eq!(
+            CardText::resolve(&view).1.title,
+            labels::summary(Summary::Starting)
+        );
     }
 
     #[test]
-    fn checks_preserve_confirmed_attention_and_lifecycle_precedence() {
-        for summary in [
-            Summary::NotStarted,
-            Summary::Starting,
-            Summary::Synchronizing,
-            Summary::Synchronized,
-            Summary::NeedsAttention,
-            Summary::Stopping,
-            Summary::Stopped,
+    fn waits_idle_and_partial_information_are_not_unavailability() {
+        let mut s = state();
+        s.operational = Operational::Idle;
+        let idle = resolve(&s, &[], &[]);
+        assert_eq!(idle.title, labels::summary(Summary::Unverified));
+        assert!(idle.progress.inactive);
+        for status in [
+            ActivityState::Waiting(WaitReason::Queue),
+            ActivityState::Waiting(WaitReason::NextObservation),
+            ActivityState::Waiting(WaitReason::Provider),
         ] {
-            let mut state = state();
-            state.summary = summary;
-            let expected = CardText::from_state(&state);
-            let text = resolve(
-                &state,
-                &[(ActionKind::Analyze, ActivityState::Running)],
-                &[],
-            );
-            assert_eq!(text.title, expected.title);
-            assert_eq!(text.progress.inactive, expected.progress.inactive);
+            let text = resolve(&s, &[(ActionKind::CheckLocal, status)], &[]);
+            assert_eq!(text.title, labels::summary(Summary::Waiting));
+            assert!(text.progress.inactive);
         }
-        for lifecycle in [
-            Lifecycle::NotStarted,
-            Lifecycle::Stopping,
-            Lifecycle::Closed,
-        ] {
-            let mut state = state();
-            state.lifecycle = lifecycle;
-            assert!(
+        for outcome in [Outcome::Completed, Outcome::Failed] {
+            assert_eq!(
                 resolve(
-                    &state,
-                    &[(ActionKind::Analyze, ActivityState::Running)],
+                    &s,
+                    &[(ActionKind::Analyze, ActivityState::Finished(outcome))],
                     &[]
                 )
-                .progress
-                .inactive
+                .title,
+                idle.title
             );
         }
+        assert!(
+            !resolve(&s, &[], &[(StepKind::Hash, ActivityState::Running)])
+                .progress
+                .inactive
+        );
+    }
+
+    #[test]
+    fn lifecycle_attention_and_current_confirmation_have_precedence() {
+        let mut s = state();
+        for (lifecycle, summary) in [
+            (Lifecycle::NotStarted, Summary::NotStarted),
+            (Lifecycle::Starting, Summary::Starting),
+            (Lifecycle::Stopping, Summary::Stopping),
+            (Lifecycle::Closed, Summary::Stopped),
+        ] {
+            s.lifecycle = lifecycle;
+            assert_eq!(
+                resolve(&s, &[(ActionKind::Analyze, ActivityState::Running)], &[]).title,
+                labels::summary(summary)
+            );
+        }
+        s.lifecycle = Lifecycle::Active;
+        s.attention.failures = 1;
+        assert_eq!(
+            resolve(&s, &[], &[]).title,
+            labels::summary(Summary::NeedsAttention)
+        );
+        s.attention.failures = 0;
+        s.available = true;
+        s.convergence = Convergence::Confirmed;
+        assert_eq!(
+            resolve(&s, &[(ActionKind::Analyze, ActivityState::Running)], &[])
+                .progress
+                .fraction,
+            Some(1.0)
+        );
+        s.convergence = Convergence::Stale;
+        s.operational = Operational::Idle;
+        assert!(resolve(&s, &[], &[]).progress.fraction.is_none());
     }
 }

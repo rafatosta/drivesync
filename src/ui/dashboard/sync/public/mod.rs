@@ -220,19 +220,15 @@ impl AccountStatus {
         *self.account.borrow_mut() = format!("{:?}", v.account);
         self.detectors.update(v);
         let mut operation = self.operation.borrow_mut();
-        let activity = v
-            .featured()
-            .filter(|a| {
-                matches!(v.state.lifecycle, Lifecycle::Starting | Lifecycle::Active)
-                    && matches!(v.state.summary, Summary::Starting | Summary::Synchronizing)
-                    && !detectors::is_detector(a.kind)
-                    && !matches!(a.state, ActivityState::Finished(_))
-                    && (a.state != ActivityState::Waiting(WaitReason::NextObservation)
-                        || a.steps.iter().any(|s| s.state == ActivityState::Running))
-            })
-            .map(|a| ((v.account.clone(), a.id), card::CardText::from_action(a)));
-        let fallback = card::CardText::from_view(v);
-        self.render_card(&v.state, operation.update(activity).unwrap_or(&fallback));
+        let (identity, text) = card::CardText::resolve(v);
+        if let Some(id) = identity {
+            if let Some(text) = operation.update(Some(((v.account.clone(), id), text))) {
+                self.render_card(&v.state, text);
+            }
+        } else {
+            operation.update(None);
+            self.render_card(&v.state, &text);
+        }
     }
 }
 
