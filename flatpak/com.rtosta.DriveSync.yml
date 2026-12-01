@@ -15,6 +15,9 @@ finish-args:
   - --device=dri
   # Per-account OAuth credentials in the desktop Secret Service.
   - --talk-name=org.freedesktop.secrets
+  # Read-only synchronization status for desktop extensions. Owns only the
+  # profile-specific subname; the full session bus remains unavailable.
+  - --own-name=com.rtosta.DriveSync.Desktop
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin
   # Development build method; switch to vendored/offline Cargo sources

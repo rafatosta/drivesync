@@ -17,6 +17,9 @@ finish-args:
   - --filesystem=~/GoogleDrive
   # Per-account OAuth credentials in the desktop Secret Service.
   - --talk-name=org.freedesktop.secrets
+  # Read-only synchronization status for desktop extensions. Owns only the
+  # profile-specific subname; the full session bus remains unavailable.
+  - --own-name=com.rtosta.DriveSync.Devel.Desktop
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin
   # Temporary development-only access for Cargo to download crates.
