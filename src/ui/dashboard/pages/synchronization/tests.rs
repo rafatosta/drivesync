@@ -1,4 +1,5 @@
 use super::*;
+use drivesync_engine::sync_view::Convergence;
 /// Reads a copied account roster without restoring bindings or starting a worker.
 #[test]
 #[ignore = "Requires an isolated GTK display and a copy of the authorized test account"]

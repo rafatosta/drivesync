@@ -1,10 +1,7 @@
 //! One account cursor follows the shared page.
 use crate::{application::Context, ui::dashboard::sync::public::AccountStatus};
 use adw::{gtk, prelude::*};
-use drivesync_engine::{
-    sync_view::{AccountView, Convergence, Lifecycle, Operational},
-    Account,
-};
+use drivesync_engine::Account;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -41,7 +38,6 @@ pub(super) struct SynchronizationView {
     pub history_visible: Rc<Cell<bool>>,
     history_task: Rc<SubscriptionTask>,
     task: Rc<SubscriptionTask>,
-    audit: Rc<SubscriptionTask>,
     detail: Rc<SubscriptionTask>,
     generation: Rc<Cell<u64>>,
     handler: Rc<RefCell<Option<gtk::glib::SignalHandlerId>>>,
@@ -60,7 +56,6 @@ impl SynchronizationView {
             history_visible: Rc::default(),
             history_task: Rc::default(),
             task: Rc::default(),
-            audit: Rc::default(),
             detail: Rc::default(),
             generation: Rc::default(),
             handler: Rc::default(),
@@ -77,7 +72,6 @@ impl SynchronizationView {
         self.history_task.abort();
         self.history.clear();
         self.task.abort();
-        self.audit.abort();
         self.detail.abort();
         if let Some(id) = self.handler.take() {
             self.card.details.disconnect(id);
@@ -155,10 +149,8 @@ impl SynchronizationView {
         let card = self.card.clone();
         let widget = self.widget.downgrade();
         let generations = self.generation.clone();
-        let audit = self.audit.clone();
         self.task.set(gtk::glib::spawn_future_local(async move {
             let mut view = initial;
-            let mut previous_idle = None;
             let mut previous_recent = None;
             loop {
                 let recent = view.root.as_ref().map(|root| {
@@ -178,28 +170,6 @@ impl SynchronizationView {
                     }
                     cached.replace(entries);
                 }
-                let idle = audit_episode(&view);
-                if !view.root.as_ref().is_some_and(|r| r.audit_in_progress) && idle != previous_idle
-                {
-                    previous_idle = idle;
-                    if idle.is_some() {
-                        let engine = engine.clone();
-                        let account = account.id.clone();
-                        audit.set(gtk::glib::spawn_future_local(async move {
-                            // Keep the functional idle/no-issue admission check used by the existing dashboard.
-                            if engine
-                                .synchronization_status(account.clone())
-                                .await
-                                .is_ok_and(|s| {
-                                    s.state == drivesync_engine::SynchronizationState::Idle
-                                        && s.issue.is_none()
-                                })
-                            {
-                                let _ = engine.synchronization_audit(account).await;
-                            }
-                        }));
-                    }
-                }
                 let Some(next) = cursor.changed().await else {
                     card.problem_indicator.set_visible(false);
                     if let Some(widget) = widget.upgrade() {
@@ -216,15 +186,5 @@ impl SynchronizationView {
         }));
     }
 }
-fn audit_episode(v: &AccountView) -> Option<u64> {
-    let root = v.root.as_ref()?;
-    (v.state.lifecycle == Lifecycle::Active
-        && v.state.operational == Operational::Idle
-        && v.state.available
-        && !v.state.attention.required()
-        && v.state.convergence != Convergence::Confirmed)
-        .then_some(root.session)
-}
-
 #[cfg(test)]
 mod tests;

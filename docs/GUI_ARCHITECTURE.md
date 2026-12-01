@@ -4,7 +4,7 @@ The sidebar, account menu, window title and shared account navigation remain the
 
 ## Data flow
 
-The shared synchronization page owns one account cursor. Selection cancels the preceding cursor and its history, audit and detail requests. A generation check rejects callbacks from the previous selection. It subscribes before consuming the initial value. The synchronous initial render and subsequent GLib updates use that cursor, so intervening publications coalesce. The existing account-switch transition surrounds the page change. The Engine handles session replacement and rejects publications from superseded workers. Channel closure hides the removed scope. Dropping a UI subscription leaves the worker running.
+The shared synchronization page owns one account cursor. Selection cancels the preceding cursor and its history and detail requests. A generation check rejects callbacks from the previous selection. It subscribes before consuming the initial value. The synchronous initial render and subsequent GLib updates use that cursor, so intervening publications coalesce. The existing account-switch transition surrounds the page change. The Engine handles session replacement and rejects publications from superseded workers. Channel closure hides the removed scope. Dropping a UI subscription leaves the worker running.
 
 ## Components
 
@@ -19,7 +19,7 @@ The presenter lives in `src/ui/dashboard/sync/public`. Components receive view v
 
 A clickable warning icon beside the recent activity toggle opens the selected account pending items page through the same action as the card button. It appears only for conflicts, failures or required intervention, independently of card visibility or ongoing operations; routine pending verification and unconfirmed effects alone do not show it. It is hidden when issues clear, selection changes or the account subscription closes.
 
-The selected page retains the existing functional audit request with an idle, issue-free admission check. A single selected-page task considers entry into an eligible idle episode. Audit-in-progress publications do not rearm the request.
+The selected page only consumes Engine-published convergence. It owns no audit request task, idle-episode trigger or audit cancellation. Switching accounts, dropping subscriptions or closing the window does not schedule or cancel verification while the Engine remains active. The application background-execution policy is unchanged.
 
 ## Details and interaction
 
