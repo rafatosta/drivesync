@@ -796,6 +796,11 @@ impl Controller {
             owner.finishing.set(false);
             match result {
                 Ok(_value) => {
+                    crate::services::desktop_integration::refresh_accounts(
+                        &owner.context.desktop,
+                        &engine,
+                    )
+                    .await;
                     let close = owner.state.borrow().closing;
                     owner.state.borrow_mut().closed = true;
                     owner

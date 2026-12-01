@@ -1,0 +1,15 @@
+<node>
+  <interface name="com.rtosta.DriveSync.Desktop1">
+    <property name="ApiVersion" type="u" access="read">
+      <annotation
+        name="org.freedesktop.DBus.Property.EmitsChangedSignal"
+        value="const"/>
+    </property>
+
+    <property name="Snapshot" type="a{sv}" access="read">
+      <annotation
+        name="org.freedesktop.DBus.Property.EmitsChangedSignal"
+        value="true"/>
+    </property>
+  </interface>
+</node>

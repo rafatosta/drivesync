@@ -49,6 +49,8 @@ pub(crate) struct Preferences {
     pub keep_running: bool,
     /// Posts a notification when the window is hidden and DriveSync keeps running.
     pub notify_on_close: bool,
+    /// Shares item names and account labels through the read-only desktop interface.
+    pub share_synchronization_details: bool,
 }
 
 impl Default for Preferences {
@@ -58,6 +60,7 @@ impl Default for Preferences {
             activity_sidebar_visible: false,
             keep_running: true,
             notify_on_close: true,
+            share_synchronization_details: false,
         }
     }
 }
@@ -104,6 +107,9 @@ impl Preferences {
             notify_on_close: file
                 .boolean(GROUP, "notify-on-close")
                 .unwrap_or(defaults.notify_on_close),
+            share_synchronization_details: file
+                .boolean(GROUP, "share-synchronization-details")
+                .unwrap_or(defaults.share_synchronization_details),
         }
     }
 
@@ -117,6 +123,11 @@ impl Preferences {
         );
         file.set_boolean(GROUP, "keep-running", self.keep_running);
         file.set_boolean(GROUP, "notify-on-close", self.notify_on_close);
+        file.set_boolean(
+            GROUP,
+            "share-synchronization-details",
+            self.share_synchronization_details,
+        );
         file
     }
 }
@@ -132,6 +143,7 @@ mod tests {
             activity_sidebar_visible: true,
             keep_running: false,
             notify_on_close: false,
+            share_synchronization_details: true,
         };
         assert_eq!(Preferences::from_key_file(&value.to_key_file()), value);
         let invalid = glib::KeyFile::new();

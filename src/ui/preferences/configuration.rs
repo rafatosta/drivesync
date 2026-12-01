@@ -90,7 +90,14 @@ pub(super) fn build(
                             detail.add(&identity);
                             let identification = adw::PreferencesGroup::builder()
                                 .title(gettext("Identification")).build();
-                            identification.add(&nickname_editor(&engine, &account, row, &heading, selected));
+                            identification.add(&nickname_editor(
+                                &engine,
+                                &account,
+                                row,
+                                &heading,
+                                selected,
+                                context.desktop.clone(),
+                            ));
                             detail.add(&identification);
                             let toolbar = adw::ToolbarView::new();
                             toolbar.add_top_bar(&adw::HeaderBar::new());
@@ -404,6 +411,7 @@ fn nickname_editor(
     summary: &adw::ActionRow,
     heading: &adw::ActionRow,
     selected: Rc<RefCell<Account>>,
+    desktop: crate::services::desktop_integration::Slot,
 ) -> adw::EntryRow {
     let row = adw::EntryRow::builder()
         .title(gettext("Account nickname (optional)"))
@@ -425,8 +433,12 @@ fn nickname_editor(
         let selected = selected.clone();
         let summary = summary.clone();
         let heading = heading.clone();
+        let desktop = desktop.clone();
         gtk::glib::spawn_future_local(async move {
             let result = crate::services::accounts::rename(&engine, id, name).await;
+            if result.is_ok() {
+                crate::services::desktop_integration::refresh_accounts(&desktop, &engine).await;
+            }
             if let Ok(account) = &result {
                 *selected.borrow_mut() = account.clone();
                 for label in [summary.upgrade(), heading.upgrade()].into_iter().flatten() {

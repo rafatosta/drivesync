@@ -18,6 +18,7 @@ pub(crate) struct Context {
     pub engine: Rc<RefCell<Option<Engine>>>,
     pub navigation_generation: Rc<Cell<u64>>,
     pub pending: Rc<RefCell<Option<GoogleSignInId>>>,
+    pub desktop: crate::services::desktop_integration::Slot,
 }
 /// Restores completed synchronization scopes before presenting the saved accounts.
 pub(crate) async fn restore_engine(
@@ -32,6 +33,12 @@ pub(crate) async fn restore_engine(
     let result = engine
         .list_accounts(drivesync_engine::ListAccountsRequest { provider: None })
         .await?;
+    crate::services::desktop_integration::attach(
+        &context.desktop,
+        &engine,
+        &result.accounts,
+        APP_ID,
+    );
     crate::services::configuration::restore_synchronization(&engine, &result.accounts).await;
     *context.engine.borrow_mut() = Some(engine);
     Ok(result.accounts)

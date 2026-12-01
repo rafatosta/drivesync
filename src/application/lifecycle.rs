@@ -57,6 +57,7 @@ pub(crate) fn run() -> adw::gtk::glib::ExitCode {
             ) {
                 engine.cancel_google_sign_in(CancelGoogleSignInRequest { connection_id: id });
             }
+            shutdown_context.desktop.borrow_mut().take();
         });
         let quit = adw::gtk::gio::SimpleAction::new("quit", None);
         let weak = app.downgrade();

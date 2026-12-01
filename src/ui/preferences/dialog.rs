@@ -166,6 +166,21 @@ fn build_with_context(
     notify.set_widget_name("preferences-notify");
     background.add(&notify);
     background_page.add(&background);
+
+    let desktop = adw::PreferencesGroup::builder()
+        .title(gettext("Desktop Integration"))
+        .description(gettext("DriveSync publishes read-only synchronization status on the session bus. Details already received by other applications cannot be revoked."))
+        .build();
+    let share = adw::SwitchRow::builder()
+        .title(gettext("Share Synchronization Details"))
+        .subtitle(gettext(
+            "Allow desktop extensions to see file names and account labels",
+        ))
+        .active(current.share_synchronization_details)
+        .build();
+    share.set_widget_name("preferences-share-sync-details");
+    desktop.add(&share);
+    background_page.add(&desktop);
     pages.add_named(&background_page, Some("background"));
 
     pages.add_named(
@@ -175,7 +190,7 @@ fn build_with_context(
     let sections = [
         ("accounts", "Accounts", "avatar-default-symbolic", "accounts nickname name local remote folder configuration"),
         ("appearance", "Appearance", "preferences-desktop-appearance-symbolic", "color scheme choose between the system setting follow system light or dark"),
-        ("background", "Background", "application-x-executable-symbolic", "drivesync continues running after the window is closed notify when running in background show a notification when the window is closed "),
+        ("background", "Background", "application-x-executable-symbolic", "drivesync continues running after the window is closed notify when running in background show a notification when the window is closed desktop integration share synchronization details file names account labels session bus"),
     ];
     for (_, title, icon, _) in sections {
         let row = adw::ActionRow::builder()
@@ -254,6 +269,8 @@ fn build_with_context(
     });
     let save_theme = report.clone();
     let save_keep = report.clone();
+    let save_notify = report.clone();
+    let save_share = report.clone();
     theme.connect_selected_notify(move |row| {
         let scheme = ColorScheme::ALL
             .get(row.selected() as usize)
@@ -276,7 +293,17 @@ fn build_with_context(
     notify.connect_active_notify(move |row| {
         let mut value = Preferences::load();
         value.notify_on_close = row.is_active();
-        report(value.save());
+        save_notify(value.save());
+    });
+    let share_context = context.clone();
+    share.connect_active_notify(move |row| {
+        let mut value = Preferences::load();
+        value.share_synchronization_details = row.is_active();
+        save_share(value.save());
+        crate::services::desktop_integration::set_share_details(
+            &share_context.desktop,
+            row.is_active(),
+        );
     });
     page
 }
