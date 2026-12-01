@@ -269,15 +269,19 @@ follows the process lifetime and is released during application shutdown.
 The adapter:
 
 1. subscribes to the global Engine view before its first asynchronous step;
-2. connects a private session-bus connection, exports the object and requests the
-   profile bus name with `DO_NOT_QUEUE`, never replacing another owner;
-3. reconciles the Engine subscription against its newest value before publishing,
-   so a change that happened while the connection was being established is never lost
-   and the first snapshot is never stale;
-4. publishes the initial snapshot, then awaits coalesced Engine changes;
-5. reprojects and compares semantic content, ignoring the Engine revision and timestamps;
-6. increments the publication revision and emits `PropertiesChanged` only when content
-   changed.
+2. establishes a private session-bus connection;
+3. reconciles the newest Engine view into the snapshot before exporting the object;
+4. exports the object and requests the profile name with `DO_NOT_QUEUE`, never
+   replacing another owner;
+5. reconciles again after name acquisition and publishes the updated initial snapshot;
+6. continues consuming the same global subscription, comparing semantic content and
+   incrementing the publication revision only when that content changes.
+
+The pre-export reconciliation includes changes received while connecting. Name acquisition
+is asynchronous: a consumer can briefly observe the pre-acquisition sample if the Engine
+changes during `RequestName`, before the post-acquisition continuation runs. This is not
+an atomic cross-process snapshot guarantee. Both reconciliations use the current privacy
+choice and reject older Engine revisions; no Engine lock is taken.
 
 Roster changes allow a local account-list refresh. Account renames that do not alter the
 Engine view are followed by an explicit metadata refresh from the current UI flows.

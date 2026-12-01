@@ -1107,7 +1107,7 @@ fn dropping_a_private_connection_releases_its_name_without_blocking() {
     let snapshot = std::rc::Rc::new(std::cell::RefCell::new(sample_snapshot()));
 
     let service = context
-        .block_on(dbus::DbusService::connect(snapshot, name.into()))
+        .block_on(dbus::DbusService::connect(snapshot, name.into(), || {}))
         .unwrap();
     assert!(name_has_owner(&context, &client, name));
     drop(service);
@@ -1285,6 +1285,84 @@ fn failure_during_roster_change_stops_and_shutdown_discards_completion() {
 }
 
 #[test]
+#[ignore = "requires an isolated session bus"]
+fn startup_reconciles_before_export_and_after_name_acquisition() {
+    let bus = gio::TestDBus::new(gio::TestDBusFlags::NONE);
+    bus.up();
+    let context = glib::MainContext::default();
+    let _guard = context.acquire().unwrap();
+    let client = isolated_connection(&bus.bus_address().unwrap());
+    let shared = missing_metadata_shared();
+    let snapshot = shared.borrow().store.handle();
+    let latest = std::rc::Rc::new(std::cell::RefCell::new(shared.borrow().view.clone()));
+    let connecting = latest.clone();
+    glib::idle_add_local_once(move || {
+        *connecting.borrow_mut() =
+            view_with_accounts(2, &["account-c"], Summary::Waiting, Convergence::Pending);
+    });
+    let observed = shared.clone();
+    let changed = latest.clone();
+    dbus::set_before_request_hook(Box::new(move || {
+        // The view changed while connecting and must already be projected at export.
+        assert_eq!(observed.borrow().view.revision, 2);
+        assert_eq!(
+            observed.borrow().store.current().content.accounts[0].id,
+            "account-c"
+        );
+        // Run after RequestName first yields, ahead of dispatch of its reply.
+        glib::idle_add_local_full(glib::Priority::HIGH, move || {
+            *changed.borrow_mut() = view_with_accounts(
+                3,
+                &["account-d"],
+                Summary::Synchronizing,
+                Convergence::Pending,
+            );
+            observed.borrow_mut().details_shared = false;
+            observed.borrow_mut().reproject();
+            glib::ControlFlow::Break
+        });
+    }));
+    let name = "com.rtosta.DriveSync.Test.Reconciled.Desktop";
+    let mut reads = 0;
+    context
+        .block_on(super::initialize(&shared, snapshot, name.into(), || {
+            reads += 1;
+            latest.borrow().clone()
+        }))
+        .unwrap();
+    assert_eq!(reads, 2);
+    assert_eq!(shared.borrow().view.revision, 3);
+    let reply = property_get(&context, &client, name, "Snapshot").unwrap();
+    let actual = reply.child_value(0).as_variant().unwrap();
+    let actual = actual.get::<HashMap<String, glib::Variant>>().unwrap();
+    assert_eq!(
+        actual["revision"].get::<u64>().unwrap(),
+        shared.borrow().store.current().revision
+    );
+    assert_eq!(actual["details_shared"].get::<bool>(), Some(false));
+    let accounts = actual["accounts"]
+        .get::<Vec<HashMap<String, glib::Variant>>>()
+        .unwrap();
+    assert_eq!(
+        accounts[0]["id"].get::<String>().as_deref(),
+        Some("account-d")
+    );
+    assert!(!shared.borrow().store.current().content.details_shared);
+    let revision = shared.borrow().store.current().revision;
+    assert!(!shared.borrow_mut().apply_view(view_with_accounts(
+        2,
+        &["old"],
+        Summary::Waiting,
+        Convergence::Pending
+    )));
+    assert_eq!(shared.borrow().store.current().revision, revision);
+    drop(shared.borrow_mut().dbus.take());
+    let _ = client.close_sync(None::<&gio::Cancellable>);
+    drain(&context);
+    bus.down();
+}
+
+#[test]
 fn no_progress_during_roster_change_does_not_retry() {
     let context = glib::MainContext::new();
     let shared = missing_metadata_shared();
@@ -1333,4 +1411,36 @@ fn dropping_adapter_aborts_pending_metadata_query() {
             assert_eq!(queries.get(), 1);
         })
         .unwrap();
+}
+
+#[test]
+#[ignore = "requires an isolated session bus"]
+fn cancelling_private_startup_releases_resources() {
+    let bus = gio::TestDBus::new(gio::TestDBusFlags::NONE);
+    bus.up();
+    let context = glib::MainContext::default();
+    let _guard = context.acquire().unwrap();
+    let client = isolated_connection(&bus.bus_address().unwrap());
+    let name = "com.rtosta.DriveSync.Test.PrivateCancelled.Desktop";
+    let shared = missing_metadata_shared();
+    let snapshot = shared.borrow().store.handle();
+    let reached = std::rc::Rc::new(std::cell::Cell::new(false));
+    let observed = reached.clone();
+    dbus::set_before_request_hook(Box::new(move || observed.set(true)));
+    let pending = shared.clone();
+    let view = shared.borrow().view.clone();
+    let task = glib::spawn_future_local(async move {
+        super::initialize(&pending, snapshot, name.into(), || view.clone()).await
+    });
+    assert!(pump_until(&context, || reached.get()));
+    task.abort();
+    drop(task);
+    assert!(pump_until(&context, || std::rc::Rc::strong_count(&shared) == 1));
+    assert!(shared.borrow().dbus.is_none());
+    assert!(pump_until(&context, || !name_has_owner(
+        &context, &client, name
+    )));
+    let _ = client.close_sync(None::<&gio::Cancellable>);
+    drain(&context);
+    bus.down();
 }

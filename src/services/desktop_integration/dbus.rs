@@ -67,6 +67,7 @@ impl DbusService {
     pub(crate) async fn connect(
         snapshot: Rc<RefCell<Snapshot>>,
         name: String,
+        reconcile: impl FnOnce(),
     ) -> Result<Self, glib::Error> {
         let address =
             gio::dbus_address_get_for_bus_sync(gio::BusType::Session, None::<&gio::Cancellable>)?;
@@ -77,6 +78,9 @@ impl DbusService {
             None::<&gio::DBusAuthObserver>,
         )
         .await?;
+        // No await separates reconciliation from registration. The registration
+        // guard takes over before the next cancellation point (RequestName).
+        reconcile();
         Self::register_on(bus, snapshot, name, true).await
     }
 

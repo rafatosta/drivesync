@@ -116,6 +116,29 @@ lifecycle ignored tests separately. The engine, the Orchestrator, the Inventory,
 providers, the autonomous audit, the D-Bus XML contract and the GNOME extension were not
 modified.
 
+## Desktop integration follow-up to the `4498415` audit
+
+In GNOME SDK 50 with the manifest Rust extension, formatting, workspace Clippy with
+warnings denied, workspace tests, private-item documentation and workspace doctests
+all passed offline. The workspace test run reported 834 passed and 54 ignored, including
+its doctest. The separate doctest command passed the same doctest.
+
+The metadata tests count calls at the adapter's query boundary. Persistent error, empty
+response and partial response each produced one automatic query across 100 publications
+of the same account set. An explicit probe could recover after that attempt. A later
+account addition enabled another task, whose first query and one coalesced complement
+brought the total to three. Error or no progress during a roster change still stopped
+after one query. Shutdown aborted a pending query, and the sequence and roster checks
+continued to reject stale or removed-account metadata.
+
+Eight desktop integration `GTestDBus` cases passed in eight independent test processes.
+The two startup cases cover reconciliation before requesting the name and after its
+acquisition, the first property read from an independent connection, a privacy change
+during initialization, and cancellation while registration is in progress. The remaining
+cases exercise the existing property, signal, name ownership and shutdown guarantees.
+The asynchronous name acquisition window is documented in
+[Desktop integration](DESKTOP_INTEGRATION.md#publication-and-lifecycle).
+
 ## Historical evidence
 
 - [FUNCTIONAL_CORRECTION_STAGE_0.md](https://github.com/rafatosta/drivesync/blob/07471f09e771233a8009dc09cc017f7489d249a3/docs/FUNCTIONAL_CORRECTION_STAGE_0.md)

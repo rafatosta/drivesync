@@ -100,7 +100,7 @@ impl DesktopIntegration {
         // between the initial projection and the D-Bus connection.
         let mut updates = engine.subscribe_synchronization_view();
         // Read and acknowledge the newest value. The same cursor is reconciled again
-        // after the name is acquired, before the service is exposed through the store.
+        // before object export and again after the name is acquired.
         let view = updates.current();
         let content = projection::project(&view, &metadata, details_shared);
         let store = SnapshotStore::new(content);
@@ -298,8 +298,8 @@ async fn run(
     bus_name: String,
     metadata_task: MetadataTask,
 ) {
-    let service = match DbusService::connect(snapshot, bus_name).await {
-        Ok(service) => service,
+    let needs_metadata = match initialize(&shared, snapshot, bus_name, || updates.current()).await {
+        Ok(needs_metadata) => needs_metadata,
         Err(_) => {
             glib::g_warning!(
                 "DriveSync",
@@ -308,24 +308,6 @@ async fn run(
             return;
         }
     };
-
-    // Reconcile the newest value before advertising the service. The acquisition above
-    // is the only asynchronous step, so no Engine publication can be lost here.
-    let needs_metadata = {
-        let mut shared = shared.borrow_mut();
-        let needs_metadata = shared.apply_view(updates.current());
-        shared.dbus = Some(service);
-        needs_metadata
-    };
-    let initial = shared.borrow().store.current();
-    if let Some(dbus) = &shared.borrow().dbus {
-        if dbus.emit(&initial).is_err() {
-            glib::g_debug!(
-                "DriveSync",
-                "Desktop integration could not publish its initial snapshot"
-            );
-        }
-    }
     if needs_metadata {
         schedule_metadata_refresh(engine.clone(), shared.clone(), &metadata_task);
     }
@@ -339,6 +321,37 @@ async fn run(
             schedule_metadata_refresh(engine.clone(), shared.clone(), &metadata_task);
         }
     }
+}
+
+/// Reconciles both sides of the asynchronous name acquisition using the same cursor.
+async fn initialize(
+    shared: &Rc<RefCell<Shared>>,
+    snapshot: Rc<RefCell<Snapshot>>,
+    bus_name: String,
+    mut current: impl FnMut() -> Arc<EngineView>,
+) -> Result<bool, glib::Error> {
+    let service = DbusService::connect(snapshot, bus_name, || {
+        shared.borrow_mut().apply_view(current());
+    })
+    .await?;
+    // Reconcile again after asynchronous name acquisition. A consumer may observe
+    // the pre-acquisition sample until this continuation runs.
+    let needs_metadata = {
+        let mut shared = shared.borrow_mut();
+        let needs_metadata = shared.apply_view(current());
+        shared.dbus = Some(service);
+        needs_metadata
+    };
+    let initial = shared.borrow().store.current();
+    if let Some(dbus) = &shared.borrow().dbus {
+        if dbus.emit(&initial).is_err() {
+            glib::g_debug!(
+                "DriveSync",
+                "Desktop integration could not publish its initial snapshot"
+            );
+        }
+    }
+    Ok(needs_metadata)
 }
 
 /// Refreshes optional account metadata without blocking the Engine subscription.
