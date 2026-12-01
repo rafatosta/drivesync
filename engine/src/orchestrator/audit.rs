@@ -80,7 +80,11 @@ impl Orchestrator {
             .expected_root_identity
             .clone()
             .ok_or_else(|| error(SynchronizationErrorKind::InvalidConfiguration))?;
-        self.coordinator.audit.lock().unwrap().running = true;
+        {
+            let mut state = self.coordinator.audit.lock().unwrap();
+            state.running = true;
+            state.failed = false;
+        }
         #[cfg(test)]
         if let Some(pause) = &self.audits.pause {
             pause.runs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
