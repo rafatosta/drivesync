@@ -49,10 +49,10 @@ pub(super) fn install(app: &adw::Application, window: &adw::ApplicationWindow, c
             assert_eq!(account.email.as_deref(), Some("rtosta.coc@gmail.com"));
             let mut audit = None;
             for _ in 0..60 {
-                if let Ok(value) = engine.synchronization_audit(account.id.clone()).await {
-                    let complete = value.initial_complete;
-                    audit = Some(value);
-                    if complete {
+                if let Some(view) = engine.account_synchronization_view(&account.id) {
+                    audit = view.root.as_ref().and_then(|root| root.audit.clone());
+                    if view.state.convergence == drivesync_engine::sync_view::Convergence::Confirmed
+                    {
                         break;
                     }
                 }
@@ -92,7 +92,7 @@ pub(super) fn install(app: &adw::Application, window: &adw::ApplicationWindow, c
                 .unwrap();
             let mut texts = vec![];
             labels(window.upcast_ref(), &mut texts);
-            let result = serde_json::json!({"application_id":super::APP_ID,"account":account.email,"visible":window.is_visible(),"width":window.width(),"height":window.height(),"initial_complete":audit.as_ref().is_some_and(|a|a.initial_complete),"audit":format!("{audit:?}"),"status":format!("{:?}",engine.synchronization_status(account.id.clone()).await.unwrap()),"labels":texts});
+            let result = serde_json::json!({"application_id":super::APP_ID,"account":account.email,"visible":window.is_visible(),"width":window.width(),"height":window.height(),"initial_complete":audit.as_ref().is_some_and(|a|a.complete && a.current),"audit":format!("{audit:?}"),"status":format!("{:?}",engine.synchronization_status(account.id.clone()).await.unwrap()),"labels":texts});
             std::fs::write(
                 output.join("installed-report.json"),
                 serde_json::to_vec_pretty(&result).unwrap(),
