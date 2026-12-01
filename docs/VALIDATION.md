@@ -76,6 +76,46 @@ new functional evidence, capture invalidation/restoration or an explicit request
 There is no periodic audit or additional provider scan. The diagnostics-only installed GUI
 helper also reads published convergence rather than requesting audits.
 
+## Desktop integration lifecycle fixes (2026-12-01)
+
+Audited `a261dab`'s D-Bus adapter and confirmed four lifecycle defects: the object was
+exported before `RequestName` completed with no guard releasing it on failure, timeout,
+refusal or cancellation; losing the well-known name stopped snapshot updates instead of
+unregistering the object, leaving it reachable through the connection's unique name;
+`Drop for DbusService` called `ReleaseName` with `call_sync` and a 1 s timeout on the
+calling thread; and the initial snapshot could be stale because metadata lookups during
+roster changes were awaited before republishing the Engine's own functional state.
+
+Fixes: a `RegistrationGuard` now owns the exported object and name request until
+acquisition is confirmed, releasing both on any failure path, including cancellation
+after the bus processed `RequestName` but before the reply was read; a definitive refusal
+(name already owned) never triggers a release request for a connection that never held
+it. Losing the name unregisters the object and cancels the signal subscription
+immediately; the production connection is private to the adapter, so losing the name also
+closes that connection, denying access through its unique name. Privacy application was
+split from bus availability: disabling detail sharing updates the in-memory snapshot
+unconditionally and publishes only when the service is available. Shutdown — Drop,
+explicit `shutdown()`, or name loss — never performs a blocking D-Bus call; it releases
+local resources synchronously and requests name release or connection close through GIO's
+non-blocking APIs, and is idempotent. The Engine subscription is reconciled against its
+newest value right after acquisition and functional state is always published before an
+asynchronous metadata refresh completes; metadata requests are sequenced so a stale reply
+can never resurrect a removed account or override a newer privacy or Engine state.
+
+In GNOME SDK 50 with the manifest Rust extension, offline, `cargo fmt --check`, workspace
+Clippy with warnings denied, `cargo test --workspace`, private-item `cargo doc` and
+`cargo test --workspace --doc` all passed: 827 tests passed (52 ignored) including
+doctests, zero failures. Six new ignored tests exercise registration and acquisition,
+name-loss unregistration, idempotent and non-blocking shutdown, and cancellation during
+initialization using `GTestDBus` and independent connections; each passes individually.
+Running multiple `GTestDBus` instances sequentially in one process is flaky due to GIO's
+shared worker-thread state across instances, a pre-existing limitation of that test
+utility unrelated to the adapter's logic; these tests must be run one at a time (for
+example `cargo test <test name> -- --ignored`), consistent with running D-Bus and
+lifecycle ignored tests separately. The engine, the Orchestrator, the Inventory, the
+providers, the autonomous audit, the D-Bus XML contract and the GNOME extension were not
+modified.
+
 ## Historical evidence
 
 - [FUNCTIONAL_CORRECTION_STAGE_0.md](https://github.com/rafatosta/drivesync/blob/07471f09e771233a8009dc09cc017f7489d249a3/docs/FUNCTIONAL_CORRECTION_STAGE_0.md)

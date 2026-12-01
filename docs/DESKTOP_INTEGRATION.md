@@ -269,8 +269,11 @@ follows the process lifetime and is released during application shutdown.
 The adapter:
 
 1. subscribes to the global Engine view before its first asynchronous step;
-2. projects the current immutable view into the contract;
-3. requests the profile bus name with `DO_NOT_QUEUE`, never replacing another owner;
+2. connects a private session-bus connection, exports the object and requests the
+   profile bus name with `DO_NOT_QUEUE`, never replacing another owner;
+3. reconciles the Engine subscription against its newest value before publishing,
+   so a change that happened while the connection was being established is never lost
+   and the first snapshot is never stale;
 4. publishes the initial snapshot, then awaits coalesced Engine changes;
 5. reprojects and compares semantic content, ignoring the Engine revision and timestamps;
 6. increments the publication revision and emits `PropertiesChanged` only when content
@@ -278,7 +281,46 @@ The adapter:
 
 Roster changes trigger a local account-list refresh so a newly added account is published
 once with its provider and, when allowed, its label. Account renames that do not alter the
-Engine view are followed by an explicit metadata refresh from the current UI flows.
+Engine view are followed by an explicit metadata refresh from the current UI flows. The
+Engine's functional state (summary, progress, accounts, counters) is always applied and
+published immediately; an account missing its local metadata is published without a
+`label`/`provider` first, and gains them once the asynchronous refresh completes. Metadata
+requests are coalesced: only one roster refresh runs at a time, and a result is applied
+only if it is still the newest one requested, so a stale reply can never resurrect an
+account that the Engine has since removed or overwrite a result computed from a newer
+Engine or privacy state.
+
+### Resource lifecycle and name ownership
+
+Registering the object and requesting the name are two steps of one initialization. Until
+the bus gives a definitive `RequestName` reply, a guard owns the exported object and any
+name the bus might have granted. If initialization fails, times out, is cancelled, the
+bus refuses the name, or the task is dropped before the reply is processed, the guard
+unregisters the object and — only when ownership was still uncertain — asynchronously
+releases the name. A definitive refusal (the name is already owned) never triggers a
+release request, since this connection never held it. Ownership and the exported object
+are transferred to the running `DbusService` only once acquisition is confirmed.
+
+### Privacy, name loss and shutdown
+
+Updating the in-memory snapshot, applying the privacy preference, and the object's
+availability on the bus are independent concerns. Disabling **Share Synchronization
+Details** immediately removes labels and file names from the in-memory snapshot and, when
+the service currently owns its name, publishes the change; it never depends on bus
+ownership to take effect. Losing the well-known name is treated as a loss of availability:
+the object is unregistered and its signal subscription is cancelled immediately, so no
+client reached through the previous well-known name — or through this connection's own
+unique name — can still read the old snapshot. A production connection is private to this
+adapter, so losing the name also closes the connection; a connection supplied by a test
+harness only has its object and name released, which never disturbs another owner.
+
+Shutdown — whether from a losing the name, application quit, or an explicit stop — never
+performs a blocking D-Bus call on the calling thread. The object and its signal
+subscription are released synchronously and locally; releasing the acquired name (or
+closing a private connection) is requested without waiting for a reply, using GIO's
+non-blocking APIs. Cleanup is idempotent: repeating it after the resources are already
+gone is a no-op. A subscription to the Engine's global view is cancelled by dropping its
+cursor; no background task survives the adapter.
 
 A second DriveSync process cannot take the name. If the name is already owned, the adapter
 logs and leaves the existing owner in place. If the session bus is unavailable at startup,

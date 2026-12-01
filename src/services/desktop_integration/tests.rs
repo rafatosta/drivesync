@@ -3,7 +3,7 @@ use super::contract::{
     AccountMeta, AccountSnapshot, ActionSnapshot, AttentionSnapshot, Content, ProgressSnapshot,
     Snapshot, StepSnapshot,
 };
-use super::{contract, dbus, projection, publisher};
+use super::{contract, dbus, projection, publisher, Shared};
 use adw::{
     gtk::{gio, glib},
     prelude::*,
@@ -19,6 +19,7 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     path::PathBuf,
     sync::Arc,
+    time::{Duration, Instant},
 };
 
 fn state(summary: Summary, convergence: Convergence) -> State {
@@ -624,5 +625,527 @@ fn serves_properties_and_publishes_changes_on_an_isolated_bus() {
     drop(service);
     let _ = server.close_sync(None::<&gio::Cancellable>);
     let _ = client.close_sync(None::<&gio::Cancellable>);
+    drain(&context);
+    bus.down();
+}
+
+fn view_with_accounts(
+    revision: u64,
+    ids: &[&str],
+    summary: Summary,
+    convergence: Convergence,
+) -> Arc<EngineView> {
+    let mut view = empty_view(summary);
+    view.revision = revision;
+    for id in ids {
+        let account = AccountId((*id).into());
+        view.accounts.insert(
+            account.clone(),
+            Arc::new(AccountView {
+                account,
+                revision,
+                state: state(summary, convergence),
+                root: None,
+            }),
+        );
+    }
+    Arc::new(view)
+}
+
+fn metadata_with(entries: &[(&str, &str)]) -> BTreeMap<AccountId, AccountMeta> {
+    entries
+        .iter()
+        .map(|(id, label)| {
+            (
+                AccountId((*id).into()),
+                AccountMeta {
+                    provider: "google".into(),
+                    display_name: Some((*label).into()),
+                },
+            )
+        })
+        .collect()
+}
+
+fn shared_with(
+    view: Arc<EngineView>,
+    metadata: BTreeMap<AccountId, AccountMeta>,
+    details_shared: bool,
+) -> Shared {
+    let content = projection::project(&view, &metadata, details_shared);
+    Shared {
+        store: publisher::SnapshotStore::new(content),
+        metadata,
+        details_shared,
+        dbus: None,
+        view,
+        metadata_request: 0,
+        metadata_applied: 0,
+        metadata_in_flight: false,
+        stopped: false,
+    }
+}
+
+#[test]
+fn privacy_changes_update_memory_without_a_bus() {
+    let view = view_with_accounts(
+        1,
+        &["account-a"],
+        Summary::Synchronizing,
+        Convergence::Pending,
+    );
+    let mut shared = shared_with(view, metadata_with(&[("account-a", "Work")]), true);
+    assert_eq!(
+        shared.store.current().content.accounts[0].label.as_deref(),
+        Some("Work")
+    );
+
+    shared.details_shared = false;
+    shared.reproject();
+    let snapshot = shared.store.current();
+    assert!(!snapshot.content.details_shared);
+    assert!(snapshot.content.accounts[0].label.is_none());
+
+    // A delayed metadata completion must project with the current privacy choice.
+    let token = shared.begin_metadata_probe().unwrap();
+    shared.complete_metadata(token, Some(metadata_with(&[("account-a", "Work")])));
+    let snapshot = shared.store.current();
+    assert!(!snapshot.content.details_shared);
+    assert!(snapshot.content.accounts[0].label.is_none());
+}
+
+#[test]
+fn stale_metadata_results_are_discarded() {
+    let view = view_with_accounts(
+        1,
+        &["account-a"],
+        Summary::Synchronizing,
+        Convergence::Pending,
+    );
+    let mut shared = shared_with(view, BTreeMap::new(), true);
+
+    let older = shared.begin_metadata_probe().unwrap();
+    let newer = shared.begin_metadata_probe().unwrap();
+    shared.complete_metadata(newer, Some(metadata_with(&[("account-a", "New")])));
+    shared.complete_metadata(older, Some(metadata_with(&[("account-a", "Old")])));
+
+    assert_eq!(shared.metadata_applied, newer);
+    assert_eq!(
+        shared.store.current().content.accounts[0].label.as_deref(),
+        Some("New")
+    );
+}
+
+#[test]
+fn roster_refreshes_are_coalesced_and_use_sequence_tokens() {
+    let initial = Arc::new(empty_view(Summary::NotStarted));
+    let mut shared = shared_with(initial, BTreeMap::new(), false);
+    let first = shared.begin_metadata_request().unwrap();
+    assert!(shared.begin_metadata_request().is_none());
+
+    let view = view_with_accounts(
+        1,
+        &["account-a"],
+        Summary::Synchronizing,
+        Convergence::Checking,
+    );
+    assert!(shared.apply_view(view));
+
+    // The in-flight response predates the new account, so one follow-up is required.
+    assert!(shared.complete_metadata_request(first, Some(BTreeMap::new())));
+    let second = shared.begin_metadata_request().unwrap();
+    assert!(second > first);
+    assert!(
+        !shared.complete_metadata_request(second, Some(metadata_with(&[("account-a", "Work")])))
+    );
+
+    let snapshot = shared.store.current();
+    assert_eq!(snapshot.content.accounts.len(), 1);
+    assert_eq!(
+        snapshot.content.accounts[0].provider.as_deref(),
+        Some("google")
+    );
+    assert_eq!(snapshot.content.accounts[0].state, "syncing");
+    assert_eq!(snapshot.content.accounts[0].convergence, "checking");
+}
+
+#[test]
+fn functional_state_is_published_before_optional_metadata() {
+    let mut initial = empty_view(Summary::NotStarted);
+    initial.revision = 0;
+    let mut shared = shared_with(Arc::new(initial), BTreeMap::new(), true);
+
+    let view = view_with_accounts(
+        1,
+        &["account-a"],
+        Summary::Synchronizing,
+        Convergence::Checking,
+    );
+    assert!(shared.apply_view(view));
+
+    let snapshot = shared.store.current();
+    assert_eq!(snapshot.content.state, "syncing");
+    assert_eq!(snapshot.content.accounts.len(), 1);
+    assert!(snapshot.content.accounts[0].label.is_none());
+    assert!(snapshot.content.accounts[0].provider.is_none());
+
+    let token = shared.begin_metadata_request().unwrap();
+    assert!(!shared.complete_metadata_request(token, Some(metadata_with(&[("account-a", "Work")]))));
+    let snapshot = shared.store.current();
+    assert_eq!(snapshot.content.accounts[0].label.as_deref(), Some("Work"));
+    assert_eq!(
+        snapshot.content.accounts[0].provider.as_deref(),
+        Some("google")
+    );
+}
+
+#[test]
+fn removed_accounts_are_never_restored_by_pending_metadata() {
+    let view = view_with_accounts(
+        1,
+        &["account-a", "account-b"],
+        Summary::Synchronizing,
+        Convergence::Pending,
+    );
+    let metadata = metadata_with(&[("account-a", "Work"), ("account-b", "Personal")]);
+    let mut shared = shared_with(view, metadata, true);
+    let token = shared.begin_metadata_request().unwrap();
+
+    let view = view_with_accounts(
+        2,
+        &["account-a"],
+        Summary::NeedsAttention,
+        Convergence::CannotConfirm,
+    );
+    assert!(!shared.apply_view(view));
+    let snapshot = shared.store.current();
+    assert_eq!(snapshot.content.accounts.len(), 1);
+    assert_eq!(snapshot.content.accounts[0].id, "account-a");
+    assert_eq!(snapshot.content.accounts[0].convergence, "cannot-confirm");
+    assert_eq!(snapshot.content.state, "attention");
+
+    assert!(!shared.complete_metadata_request(
+        token,
+        Some(metadata_with(&[
+            ("account-a", "Work"),
+            ("account-b", "Personal")
+        ]))
+    ));
+    assert!(!shared.metadata.contains_key(&AccountId("account-b".into())));
+    let snapshot = shared.store.current();
+    assert_eq!(snapshot.content.accounts.len(), 1);
+    assert_eq!(snapshot.content.accounts[0].id, "account-a");
+}
+
+#[test]
+fn older_engine_revisions_never_replace_newer_ones() {
+    let newer = view_with_accounts(
+        2,
+        &["account-a"],
+        Summary::Synchronized,
+        Convergence::Confirmed,
+    );
+    let mut shared = shared_with(newer, BTreeMap::new(), false);
+    let older = view_with_accounts(
+        1,
+        &["account-a"],
+        Summary::Synchronizing,
+        Convergence::Pending,
+    );
+    assert!(!shared.apply_view(older));
+    assert_eq!(shared.view.revision, 2);
+    let snapshot = shared.store.current();
+    assert_eq!(snapshot.content.state, "synced");
+    assert_eq!(snapshot.content.accounts[0].convergence, "confirmed");
+}
+
+#[test]
+fn engine_updates_during_privacy_changes_stay_private() {
+    let view = view_with_accounts(
+        1,
+        &["account-a"],
+        Summary::Synchronizing,
+        Convergence::Pending,
+    );
+    let mut shared = shared_with(view, metadata_with(&[("account-a", "Work")]), true);
+    shared.details_shared = false;
+
+    let view = view_with_accounts(2, &["account-a"], Summary::Checking, Convergence::Checking);
+    assert!(!shared.apply_view(view));
+    let snapshot = shared.store.current();
+    assert_eq!(snapshot.content.state, "checking");
+    assert!(!snapshot.content.details_shared);
+    assert!(snapshot.content.accounts[0].label.is_none());
+}
+
+const DBUS_SERVICE: &str = "org.freedesktop.DBus";
+const DBUS_OBJECT: &str = "/org/freedesktop/DBus";
+const PROPERTIES_INTERFACE: &str = "org.freedesktop.DBus.Properties";
+
+fn isolated_connection(address: &str) -> gio::DBusConnection {
+    gio::DBusConnection::for_address_sync(
+        address,
+        gio::DBusConnectionFlags::AUTHENTICATION_CLIENT
+            | gio::DBusConnectionFlags::MESSAGE_BUS_CONNECTION,
+        None::<&gio::DBusAuthObserver>,
+        None::<&gio::Cancellable>,
+    )
+    .unwrap()
+}
+
+fn name_has_owner(
+    context: &glib::MainContext,
+    connection: &gio::DBusConnection,
+    name: &str,
+) -> bool {
+    let reply = context
+        .block_on(connection.call_future(
+            Some(DBUS_SERVICE),
+            DBUS_OBJECT,
+            DBUS_SERVICE,
+            "NameHasOwner",
+            Some(&(name,).to_variant()),
+            Some(glib::VariantTy::new("(b)").expect("valid signature")),
+            gio::DBusCallFlags::NONE,
+            5_000,
+        ))
+        .unwrap();
+    reply.get::<(bool,)>().unwrap().0
+}
+
+/// Lets deferred GIO cleanup (idle callbacks, worker-thread finalization) settle
+/// before the next test tears its own isolated bus down.
+fn drain(context: &glib::MainContext) {
+    let deadline = Instant::now() + Duration::from_millis(200);
+    while Instant::now() < deadline {
+        while context.iteration(false) {}
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn pump_until(context: &glib::MainContext, mut condition: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        if condition() {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        while context.pending() {
+            context.iteration(false);
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn property_get(
+    context: &glib::MainContext,
+    connection: &gio::DBusConnection,
+    destination: &str,
+    property: &str,
+) -> Result<glib::Variant, glib::Error> {
+    context.block_on(connection.call_future(
+        Some(destination),
+        contract::OBJECT_PATH,
+        PROPERTIES_INTERFACE,
+        "Get",
+        Some(&(contract::INTERFACE, property).to_variant()),
+        Some(glib::VariantTy::new("(v)").expect("valid signature")),
+        gio::DBusCallFlags::NONE,
+        5_000,
+    ))
+}
+
+#[test]
+#[ignore = "requires an isolated session bus"]
+fn occupied_name_leaves_no_registration_behind() {
+    let bus = gio::TestDBus::new(gio::TestDBusFlags::NONE);
+    bus.up();
+    let context = glib::MainContext::default();
+    let _guard = context.acquire().unwrap();
+    let address = bus.bus_address().expect("isolated bus address");
+    let server = isolated_connection(&address);
+    let client = isolated_connection(&address);
+    let name = "com.rtosta.DriveSync.Test.Occupied.Desktop";
+    let snapshot = std::rc::Rc::new(std::cell::RefCell::new(sample_snapshot()));
+
+    let first = context
+        .block_on(dbus::DbusService::register(
+            server.clone(),
+            snapshot.clone(),
+            name.into(),
+        ))
+        .unwrap();
+    assert!(first.is_owned());
+    assert!(name_has_owner(&context, &client, name));
+
+    let second_connection = isolated_connection(&address);
+    let second = context.block_on(dbus::DbusService::register(
+        second_connection.clone(),
+        snapshot,
+        name.into(),
+    ));
+    assert!(second.is_err());
+    assert!(first.is_owned());
+    assert!(name_has_owner(&context, &client, name));
+
+    let unique = second_connection.unique_name().expect("unique name");
+    assert!(property_get(&context, &second_connection, &unique, "ApiVersion").is_err());
+    assert!(property_get(&context, &client, name, "ApiVersion").is_ok());
+
+    let _ = server.close_sync(None::<&gio::Cancellable>);
+    let _ = second_connection.close_sync(None::<&gio::Cancellable>);
+    let _ = client.close_sync(None::<&gio::Cancellable>);
+    drain(&context);
+    bus.down();
+}
+
+#[test]
+#[ignore = "requires an isolated session bus"]
+fn losing_the_well_known_name_unregisters_the_object() {
+    let bus = gio::TestDBus::new(gio::TestDBusFlags::NONE);
+    bus.up();
+    let context = glib::MainContext::default();
+    let _guard = context.acquire().unwrap();
+    let address = bus.bus_address().expect("isolated bus address");
+    let server = isolated_connection(&address);
+    let client = isolated_connection(&address);
+    let name = "com.rtosta.DriveSync.Test.Lost.Desktop";
+    let snapshot = std::rc::Rc::new(std::cell::RefCell::new(sample_snapshot()));
+
+    let service = context
+        .block_on(dbus::DbusService::register(
+            server.clone(),
+            snapshot,
+            name.into(),
+        ))
+        .unwrap();
+    assert!(service.is_owned());
+    let unique = service.unique_name().expect("unique name").to_string();
+    assert!(property_get(&context, &client, &unique, "ApiVersion").is_ok());
+
+    let reply = context
+        .block_on(server.call_future(
+            Some(DBUS_SERVICE),
+            DBUS_OBJECT,
+            DBUS_SERVICE,
+            "ReleaseName",
+            Some(&(name,).to_variant()),
+            Some(glib::VariantTy::new("(u)").expect("valid signature")),
+            gio::DBusCallFlags::NONE,
+            5_000,
+        ))
+        .unwrap();
+    reply.get::<(u32,)>().unwrap();
+
+    assert!(pump_until(&context, || !service.is_owned()));
+    assert!(!name_has_owner(&context, &client, name));
+    assert!(property_get(&context, &client, &unique, "ApiVersion").is_err());
+    assert!(property_get(&context, &client, name, "ApiVersion").is_err());
+
+    let _ = server.close_sync(None::<&gio::Cancellable>);
+    let _ = client.close_sync(None::<&gio::Cancellable>);
+    drain(&context);
+    bus.down();
+}
+
+#[test]
+#[ignore = "requires an isolated session bus"]
+fn explicit_shutdown_is_idempotent_and_releases_the_name() {
+    let bus = gio::TestDBus::new(gio::TestDBusFlags::NONE);
+    bus.up();
+    let context = glib::MainContext::default();
+    let _guard = context.acquire().unwrap();
+    let address = bus.bus_address().expect("isolated bus address");
+    let server = isolated_connection(&address);
+    let client = isolated_connection(&address);
+    let name = "com.rtosta.DriveSync.Test.Shutdown.Desktop";
+    let snapshot = std::rc::Rc::new(std::cell::RefCell::new(sample_snapshot()));
+
+    let mut service = context
+        .block_on(dbus::DbusService::register(
+            server.clone(),
+            snapshot,
+            name.into(),
+        ))
+        .unwrap();
+    let unique = service.unique_name().expect("unique name").to_string();
+    assert!(name_has_owner(&context, &client, name));
+
+    context.block_on(service.shutdown());
+    assert!(!service.is_owned());
+    assert!(!name_has_owner(&context, &client, name));
+    assert!(property_get(&context, &client, &unique, "ApiVersion").is_err());
+
+    context.block_on(service.shutdown());
+    assert!(!service.is_owned());
+
+    let _ = server.close_sync(None::<&gio::Cancellable>);
+    let _ = client.close_sync(None::<&gio::Cancellable>);
+    drain(&context);
+    bus.down();
+}
+
+#[test]
+#[ignore = "requires an isolated session bus"]
+fn dropping_a_private_connection_releases_its_name_without_blocking() {
+    let bus = gio::TestDBus::new(gio::TestDBusFlags::NONE);
+    bus.up();
+    let context = glib::MainContext::default();
+    let _guard = context.acquire().unwrap();
+    let address = bus.bus_address().expect("isolated bus address");
+    let client = isolated_connection(&address);
+    let name = "com.rtosta.DriveSync.Test.Private.Desktop";
+    let snapshot = std::rc::Rc::new(std::cell::RefCell::new(sample_snapshot()));
+
+    let service = context
+        .block_on(dbus::DbusService::connect(snapshot, name.into()))
+        .unwrap();
+    assert!(name_has_owner(&context, &client, name));
+    drop(service);
+    assert!(pump_until(&context, || !name_has_owner(
+        &context, &client, name
+    )));
+
+    let _ = client.close_sync(None::<&gio::Cancellable>);
+    drain(&context);
+    bus.down();
+}
+
+#[test]
+#[ignore = "requires an isolated session bus"]
+fn cancelling_registration_releases_the_object_and_name() {
+    let bus = gio::TestDBus::new(gio::TestDBusFlags::NONE);
+    bus.up();
+    let context = glib::MainContext::default();
+    let _guard = context.acquire().unwrap();
+    let address = bus.bus_address().expect("isolated bus address");
+    let server = isolated_connection(&address);
+    let client = isolated_connection(&address);
+    let name = "com.rtosta.DriveSync.Test.Cancelled.Desktop";
+    let snapshot = std::rc::Rc::new(std::cell::RefCell::new(sample_snapshot()));
+    let reached = std::rc::Rc::new(std::cell::Cell::new(false));
+    let observed = reached.clone();
+    dbus::set_before_request_hook(Box::new(move || observed.set(true)));
+
+    let task = glib::spawn_future_local(dbus::DbusService::register(
+        server.clone(),
+        snapshot,
+        name.into(),
+    ));
+    assert!(pump_until(&context, || reached.get()));
+    task.abort();
+    drop(task);
+
+    assert!(pump_until(&context, || !name_has_owner(
+        &context, &client, name
+    )));
+    let unique = server.unique_name().expect("unique name");
+    assert!(property_get(&context, &server, &unique, "ApiVersion").is_err());
+
+    let _ = server.close_sync(None::<&gio::Cancellable>);
+    let _ = client.close_sync(None::<&gio::Cancellable>);
+    drain(&context);
     bus.down();
 }
