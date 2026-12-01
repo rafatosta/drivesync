@@ -19,7 +19,12 @@ use drivesync_engine::{
     Account, AccountId, Engine, ListAccountsRequest,
 };
 use publisher::SnapshotStore;
-use std::{cell::RefCell, collections::BTreeMap, rc::Rc, sync::Arc};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+    sync::Arc,
+};
 
 /// Shared application slot that keeps the service alive for the process lifetime.
 pub(crate) type Slot = Rc<RefCell<Option<DesktopIntegration>>>;
@@ -45,6 +50,8 @@ struct Shared {
     metadata_applied: u64,
     /// Coalesces the adapter's own roster refreshes; explicit refreshes may overlap.
     metadata_in_flight: bool,
+    /// Roster examined by the automatic refresh; reset only by a roster change.
+    metadata_examined: Option<BTreeSet<AccountId>>,
     /// Set before teardown so late completions never publish again.
     stopped: bool,
 }
@@ -107,6 +114,7 @@ impl DesktopIntegration {
             metadata_request: 0,
             metadata_applied: 0,
             metadata_in_flight: false,
+            metadata_examined: None,
             stopped: false,
         }));
         let metadata_task = Rc::new(RefCell::new(None));
@@ -145,6 +153,9 @@ impl Shared {
     fn apply_view(&mut self, view: Arc<EngineView>) -> bool {
         if self.stopped || view.revision < self.view.revision {
             return false;
+        }
+        if self.view.accounts.keys().ne(view.accounts.keys()) {
+            self.metadata_examined = None;
         }
         self.view = view;
         self.retain_metadata();
@@ -191,11 +202,12 @@ impl Shared {
 
     /// Starts the adapter's own refresh unless one is already running.
     fn begin_metadata_request(&mut self) -> Option<u64> {
-        if self.metadata_in_flight {
+        if self.metadata_in_flight || self.metadata_examined.as_ref() == Some(&self.roster()) {
             return None;
         }
         let token = self.next_metadata_token()?;
         self.metadata_in_flight = true;
+        self.metadata_examined = Some(self.roster());
         Some(token)
     }
 
@@ -204,16 +216,27 @@ impl Shared {
         self.next_metadata_token()
     }
 
-    /// Completes the adapter's own refresh. Returns whether requested accounts still
-    /// lack metadata, so a single follow-up request can cover a coalesced change.
+    fn roster(&self) -> BTreeSet<AccountId> {
+        self.view.accounts.keys().cloned().collect()
+    }
+
+    /// Only a response adding metadata with a coalesced roster change can ask for one
+    /// follow-up. Missing optional metadata alone never schedules another query.
     fn complete_metadata_request(
         &mut self,
         token: u64,
         metadata: Option<BTreeMap<AccountId, AccountMeta>>,
     ) -> bool {
         self.metadata_in_flight = false;
+        let changed = self.metadata_examined.is_none();
+        let before: BTreeSet<_> = self.metadata.keys().cloned().collect();
         self.complete_metadata(token, metadata);
-        !self.stopped && self.needs_metadata()
+        let progressed = self.metadata.keys().any(|id| !before.contains(id));
+        let more = !self.stopped && progressed && changed && self.needs_metadata();
+        if !more {
+            self.metadata_examined = Some(self.roster());
+        }
+        more
     }
 
     fn complete_metadata(
@@ -320,7 +343,10 @@ async fn run(
 
 /// Refreshes optional account metadata without blocking the Engine subscription.
 fn schedule_metadata_refresh(engine: Engine, shared: Rc<RefCell<Shared>>, task: &MetadataTask) {
-    if shared.borrow().stopped || !shared.borrow().needs_metadata() {
+    if shared.borrow().stopped
+        || !shared.borrow().needs_metadata()
+        || shared.borrow().metadata_examined.as_ref() == Some(&shared.borrow().roster())
+    {
         return;
     }
     if task.borrow().is_some() {
@@ -328,24 +354,36 @@ fn schedule_metadata_refresh(engine: Engine, shared: Rc<RefCell<Shared>>, task: 
     }
     let slot = task.clone();
     let handle = glib::spawn_future_local(async move {
-        loop {
-            let Some(token) = shared.borrow_mut().begin_metadata_request() else {
-                break;
-            };
-            let result = engine
+        refresh_metadata(&shared, || async {
+            engine
                 .list_accounts(ListAccountsRequest { provider: None })
-                .await;
-            let more = shared.borrow_mut().complete_metadata_request(
-                token,
-                result
-                    .ok()
-                    .map(|result| projection::metadata(&result.accounts)),
-            );
-            if !more {
-                break;
-            }
-        }
+                .await
+                .ok()
+                .map(|result| projection::metadata(&result.accounts))
+        })
+        .await;
         *slot.borrow_mut() = None;
     });
     *task.borrow_mut() = Some(handle);
+}
+
+/// Executes at most one complementary query, even if the roster keeps changing.
+async fn refresh_metadata<F, Fut>(shared: &Rc<RefCell<Shared>>, mut query: F)
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Option<BTreeMap<AccountId, AccountMeta>>>,
+{
+    for _ in 0..2 {
+        let Some(token) = shared.borrow_mut().begin_metadata_request() else {
+            break;
+        };
+        let result = query().await;
+        if !shared.borrow_mut().complete_metadata_request(token, result) {
+            break;
+        }
+    }
+    // Consume changes seen during the final query as well: later publications of
+    // the same roster must not turn this bounded task into an unbounded sequence.
+    let mut shared = shared.borrow_mut();
+    shared.metadata_examined = Some(shared.roster());
 }

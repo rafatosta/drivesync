@@ -279,16 +279,26 @@ The adapter:
 6. increments the publication revision and emits `PropertiesChanged` only when content
    changed.
 
-Roster changes trigger a local account-list refresh so a newly added account is published
-once with its provider and, when allowed, its label. Account renames that do not alter the
-Engine view are followed by an explicit metadata refresh from the current UI flows. The
-Engine's functional state (summary, progress, accounts, counters) is always applied and
-published immediately; an account missing its local metadata is published without a
-`label`/`provider` first, and gains them once the asynchronous refresh completes. Metadata
-requests are coalesced: only one roster refresh runs at a time, and a result is applied
-only if it is still the newest one requested, so a stale reply can never resurrect an
-account that the Engine has since removed or overwrite a result computed from a newer
-Engine or privacy state.
+Roster changes allow a local account-list refresh. Account renames that do not alter the
+Engine view are followed by an explicit metadata refresh from the current UI flows.
+Functional state is published immediately, without waiting for optional labels/providers.
+The automatic policy is event-driven and bounded:
+
+- Only one automatic task runs at a time; it performs at most two queries.
+- An error or a response adding no metadata for a currently present account stops the task.
+- Even a partial response does not retry merely because metadata is still missing.
+- One complementary query is allowed only if the first response adds metadata and the
+  roster changed while it was pending. Further changes during the complement are consumed
+  without extending the task.
+- The examined roster is remembered, including the current roster when a task stops.
+  Publications changing only progress, state, counters or revisions cannot retry it.
+  A subsequent account-set change permits a new attempt when metadata is missing.
+- Explicit refresh requests remain available independently of the automatic gate.
+
+There is no polling, timer or automatic backoff. Sequence tokens discard replies older
+than an applied result or authoritative update. Every accepted response is filtered through
+the current Engine roster and projected with current privacy, so removed accounts cannot
+be restored by delayed metadata. Shutdown aborts the automatic task and rejects late replies.
 
 ### Resource lifecycle and name ownership
 

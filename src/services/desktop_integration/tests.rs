@@ -682,6 +682,7 @@ fn shared_with(
         metadata_request: 0,
         metadata_applied: 0,
         metadata_in_flight: false,
+        metadata_examined: None,
         stopped: false,
     }
 }
@@ -738,29 +739,35 @@ fn stale_metadata_results_are_discarded() {
 
 #[test]
 fn roster_refreshes_are_coalesced_and_use_sequence_tokens() {
-    let initial = Arc::new(empty_view(Summary::NotStarted));
+    let initial = view_with_accounts(0, &["account-b"], Summary::NotStarted, Convergence::Pending);
     let mut shared = shared_with(initial, BTreeMap::new(), false);
     let first = shared.begin_metadata_request().unwrap();
     assert!(shared.begin_metadata_request().is_none());
 
     let view = view_with_accounts(
         1,
-        &["account-a"],
+        &["account-a", "account-b"],
         Summary::Synchronizing,
         Convergence::Checking,
     );
     assert!(shared.apply_view(view));
 
     // The in-flight response predates the new account, so one follow-up is required.
-    assert!(shared.complete_metadata_request(first, Some(BTreeMap::new())));
+    assert!(
+        shared.complete_metadata_request(first, Some(metadata_with(&[("account-b", "Personal")])))
+    );
     let second = shared.begin_metadata_request().unwrap();
     assert!(second > first);
-    assert!(
-        !shared.complete_metadata_request(second, Some(metadata_with(&[("account-a", "Work")])))
-    );
+    assert!(!shared.complete_metadata_request(
+        second,
+        Some(metadata_with(&[
+            ("account-a", "Work"),
+            ("account-b", "Personal")
+        ]))
+    ));
 
     let snapshot = shared.store.current();
-    assert_eq!(snapshot.content.accounts.len(), 1);
+    assert_eq!(snapshot.content.accounts.len(), 2);
     assert_eq!(
         snapshot.content.accounts[0].provider.as_deref(),
         Some("google")
@@ -1148,4 +1155,182 @@ fn cancelling_registration_releases_the_object_and_name() {
     let _ = client.close_sync(None::<&gio::Cancellable>);
     drain(&context);
     bus.down();
+}
+
+fn missing_metadata_shared() -> std::rc::Rc<std::cell::RefCell<Shared>> {
+    std::rc::Rc::new(std::cell::RefCell::new(shared_with(
+        view_with_accounts(
+            1,
+            &["account-a", "account-b"],
+            Summary::Synchronizing,
+            Convergence::Pending,
+        ),
+        BTreeMap::new(),
+        true,
+    )))
+}
+
+#[test]
+fn automatic_metadata_queries_stop_after_failure_empty_or_partial_response() {
+    let context = glib::MainContext::new();
+    for response in [
+        None,
+        Some(BTreeMap::new()),
+        Some(metadata_with(&[("account-a", "Work")])),
+    ] {
+        let shared = missing_metadata_shared();
+        let mut queries = 0;
+        for revision in 2..102 {
+            shared.borrow_mut().apply_view(view_with_accounts(
+                revision,
+                &["account-a", "account-b"],
+                Summary::Synchronizing,
+                Convergence::Pending,
+            ));
+            context.block_on(super::refresh_metadata(&shared, || {
+                queries += 1;
+                assert!(
+                    queries <= 2,
+                    "automatic refresh repeated without a roster event"
+                );
+                std::future::ready(response.clone())
+            }));
+        }
+        assert_eq!(queries, 1);
+        assert_eq!(shared.borrow().store.current().content.accounts.len(), 2);
+        // An explicit request remains available even after the automatic attempt failed.
+        let token = shared.borrow_mut().begin_metadata_probe().unwrap();
+        queries += 1;
+        shared.borrow_mut().complete_metadata(
+            token,
+            Some(metadata_with(&[
+                ("account-a", "Work"),
+                ("account-b", "Personal"),
+            ])),
+        );
+        assert_eq!(queries, 2);
+        assert!(!shared.borrow().needs_metadata());
+    }
+}
+
+#[test]
+fn roster_events_reenable_queries_but_each_task_is_bounded() {
+    let context = glib::MainContext::new();
+    let shared = missing_metadata_shared();
+    let mut queries = 0;
+    context.block_on(super::refresh_metadata(&shared, || {
+        queries += 1;
+        std::future::ready(None)
+    }));
+    assert_eq!(queries, 1);
+    shared.borrow_mut().apply_view(view_with_accounts(
+        2,
+        &["account-a", "account-b", "account-c"],
+        Summary::Synchronizing,
+        Convergence::Pending,
+    ));
+    context.block_on(super::refresh_metadata(&shared, || {
+        queries += 1;
+        let ids = if queries == 2 {
+            vec!["account-a", "account-d"]
+        } else {
+            vec!["account-a", "account-e"]
+        };
+        shared.borrow_mut().apply_view(view_with_accounts(
+            queries,
+            &ids,
+            Summary::Synchronizing,
+            Convergence::Pending,
+        ));
+        assert!(shared.borrow_mut().begin_metadata_request().is_none());
+        std::future::ready(Some(metadata_with(&[("account-a", "Work")])))
+    }));
+    assert_eq!(queries, 3); // One failed task plus one task with a single complement.
+    context.block_on(super::refresh_metadata(&shared, || {
+        queries += 1;
+        std::future::ready(None)
+    }));
+    assert_eq!(queries, 3);
+    assert!(!shared
+        .borrow()
+        .metadata
+        .contains_key(&AccountId("account-b".into())));
+}
+
+#[test]
+fn failure_during_roster_change_stops_and_shutdown_discards_completion() {
+    let context = glib::MainContext::new();
+    for stopped in [false, true] {
+        let shared = missing_metadata_shared();
+        let mut queries = 0;
+        context.block_on(super::refresh_metadata(&shared, || {
+            queries += 1;
+            shared.borrow_mut().apply_view(view_with_accounts(
+                2,
+                &["account-c"],
+                Summary::Synchronizing,
+                Convergence::Pending,
+            ));
+            shared.borrow_mut().stopped = stopped;
+            std::future::ready(if stopped {
+                Some(metadata_with(&[("account-c", "Late")]))
+            } else {
+                None
+            })
+        }));
+        assert_eq!(queries, 1);
+        assert!(shared.borrow().metadata.is_empty());
+        assert!(shared.borrow_mut().begin_metadata_request().is_none());
+    }
+}
+
+#[test]
+fn no_progress_during_roster_change_does_not_retry() {
+    let context = glib::MainContext::new();
+    let shared = missing_metadata_shared();
+    let mut queries = 0;
+    context.block_on(super::refresh_metadata(&shared, || {
+        queries += 1;
+        shared.borrow_mut().apply_view(view_with_accounts(
+            2,
+            &["account-c"],
+            Summary::Waiting,
+            Convergence::Pending,
+        ));
+        std::future::ready(Some(BTreeMap::new()))
+    }));
+    assert_eq!(queries, 1);
+    assert!(shared.borrow_mut().begin_metadata_request().is_none());
+}
+
+#[test]
+fn dropping_adapter_aborts_pending_metadata_query() {
+    let context = glib::MainContext::new();
+    context
+        .with_thread_default(|| {
+            let shared = missing_metadata_shared();
+            let queries = std::rc::Rc::new(std::cell::Cell::new(0));
+            let observed = queries.clone();
+            let pending = shared.clone();
+            let task = glib::spawn_future_local(async move {
+                super::refresh_metadata(&pending, || {
+                    observed.set(observed.get() + 1);
+                    std::future::pending()
+                })
+                .await;
+            });
+            let service = super::DesktopIntegration {
+                shared: shared.clone(),
+                task: std::cell::RefCell::new(None),
+                metadata_task: std::rc::Rc::new(std::cell::RefCell::new(Some(task))),
+            };
+            assert!(pump_until(&context, || queries.get() == 1));
+            let weak = std::rc::Rc::downgrade(&shared);
+            drop(service);
+            assert!(shared.borrow().stopped);
+            drop(shared);
+            assert!(pump_until(&context, || weak.upgrade().is_none()));
+            assert_eq!(queries.get(), 1);
+        })
+        .unwrap();
 }
