@@ -139,3 +139,7 @@ cargo test -p drivesync-engine --lib --offline public_view_publication_cost -- -
 ```
 
 The workspace validation on 2026-11-28 passed formatting, Clippy with warnings denied, workspace tests, private-item rustdoc and documentation tests in the development SDK. The workspace run included 787 passing tests and 42 ignored tests. Both timing fixtures ran separately. The isolated real-account probe verified roster publication for the saved test account. A read-only Drive metadata query returned `Accounts(CredentialMissing)` under the Devel sandbox identity. Live transfer and installed-GUI acceptance remain unverified for this revision.
+
+## Desktop consumers
+
+DriveSync publishes a read-only projection of this view on the user session bus. It uses the same global subscription, Engine classification, convergence, featured selection and counters described above. Item names and account labels are omitted unless the user enables sharing in preferences. See [Desktop integration](DESKTOP_INTEGRATION.md) for the versioned bus name, object path, interface, snapshot model and privacy rules.
