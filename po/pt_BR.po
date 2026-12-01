@@ -2318,3 +2318,27 @@ msgstr "Resolver"
 
 msgid "Rename mode"
 msgstr "Renomeação"
+
+msgid "Synchronization status is unavailable"
+msgstr "Não é possível confirmar o estado da sincronização"
+
+msgid "Synchronization status unavailable"
+msgstr "Estado da sincronização indisponível"
+
+msgid "Collecting information"
+msgstr "Coletando informações"
+
+msgid "Wait a little longer"
+msgstr "Aguarde mais um pouco"
+
+msgid "Watching for new changes"
+msgstr "Monitorando novas alterações"
+
+msgid "Review synchronization problems"
+msgstr "Verifique os problemas de sincronização"
+
+msgid "Waiting to resume"
+msgstr "Aguardando retomada"
+
+msgid "Waiting for synchronization information"
+msgstr "Aguardando informações da sincronização"

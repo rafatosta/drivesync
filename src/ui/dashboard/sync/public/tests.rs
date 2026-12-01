@@ -1,4 +1,5 @@
 use super::*;
+use std::cell::Cell;
 
 #[test]
 fn measured_stage_is_independent_of_action_completion() {
@@ -73,19 +74,10 @@ fn public_card_visual_fixture() {
                 .has_icon(presentation.icon)
         );
         card.render_summary(&sample, None);
-        assert_eq!(card.title.text(), labels::summary(summary));
+        assert_eq!(card.title.text(), presentation.title);
         assert!(card.progress.is_visible());
-        assert_eq!(
-            card.progress.opacity(),
-            if matches!(
-                summary,
-                Summary::Starting | Summary::Synchronizing | Summary::Checking | Summary::Stopping
-            ) {
-                1.0
-            } else {
-                0.0
-            }
-        );
+        assert_eq!(card.progress.opacity(), 1.0);
+        assert!(!card.measurement.text().is_empty());
     }
     for kind in [
         ActionKind::Prepare,
@@ -131,14 +123,14 @@ fn public_card_visual_fixture() {
     assert_eq!(card.title.text(), labels::action(ActionKind::CheckRemote));
 
     assert!(card.progress.is_visible());
-    assert!(card.indeterminate.get());
+    assert!(card.indeterminate.active.get());
     text.progress.fraction = Some(0.4);
     card.render_summary(&state, Some(&text));
     assert_eq!(card.progress.fraction(), 0.4);
-    assert!(!card.indeterminate.get());
+    assert!(!card.indeterminate.active.get());
     let summary = card.widget.first_child().unwrap();
     let body = summary.first_child().unwrap();
-    assert_eq!(body.first_child().unwrap(), card.icon);
+    assert_eq!(body.first_child().unwrap(), card.icon.parent().unwrap());
     assert_eq!(card.title.next_sibling().unwrap(), card.item);
     assert_eq!(
         card.item.next_sibling().unwrap(),
@@ -212,6 +204,24 @@ fn public_card_visual_fixture() {
                     .map(|widget| widget.compute_bounds(&layout).unwrap().y())
                 };
                 let baseline = positions();
+                let sizes = || {
+                    [
+                        card.icon.height(),
+                        card.title.height(),
+                        card.item.height(),
+                        card.progress.height(),
+                        card.measurement.height(),
+                        card.progress_content.height(),
+                        card.progress.parent().unwrap().height(),
+                        card.measurement
+                            .parent()
+                            .unwrap()
+                            .parent()
+                            .unwrap()
+                            .height(),
+                    ]
+                };
+                let base_sizes = sizes();
                 for summary_state in [
                     Summary::NotStarted,
                     Summary::Starting,
@@ -229,7 +239,7 @@ fn public_card_visual_fixture() {
                     sample.summary = summary_state;
                     card.render_summary(&sample, None);
                     settle();
-                    assert_eq!(summary.height(), height);
+                    assert_eq!(summary.height(), height, "state={:?}, font={font}, width={width}, sizes={:?} baseline={base_sizes:?}", card.title.text(), sizes());
                     assert_eq!(positions(), baseline);
                 }
                 for (item, detail, fraction) in [
@@ -248,7 +258,7 @@ fn public_card_visual_fixture() {
                     text.progress.fraction = fraction;
                     card.render_summary(&state, Some(&text));
                     settle();
-                    assert_eq!(summary.height(), height);
+                    assert_eq!(summary.height(), height, "state={:?}, font={font}, width={width}, sizes={:?} baseline={base_sizes:?}", card.title.text(), sizes());
                     assert_eq!(positions(), baseline, "font={font}, width={width}");
                     assert_eq!(
                         card.item.tooltip_text().as_deref(),
@@ -299,10 +309,16 @@ fn public_card_visual_fixture() {
                 }
                 card.render_summary(&state, None);
                 settle();
-                assert_eq!(summary.height(), height);
+                assert_eq!(
+                    summary.height(),
+                    height,
+                    "state={:?}, font={font}, width={width}, sizes={:?} baseline={base_sizes:?}",
+                    card.title.text(),
+                    sizes()
+                );
                 assert_eq!(positions(), baseline);
-                assert!(!card.indeterminate.get());
-                assert_eq!(card.progress.opacity(), 0.0);
+                assert!(!card.indeterminate.active.get());
+                assert_eq!(card.progress.opacity(), 1.0);
             }
         }
     }
@@ -312,9 +328,12 @@ fn public_card_visual_fixture() {
     card.render_summary(&state, Some(&text));
     settle();
     card.render_summary(&state, None);
-    assert_eq!(card.title.text(), labels::summary(Summary::Unavailable));
+    assert_eq!(
+        card.title.text(),
+        gettext("Synchronization status unavailable")
+    );
     assert!(card.progress.is_visible());
-    assert_eq!(card.progress.opacity(), 0.0);
+    assert_eq!(card.progress.opacity(), 1.0);
 
     window.close();
 }
@@ -353,7 +372,7 @@ fn attention_details_button_only_appears_after_synchronization_stops() {
         summary.measure(gtk::Orientation::Vertical, 620),
         idle_height
     );
-    assert_eq!(card.progress_content.opacity(), 0.0);
+    assert_eq!(card.progress_content.opacity(), 1.0);
     for summary_state in [
         Summary::Starting,
         Summary::Synchronizing,

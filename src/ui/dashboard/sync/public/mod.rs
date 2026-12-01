@@ -1,15 +1,13 @@
 //! Reusable consumers of immutable public views. GTK ownership stays on the GLib context.
 mod card;
+mod card_animation;
 mod detectors;
 mod labels;
 mod presentation;
 use adw::{gtk, prelude::*};
 use drivesync_engine::sync_view::*;
 use gettextrs::gettext;
-use std::{
-    cell::{Cell, RefCell},
-    rc::Rc,
-};
+use std::{cell::RefCell, rc::Rc};
 
 fn label(style: &str) -> gtk::Label {
     gtk::Label::builder()
@@ -35,7 +33,8 @@ pub struct AccountStatus {
     operation: Rc<RefCell<card::CardState<(drivesync_engine::AccountId, ActivityKey)>>>,
     progress: gtk::ProgressBar,
     progress_content: gtk::Box,
-    indeterminate: Rc<Cell<bool>>,
+    indeterminate: Rc<card_animation::Animation>,
+    account: Rc<RefCell<String>>,
     detectors: detectors::Detectors,
     pub details: gtk::Button,
     pub problem_indicator: gtk::Button,
@@ -78,62 +77,51 @@ impl AccountStatus {
             label.set_ellipsize(gtk::pango::EllipsizeMode::End);
             label.set_width_chars(1);
             label.set_hexpand(true);
+            label.settings().connect_gtk_font_name_notify({
+                let label = label.downgrade();
+                move |_| {
+                    if let Some(label) = label.upgrade() {
+                        // Refresh cached layouts even when an unchanged caption is unmapped.
+                        label.set_attributes(Some(&gtk::pango::AttrList::new()));
+                    }
+                }
+            });
             label
         };
         let title = region_label("title-2");
+        title.set_label(&labels::summary(Summary::NotStarted));
         let icon = gtk::Image::from_icon_name("view-refresh-symbolic");
         icon.set_pixel_size(32);
         body.append(&icon);
         body.append(&title);
         let item = region_label("dim-label");
+        item.set_label(&gettext("Waiting for initialization"));
         item.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         body.append(&item);
-        let progress = gtk::ProgressBar::builder().opacity(0.0).build();
+        let progress = gtk::ProgressBar::new();
         progress.update_property(&[gtk::accessible::Property::Label(&gettext(
             "Synchronization progress",
         ))]);
-        progress.update_state(&[gtk::accessible::State::Hidden(true)]);
-        let indeterminate = Rc::new(Cell::new(false));
-        let tick_indeterminate = indeterminate.clone();
-        let last_pulse = Cell::new(0);
-        progress.add_tick_callback(move |bar, clock| {
-            if bar.is_visible()
-                && tick_indeterminate.get()
-                && clock.frame_time() - last_pulse.get() >= 100_000
-            {
-                bar.pulse();
-                last_pulse.set(clock.frame_time());
-            }
-            gtk::glib::ControlFlow::Continue
-        });
+
         let progress_region = gtk::Overlay::new();
-        let progress_line = region_label("caption");
-        progress_line.set_label("0123456789 MB/s · 100%");
-        progress_line.set_opacity(0.0);
-        progress_line.update_state(&[gtk::accessible::State::Hidden(true)]);
-        progress_region.set_child(Some(&progress_line));
-        progress_region.add_overlay(&progress);
+        progress_region.set_child(Some(&progress));
         progress.set_valign(gtk::Align::Center);
         let progress_content = gtk::Box::new(gtk::Orientation::Vertical, 6);
         progress_content.append(&progress_region);
         let metrics = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         let measurement = region_label("caption");
+        measurement.set_label(&gettext("Waiting for initialization"));
         measurement.add_css_class("dim-label");
         measurement.set_xalign(0.0);
         let secondary_metric = region_label("caption");
         secondary_metric.add_css_class("dim-label");
         secondary_metric.set_xalign(1.0);
+        let indeterminate = card_animation::Animation::attach(&progress, &measurement);
         metrics.set_homogeneous(true);
         metrics.append(&measurement);
         metrics.append(&secondary_metric);
-        // A numeric exemplar reserves the caption's full font extents even with no metrics.
         let metric_region = gtk::Overlay::new();
-        let metric_line = region_label("caption");
-        metric_line.set_label("0123456789 MB/s · 100%");
-        metric_line.set_opacity(0.0);
-        metric_line.update_state(&[gtk::accessible::State::Hidden(true)]);
-        metric_region.set_child(Some(&metric_line));
-        metric_region.add_overlay(&metrics);
+        metric_region.set_child(Some(&metrics));
         metrics.set_valign(gtk::Align::Center);
         progress_content.append(&metric_region);
         let progress_area = gtk::Overlay::new();
@@ -146,7 +134,6 @@ impl AccountStatus {
         let details = gtk::Button::with_label(&gettext("Synchronization problems"));
         details.set_valign(gtk::Align::Center);
         details.set_halign(gtk::Align::Center);
-        details.add_css_class("suggested-action");
         details.set_visible(false);
         problem_indicator.connect_clicked({
             let details = details.downgrade();
@@ -156,8 +143,20 @@ impl AccountStatus {
                 }
             }
         });
-        // Reuse the reserved progress area without adding a new card row.
-        progress_area.add_overlay(&details);
+        let icon_region = gtk::Overlay::new();
+        body.remove(&icon);
+        icon_region.set_child(Some(&icon));
+        details.set_halign(gtk::Align::End);
+        details.set_valign(gtk::Align::Center);
+        details.set_label("");
+        details.set_icon_name("dialog-warning-symbolic");
+        details.add_css_class("flat");
+        details.set_tooltip_text(Some(&gettext("Synchronization problems")));
+        details.update_property(&[gtk::accessible::Property::Label(&gettext(
+            "Synchronization problems",
+        ))]);
+        icon_region.add_overlay(&details);
+        body.prepend(&icon_region);
 
         Self {
             widget,
@@ -170,20 +169,18 @@ impl AccountStatus {
             progress,
             progress_content,
             indeterminate,
+            account: Rc::default(),
             detectors,
             details,
             problem_indicator,
         }
     }
     fn render_summary(&self, state: &State, activity: Option<&card::CardText>) {
+        self.progress_content.set_opacity(1.0);
         let needs_details = state.summary == Summary::NeedsAttention;
         self.problem_indicator
             .set_visible(state.attention.has_problem());
         self.details.set_visible(needs_details);
-        self.progress_content
-            .set_opacity(if needs_details { 0.0 } else { 1.0 });
-        self.progress_content
-            .update_state(&[gtk::accessible::State::Hidden(needs_details)]);
         let set = |label: &gtk::Label, text: &str| {
             let line = if text.is_empty() {
                 "\u{a0}".into()
@@ -207,26 +204,19 @@ impl AccountStatus {
         set(&self.item, &text.item);
         set(&self.measurement, &text.progress.text);
         set(&self.secondary_metric, &text.progress.secondary);
-        let visible = !text.progress.hidden;
-        // Opacity preserves the themed trough's allocation in idle states.
-        let opacity = if visible { 1.0 } else { 0.0 };
-        if self.progress.opacity() != opacity {
-            self.progress.set_opacity(opacity);
+        let abstract_progress = !text.progress.inactive && text.progress.fraction.is_none();
+        let key = format!("{}:{}:{}", self.account.borrow(), text.icon, text.title);
+        self.indeterminate
+            .update(&self.progress, &self.measurement, &key, abstract_progress);
+        if !abstract_progress {
             self.progress
-                .update_state(&[gtk::accessible::State::Hidden(!visible)]);
-        }
-        let fraction = text.progress.fraction;
-        let pulse = visible && fraction.is_none();
-        let was_pulsing = self.indeterminate.replace(pulse);
-        if let Some(fraction) = fraction {
-            if was_pulsing || self.progress.fraction() != fraction {
-                self.progress.set_fraction(fraction);
-            }
-        } else if !pulse && self.progress.fraction() != 0.0 {
-            self.progress.set_fraction(0.0);
+                .set_fraction(text.progress.fraction.unwrap_or(0.0));
+            self.progress
+                .reset_property(gtk::AccessibleProperty::ValueText);
         }
     }
     pub fn update(&self, v: &AccountView) {
+        *self.account.borrow_mut() = format!("{:?}", v.account);
         self.detectors.update(v);
         let mut operation = self.operation.borrow_mut();
         let activity = v

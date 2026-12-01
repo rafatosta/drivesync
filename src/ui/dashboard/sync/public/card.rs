@@ -15,7 +15,7 @@ pub(super) struct CardMeasurement {
     pub text: String,
     pub secondary: String,
     pub fraction: Option<f64>,
-    pub hidden: bool,
+    pub inactive: bool,
 }
 
 fn description(kind: ActionKind) -> String {
@@ -87,7 +87,11 @@ pub(super) fn measurement(
         .primary
         .into_iter()
         .chain(progress.quantities.iter().copied())
-        .find(|q| functional_unit(kind, q.unit));
+        .filter(|q| functional_unit(kind, q.unit))
+        .min_by_key(|q| {
+            !q.total
+                .is_some_and(|total| total > 0 && q.processed <= total)
+        });
     let fraction = primary.and_then(|q| {
         q.total
             .filter(|&t| t > 0 && q.processed <= t)
@@ -139,12 +143,9 @@ pub(super) fn measurement(
         text,
         secondary: secondary.join(" · "),
         fraction,
-        hidden: false,
+        inactive: false,
     };
-    if !running
-        || matches!(kind, ActionKind::Download | ActionKind::Upload)
-            && primary.is_some_and(|q| q.processed == 0)
-    {
+    if !running {
         value.fraction = None;
     }
     value
@@ -204,16 +205,31 @@ impl CardText {
             ),
             Summary::Unavailable => (
                 "content-loading-symbolic",
-                "Running checks and analyses",
+                "Synchronization status is unavailable",
                 false,
             ),
         };
         Self {
             icon,
-            title: labels::summary(state.summary),
+            title: if state.summary == Summary::Unavailable {
+                gettext("Synchronization status unavailable")
+            } else {
+                labels::summary(state.summary)
+            },
             item: gettext(subtitle),
             progress: CardMeasurement {
-                hidden: !active,
+                text: gettext(match state.summary {
+                    Summary::NotStarted => "Waiting for initialization",
+                    Summary::Waiting => "Watching for new changes",
+                    Summary::NeedsAttention => "Review synchronization problems",
+                    Summary::Synchronized => "Waiting for new changes",
+                    Summary::Unverified => "Waiting for verification",
+                    Summary::Stopped => "Waiting to resume",
+                    Summary::Unavailable => "Waiting for synchronization information",
+                    _ => "Collecting information",
+                }),
+                fraction: (state.summary == Summary::Synchronized).then_some(1.0),
+                inactive: !active,
                 ..Default::default()
             },
         }
@@ -231,7 +247,7 @@ impl CardText {
             )
         });
         let running = a.state == ActivityState::Running;
-        let progress = if transfer {
+        let mut progress = if transfer {
             if let Some(progress) = live {
                 progress
             } else if let Some(last) = &a.last_transfer {
@@ -252,6 +268,14 @@ impl CardText {
                 .unwrap_or(&a.progress);
             measurement(a.kind, progress, None, running)
         };
+        // Observation counters belong to the secondary activities, not the global card.
+        if !transfer && progress.fraction.is_none() {
+            progress.text.clear();
+            progress.secondary.clear();
+        }
+        if progress.text.is_empty() {
+            progress.text = gettext("Collecting information");
+        }
         Self {
             icon: icon(a.kind),
             title: match a.kind {
@@ -405,6 +429,8 @@ mod tests {
             assert!(!unknown.text.contains("/s"));
             assert!(unknown.secondary.contains("/s"));
             assert!(!unknown.secondary.contains('%'));
+            let initial = measurement(kind, &progress(unit, 0, Some(100)), None, true);
+            assert_eq!(initial.fraction, Some(0.0));
             let active = measurement(kind, &progress(unit, 20, Some(100)), Some(10), true);
             assert_eq!(active.fraction, Some(0.2));
             assert!(active.secondary.contains("20%"));
@@ -453,6 +479,23 @@ impl<K: PartialEq> CardState<K> {
                 text.title.clone_from(&previous.title);
                 text.item.clone_from(&previous.item);
                 text.icon = previous.icon;
+                if text.progress.fraction.is_none() && previous.progress.fraction.is_some() {
+                    text.progress.fraction = previous.progress.fraction;
+                    if text.progress.text.is_empty()
+                        || text.progress.text == gettext("Collecting information")
+                    {
+                        text.progress.text.clone_from(&previous.progress.text);
+                    }
+                    // A retained measurement does not imply an ongoing transfer speed.
+                    if text.progress.secondary.is_empty() {
+                        text.progress.secondary = gettext("{percent}%").replace(
+                            "{percent}",
+                            &number(
+                                (previous.progress.fraction.unwrap_or(0.0) * 100.0).round() as u64
+                            ),
+                        );
+                    }
+                }
             }
         }
         self.current = next;
@@ -484,7 +527,7 @@ mod continuity_tests {
     #[test]
     fn substeps_preserve_identity_while_progress_changes() {
         let mut state = CardState::default();
-        for fraction in [None, Some(0.2), Some(0.8), None, None] {
+        for fraction in [None, Some(0.2), Some(0.8)] {
             let current = state
                 .update(Some((("account", 1), text("Video.mp4", fraction))))
                 .unwrap();
@@ -499,6 +542,8 @@ mod continuity_tests {
             .unwrap();
         assert_eq!(current.item, "Video.mp4");
         assert_eq!(current.title, "Downloading file");
+        assert_eq!(current.progress.fraction, Some(0.8));
+        assert!(!current.progress.secondary.contains("/s"));
     }
     #[test]
     fn featured_changes_account_switches_and_idle_clear_previous_identity() {
