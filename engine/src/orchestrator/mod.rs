@@ -1,5 +1,6 @@
 //! Account-scoped coordination of pure analysis, ordered execution, and status publication.
 mod analyzer;
+mod audit;
 pub(crate) mod consolidation;
 use consolidation::{Consolidator, Coordinator, OperationCounts, Phase, Plan, Snapshots};
 
@@ -53,6 +54,7 @@ pub(crate) struct ActivityChannels {
 
 /// Producer handle to a bounded per-account File queue. It exposes no Analyzer or Operator.
 pub(crate) struct OrchestratorHandle {
+    pub(crate) admission: Arc<tokio::sync::Mutex<()>>,
     config: OrchestratorConfig,
     files: mpsc::Sender<Command>,
     stop: watch::Sender<bool>,
@@ -78,6 +80,26 @@ impl Drop for OrchestratorHandle {
     }
 }
 impl OrchestratorHandle {
+    pub(crate) async fn attach_auditor(&self, detectors: Arc<crate::detectors::Detectors>) {
+        let _ = self.files.send(Command::AttachAuditor(detectors)).await;
+    }
+
+    pub(crate) async fn audit(
+        &self,
+        requested: std::time::Instant,
+    ) -> crate::EngineResult<SynchronizationAudit> {
+        let (reply, receive) = tokio::sync::oneshot::channel();
+        self.files
+            .send(Command::Audit(requested, reply))
+            .await
+            .map_err(|_| audit::stopped())?;
+        receive.await.map_err(|_| audit::stopped())?
+    }
+
+    pub(crate) fn stopping(&self) -> bool {
+        *self.stop.borrow() || self.is_finished()
+    }
+
     /// A reviewed choice invalidates older rounds and wakes both evidence producers.
     pub(crate) fn request_refresh(&self) {
         self.capture_epoch
@@ -319,7 +341,10 @@ fn start_guarded(
         inventory_activities.clone(),
         analyzer_activities.clone(),
     );
+    let admission = Arc::new(tokio::sync::Mutex::new(()));
     let mut worker = Orchestrator {
+        admission: admission.clone(),
+        audits: Default::default(),
         coordinator: coordinator.clone(),
         operation_counts: OperationCounts::default(),
         analyzer_activities: analyzer_activities.clone(),
@@ -356,6 +381,7 @@ fn start_guarded(
         finished,
     ));
     OrchestratorHandle {
+        admission,
         config,
         files,
         stop,
@@ -375,12 +401,19 @@ fn start_guarded(
     }
 }
 enum Command {
+    AttachAuditor(Arc<crate::detectors::Detectors>),
+    Audit(
+        std::time::Instant,
+        tokio::sync::oneshot::Sender<crate::EngineResult<SynchronizationAudit>>,
+    ),
     File(Box<File>, Option<CorrelationReference>),
     Source(Source, bool, Option<SynchronizationIssue>),
     Capture(Source, Option<u64>),
     RoundCompleted(pending::CompletedRound),
 }
 struct Orchestrator {
+    admission: Arc<tokio::sync::Mutex<()>>,
+    audits: audit::Audits,
     coordinator: Arc<Coordinator>,
     operation_counts: OperationCounts,
     analyzer_activities: AnalyzerInbox,
@@ -409,6 +442,8 @@ struct Orchestrator {
 impl Orchestrator {
     async fn run(&mut self, mut files: mpsc::Receiver<Command>, ownership: Arc<RwLock<()>>) {
         {
+            let gate = self.admission.clone();
+            let _admission = gate.lock().await;
             let preparation = self.coordinator.begin(Phase::Preparing, None);
             let _lease = ownership.clone().read_owned().await;
             drop(preparation);
@@ -416,13 +451,40 @@ impl Orchestrator {
         }
         self.coordinator.mark_ready();
         loop {
+            let automatic = self.audit_eligible() || !self.audits.requests.is_empty();
             let file = tokio::select! {biased;
                 _=self.stop.changed()=>break,
                 file=files.recv()=>match file {Some(file)=>file,None=>break},
+                _=std::future::ready(()), if automatic => {
+                    // The worker owns normal execution admission. Queued work wins above;
+                    // assisted choices already waiting on the gate win its FIFO admission.
+                    let gate = self.admission.clone();
+                    let _admission = tokio::select! {biased;
+                        _=self.stop.changed()=>break,
+                        guard=gate.lock()=>guard,
+                    };
+                    if !files.is_empty() || (!self.audit_eligible() && self.audits.requests.is_empty()) { continue; }
+                    let _owner = tokio::select! {biased;
+                        _=self.stop.changed()=>break,
+                        guard=ownership.clone().read_owned()=>guard,
+                    };
+                    if !files.is_empty() { continue; }
+                    let requests = std::mem::take(&mut self.audits.requests);
+                    let requested = requests.iter().map(|(time, _)| *time).max()
+                        .unwrap_or_else(std::time::Instant::now);
+                    let result = self.run_audit(requested).await;
+                    for (_, reply) in requests { let _ = reply.send(result.clone()); }
+                    continue;
+                },
             };
             if *self.stop.borrow() {
                 break;
             }
+            let gate = self.admission.clone();
+            let _admission = tokio::select! {biased;
+                _=self.stop.changed()=>break,
+                guard=gate.lock()=>guard,
+            };
             // A complete plan holds the connection owner's lease against credential removal.
             let correlation = match &file {
                 Command::File(_, correlation) => correlation.clone(),
@@ -438,6 +500,10 @@ impl Orchestrator {
                 break;
             }
             match file {
+                Command::AttachAuditor(detectors) => self.audits.detectors = Some(detectors),
+                Command::Audit(requested, reply) => {
+                    self.audits.requests.push((requested, reply));
+                }
                 Command::File(file, correlation) => {
                     self.process_correlated(*file, correlation).await;
                 }
@@ -491,6 +557,10 @@ impl Orchestrator {
             self.coordinator.update(self, None);
         }
         files.close();
+        self.audits.requests.clear();
+        // Drain a choice already admitted before announcing worker termination.
+        let gate = self.admission.clone();
+        let _admission = gate.lock().await;
         self.publish(
             SynchronizationState::Stopped,
             SynchronizationActivity::None,
@@ -613,6 +683,7 @@ impl Orchestrator {
                 self.complete_captures.insert(source, epoch);
             }
             None => {
+                self.audits.last = None;
                 self.complete_captures.remove(&source);
             }
         }

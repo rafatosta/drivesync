@@ -12,7 +12,7 @@ use operations::{
 use std::sync::Mutex;
 use tokio::sync::Notify;
 #[derive(Default)]
-struct Calls {
+pub(super) struct Calls {
     requests: Mutex<Vec<ExecuteOperationRequest>>,
 }
 struct MockOperator {
@@ -146,7 +146,7 @@ fn config() -> OrchestratorConfig {
         provider_id: ProviderId("google".into()),
     }
 }
-fn mock(outcome: OperationResultStatus) -> (Box<dyn Operator>, Arc<Calls>) {
+pub(super) fn mock(outcome: OperationResultStatus) -> (Box<dyn Operator>, Arc<Calls>) {
     let calls = Arc::new(Calls::default());
     (
         Box::new(MockOperator {
@@ -158,7 +158,7 @@ fn mock(outcome: OperationResultStatus) -> (Box<dyn Operator>, Arc<Calls>) {
         calls,
     )
 }
-fn direct(operator: Box<dyn Operator>) -> (Orchestrator, watch::Sender<bool>) {
+pub(super) fn direct(operator: Box<dyn Operator>) -> (Orchestrator, watch::Sender<bool>) {
     let config = config();
     let (status, _) = watch::channel(SynchronizationStatus::new(
         config.roots.account_id.clone(),
@@ -167,6 +167,8 @@ fn direct(operator: Box<dyn Operator>) -> (Orchestrator, watch::Sender<bool>) {
     let (stop, rx) = watch::channel(false);
     (
         Orchestrator {
+            admission: Default::default(),
+            audits: Default::default(),
             operation_counts: Default::default(),
             coordinator: crate::orchestrator::Coordinator::new(&config),
             analyzer_activities: super::AnalyzerInbox::new(crate::activity::Scope {
@@ -198,7 +200,7 @@ fn direct(operator: Box<dyn Operator>) -> (Orchestrator, watch::Sender<bool>) {
         stop,
     )
 }
-fn changed_file() -> File {
+pub(super) fn changed_file() -> File {
     let mut f = fixture();
     f.local.checksum = Evidence::Known(Checksum {
         algorithm: "sha256".into(),

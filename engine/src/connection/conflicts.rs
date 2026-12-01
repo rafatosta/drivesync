@@ -123,11 +123,19 @@ impl Engine {
         let inner = self.inner.clone();
         self.runtime()
             .spawn(async move {
-                let sessions = inner.synchronizations.lock().await;
-                let session = sessions
-                    .get(&request.account_id)
-                    .filter(|session| !session.orchestrator.is_finished())
-                    .ok_or(ConflictError::NotStarted)?;
+                let worker = {
+                    let sessions = inner.synchronizations.lock().await;
+                    sessions
+                        .get(&request.account_id)
+                        .filter(|session| !session.orchestrator.stopping())
+                        .ok_or(ConflictError::NotStarted)?
+                        .orchestrator
+                        .clone()
+                };
+                let _admission = worker.admission.lock().await;
+                if worker.stopping() {
+                    return Err(ConflictError::NotStarted);
+                }
                 let inventory = Inventory::open(InventoryConfig {
                     directory: inner.synchronization_directory.clone(),
                     account_id: request.account_id.clone(),
@@ -139,7 +147,7 @@ impl Engine {
                 let rows = inventory
                     .enumerate(InventoryScopeQuery {
                         account_id: request.account_id.clone(),
-                        sync_root_id: session.orchestrator.config().sync_root_id.clone(),
+                        sync_root_id: worker.config().sync_root_id.clone(),
                     })
                     .map_err(|_| ConflictError::Unavailable)?;
                 let row = rows
@@ -186,7 +194,7 @@ impl Engine {
                 if result.status != WriteStatus::Written {
                     return Err(ConflictError::Stale);
                 }
-                session.orchestrator.request_refresh();
+                worker.request_refresh();
                 Ok(())
             })
             .await

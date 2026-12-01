@@ -11,7 +11,6 @@ use std::{os::unix::ffi::OsStrExt, path::PathBuf};
 
 pub(super) struct Session {
     detectors: Arc<Detectors>,
-    audits: Arc<super::audit::Audits>,
     views: Arc<super::views::Views>,
     pub(super) orchestrator: Arc<OrchestratorHandle>,
     sources: Option<crate::detectors::sources::SourceTasks>,
@@ -349,7 +348,6 @@ impl Engine {
                         .map_err(error)?;
                         Ok::<_, EngineError>(Session {
                             detectors: Arc::new(detectors),
-                            audits: Arc::default(),
                             views,
                             orchestrator: Arc::new(orchestrator),
                             sources: None,
@@ -364,6 +362,10 @@ impl Engine {
                         .horizon
                         .set(session.detectors.horizon())
                         .expect("new synchronization session");
+                    session
+                        .orchestrator
+                        .attach_auditor(session.detectors.clone())
+                        .await;
                     if sources_enabled {
                         session.sources = Some(crate::detectors::sources::start(
                             session.orchestrator.config().clone(),
@@ -421,20 +423,17 @@ impl Engine {
         account_id: AccountId,
     ) -> EngineResult<SynchronizationAudit> {
         let requested = std::time::Instant::now();
-        let (detectors, worker, audits) = {
+        let worker = {
             let sessions = self.inner.synchronizations.lock().await;
-            let session = sessions
+            sessions
                 .get(&account_id)
-                .filter(|s| !s.orchestrator.is_finished())
-                .ok_or_else(|| error(SynchronizationErrorKind::NotStarted))?;
-            (
-                session.detectors.clone(),
-                Arc::downgrade(&session.orchestrator),
-                session.audits.clone(),
-            )
+                .filter(|s| !s.orchestrator.stopping())
+                .ok_or_else(|| error(SynchronizationErrorKind::NotStarted))?
+                .orchestrator
+                .clone()
         };
         self.runtime()
-            .spawn(async move { audits.run(&detectors, &worker, requested).await })
+            .spawn(async move { worker.audit(requested).await })
             .await
             .map_err(|_| EngineError::new(EngineErrorKind::Internal))?
     }

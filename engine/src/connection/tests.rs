@@ -1789,21 +1789,6 @@ async fn download_refreshes_both_sources_without_restarting_the_google_cursor() 
         .await
         .unwrap();
 
-    let audit = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        loop {
-            if let Ok(audit) = fixture
-                .engine
-                .synchronization_audit(account.id.clone())
-                .await
-            {
-                if audit.initial_complete {
-                    break audit;
-                }
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-    })
-    .await;
     let worker = fixture.engine.inner.synchronizations.lock().await[&account.id]
         .orchestrator
         .clone();
@@ -1867,8 +1852,11 @@ async fn download_refreshes_both_sources_without_restarting_the_google_cursor() 
         .unwrap();
     let requests = fixture.server.requests.lock().unwrap();
     assert!(
-        audit.as_ref().is_ok_and(|audit| audit.converged_items == 1),
-        "{audit:?}; {requests:?}"
+        confirmed
+            .audit
+            .as_ref()
+            .is_some_and(|proof| proof.audit.converged_items == 1),
+        "{requests:?}"
     );
     assert_eq!(
         std::fs::read(request.local_root.join("file")).unwrap(),

@@ -77,7 +77,7 @@ pub struct EngineError {
 /// Result of an application request.
 pub type EngineResult<T> = Result<T, EngineError>;
 impl EngineError {
-    pub(super) fn new(kind: EngineErrorKind) -> Self {
+    pub(crate) fn new(kind: EngineErrorKind) -> Self {
         Self {
             kind,
             retryable: matches!(
