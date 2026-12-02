@@ -314,3 +314,82 @@ fn mismatched_root_or_roster_identity_cannot_leak_counts() {
     assert_eq!(data[2].count.unwrap().value, 10);
     assert!(data[2].partial);
 }
+
+#[test]
+fn selected_account_merges_newer_counts_from_matching_global_session() {
+    let first = account("first", Some(10));
+    let second = account("second", None);
+    let mut global = ActivitiesTracker::default();
+    global.global(&engine(vec![first.clone(), second.clone()]));
+    let observed_at = Instant::now();
+    global.accounts.get_mut(&first.account).unwrap().data[0] =
+        measured(Unit::EntriesVisited, 123, ActivityStatus::Idle);
+    global
+        .accounts
+        .get_mut(&first.account)
+        .unwrap()
+        .count_sessions[0] = Some(1);
+    global.accounts.get_mut(&first.account).unwrap().count_times[0] = Some(observed_at);
+    global.accounts.get_mut(&second.account).unwrap().data[0] =
+        measured(Unit::EntriesVisited, 456, ActivityStatus::Idle);
+    global
+        .accounts
+        .get_mut(&second.account)
+        .unwrap()
+        .count_sessions[0] = Some(1);
+    global
+        .accounts
+        .get_mut(&second.account)
+        .unwrap()
+        .count_times[0] = Some(observed_at);
+    let mut selected = ActivitiesTracker::default();
+    selected.account(&first);
+    let data = selected.supplement(&first, &global);
+    assert_eq!(data[0].count.unwrap().value, 123);
+    assert_eq!(data[0].status, ActivityStatus::Unknown);
+    selected.accounts.get_mut(&first.account).unwrap().data[0] =
+        measured(Unit::EntriesVisited, 999, ActivityStatus::Running);
+    selected
+        .accounts
+        .get_mut(&first.account)
+        .unwrap()
+        .count_times[0] = Some(observed_at + std::time::Duration::from_secs(1));
+    assert_eq!(
+        selected.supplement(&first, &global)[0].count.unwrap().value,
+        999
+    );
+    assert_eq!(
+        global.accounts[&first.account].data[0].count.unwrap().value,
+        123
+    );
+    global.accounts.get_mut(&first.account).unwrap().data[0]
+        .count
+        .as_mut()
+        .unwrap()
+        .value = 124;
+    global.accounts.get_mut(&first.account).unwrap().count_times[0] =
+        Some(observed_at + std::time::Duration::from_secs(2));
+    let updated = selected.supplement(&first, &global);
+    assert_eq!(updated[0].count.unwrap().value, 124);
+    assert_eq!(updated[0].status, ActivityStatus::Running);
+    selected.account(&second);
+    assert_eq!(
+        selected.supplement(&second, &global)[0]
+            .count
+            .unwrap()
+            .value,
+        456
+    );
+    let mut replacement = second.clone();
+    Arc::make_mut(replacement.root.as_mut().unwrap()).session = 2;
+    selected.account(&replacement);
+    // A previous selected-session value is retained, but a stale global session cannot fill a gap.
+    selected.accounts.get_mut(&second.account).unwrap().data[0].count = None;
+    assert_eq!(selected.supplement(&replacement, &global)[0].count, None);
+    global.global(&engine(vec![first.clone(), replacement.clone()]));
+    assert_eq!(selected.supplement(&replacement, &global)[0].count, None);
+    let mut wrong_root = first.clone();
+    Arc::make_mut(wrong_root.root.as_mut().unwrap()).account = second.account.clone();
+    selected.account(&wrong_root);
+    assert_eq!(selected.supplement(&wrong_root, &global)[0].count, None);
+}

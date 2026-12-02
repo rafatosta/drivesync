@@ -36,6 +36,8 @@ pub(crate) type SyncActivitiesData = [ActivityData; 3];
 struct AccountActivities {
     session: Option<u64>,
     data: SyncActivitiesData,
+    count_sessions: [Option<u64>; 3],
+    count_times: [Option<Instant>; 3],
     last_sample: [Option<Instant>; 3],
     ids: [Option<ActivityKey>; 3],
     last_analyses: u64,
@@ -108,8 +110,12 @@ impl AccountActivities {
         if let Some(root) = root {
             if self.session != Some(root.session) {
                 let counts = self.data.map(|data| data.count);
+                let count_sessions = self.count_sessions;
+                let count_times = self.count_times;
                 *self = Self {
                     session: Some(root.session),
+                    count_sessions,
+                    count_times,
                     ..Self::default()
                 };
                 for (data, count) in self.data.iter_mut().zip(counts) {
@@ -170,7 +176,7 @@ impl AccountActivities {
                 }
             }
             let sample = samples
-                .into_iter()
+                .iter()
                 .max_by_key(|s| (s.state == ActivityState::Running, s.updated));
             let data = &mut self.data[index];
             let was_interrupted = data.status == ActivityStatus::Interrupted;
@@ -180,8 +186,25 @@ impl AccountActivities {
                 self.last_sample[index] = Some(sample.updated);
                 self.ids[index] = Some(sample.id);
                 data.status = status(sample.state, data.status);
-                if let Some(value) = count(kind, &sample.progress) {
-                    data.count = Some(value);
+                let value = count(kind, &sample.progress)
+                    .map(|value| (sample.updated, value))
+                    .or_else(|| {
+                        samples
+                            .iter()
+                            .filter(|other| other.id == sample.id)
+                            .filter_map(|other| {
+                                count(kind, &other.progress).map(|value| (other.updated, value))
+                            })
+                            .max_by_key(|(updated, _)| *updated)
+                    });
+                if let Some((updated, value)) = value {
+                    if self.count_sessions[index] != self.session
+                        || self.count_times[index].is_none_or(|old| updated >= old)
+                    {
+                        data.count = Some(value);
+                        self.count_sessions[index] = self.session;
+                        self.count_times[index] = Some(updated);
+                    }
                 }
             } else if let Some(result) = root.and_then(|root| {
                 root.recent.iter().find(|r| {
@@ -212,6 +235,8 @@ impl AccountActivities {
                     }
                     self.last_analyses = value.value;
                     data.count = Some(value);
+                    self.count_sessions[index] = self.session;
+                    self.count_times[index] = root.map(|root| root.updated);
                 }
             }
         }
@@ -242,6 +267,35 @@ impl ActivitiesTracker {
             }
         }
         aggregate(self.accounts.values().map(|account| &account.data))
+    }
+
+    /// Merge newer account counts from the global subscriber without sharing its state.
+    pub fn supplement(&mut self, view: &AccountView, global: &Self) -> SyncActivitiesData {
+        let account = self.accounts.entry(view.account.clone()).or_default();
+        let source = global.accounts.get(&view.account);
+        let session = view
+            .root
+            .as_ref()
+            .filter(|root| root.account == view.account)
+            .map(|root| root.session);
+        if let Some(source) = source.filter(|source| {
+            session.is_some() && source.session == session && account.session == session
+        }) {
+            for (index, (target, observed)) in account.data.iter_mut().zip(source.data).enumerate()
+            {
+                if source.count_sessions[index] == session
+                    && source.count_times[index].is_some()
+                    && (target.count.is_none()
+                        || account.count_sessions[index] != session
+                        || source.count_times[index] > account.count_times[index])
+                {
+                    target.count = observed.count;
+                    account.count_sessions[index] = source.count_sessions[index];
+                    account.count_times[index] = source.count_times[index];
+                }
+            }
+        }
+        account.data
     }
 }
 

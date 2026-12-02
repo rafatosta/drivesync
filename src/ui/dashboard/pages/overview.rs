@@ -105,7 +105,10 @@ fn build_with_accounts(
         .build();
     header.pack_start(&toggle);
     content.add_top_bar(&header);
-    let synchronization = super::synchronization::SynchronizationView::new();
+    let activity_data = Rc::new(RefCell::new(
+        crate::ui::dashboard::sync::public::ActivitiesTracker::default(),
+    ));
+    let synchronization = super::synchronization::SynchronizationView::new(activity_data.clone());
     let history_split = adw::OverlaySplitView::builder()
         .sidebar_position(gtk::PackType::End)
         .min_sidebar_width(280.0)
@@ -179,7 +182,7 @@ fn build_with_accounts(
     history_bin.set_child(Some(&history_split));
     history_bin.add_breakpoint(history_breakpoint);
     let pages = gtk::Stack::new();
-    let home = super::home::build(context, navigation, {
+    let home = super::home::build(context, navigation, activity_data, {
         let sidebar = sidebar.downgrade();
         move |id| {
             if let Some(sidebar) = sidebar.upgrade() {

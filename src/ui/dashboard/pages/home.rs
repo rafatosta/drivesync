@@ -23,6 +23,7 @@ pub(super) struct Home {
 pub(super) fn build(
     context: &Context,
     navigation: &adw::NavigationView,
+    activity_data: Rc<RefCell<ActivitiesTracker>>,
     navigate: impl Fn(&str) + 'static,
 ) -> Home {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 24);
@@ -32,7 +33,6 @@ pub(super) fn build(
     content.append(&card.widget);
     let activities = Rc::new(SyncActivitiesGroup::new());
     content.append(&activities.widget);
-    let activity_data = Rc::new(RefCell::new(ActivitiesTracker::default()));
     let list = AccountHealthList::new(navigate);
     content.append(&list.widget);
     let roster = Rc::new(RefCell::new(None::<Vec<Account>>));

@@ -30,7 +30,7 @@ fn public_dashboard_account_selection() {
         let context = Context::default();
         context.engine.replace(Some(engine.clone()));
         let navigation = adw::NavigationView::new();
-        let page = SynchronizationView::new();
+        let page = SynchronizationView::new(Rc::default());
         let global = super::super::overview::build(&context, &navigation);
         let global_weak = global.downgrade();
         let original = page.widget.first_child().unwrap();
@@ -117,7 +117,7 @@ fn public_dashboard_two_profiles() {
         let context = Context::default();
         context.engine.replace(Some(engine.clone()));
         let navigation = adw::NavigationView::new();
-        let page = SynchronizationView::new();
+        let page = SynchronizationView::new(Rc::default());
         assert_eq!(
             page.health.widget.next_sibling().unwrap(),
             page.activities.widget
@@ -318,7 +318,7 @@ fn real_event1_download_updates_the_selected_account_card() {
         };
         let context = Context::default();
         context.engine.replace(Some(engine.clone()));
-        let page = SynchronizationView::new();
+        let page = SynchronizationView::new(Rc::default());
         let nav = adw::NavigationView::new();
         let window = gtk::Window::builder().child(&page.widget).build();
         window.present();
