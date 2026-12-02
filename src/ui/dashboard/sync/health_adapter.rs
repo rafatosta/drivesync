@@ -1,6 +1,7 @@
 //! Functional health interpretation of the Engine's immutable public views.
-use super::health::SyncHealth;
+use super::{account_health::AccountHealthData, health::SyncHealth};
 use drivesync_engine::sync_view::{AccountView, Convergence, EngineView, Lifecycle};
+use drivesync_engine::Account;
 
 /// Interpret an account without treating routine work or verification as a problem.
 pub fn account(view: &AccountView) -> SyncHealth {
@@ -48,6 +49,40 @@ pub fn global(view: &EngineView) -> SyncHealth {
         }
     }
     health
+}
+
+/// Join the linked account roster with the latest public synchronization view.
+pub fn accounts(roster: &[Account], view: Option<&EngineView>) -> Vec<AccountHealthData> {
+    let providers = crate::services::setup::list_providers();
+    roster
+        .iter()
+        .map(|account| {
+            let provider = providers
+                .iter()
+                .find(|provider| provider.id == account.provider);
+            AccountHealthData {
+                id: account.id.0.clone(),
+                display_name: account
+                    .display_name
+                    .as_deref()
+                    .filter(|name| !name.trim().is_empty())
+                    .or(account
+                        .email
+                        .as_deref()
+                        .filter(|email| !email.trim().is_empty()))
+                    .unwrap_or(&account.provider_user_id)
+                    .to_string(),
+                provider_name: provider
+                    .map(|provider| provider.name.clone())
+                    .unwrap_or_else(|| account.provider.0.clone()),
+                provider_icon_svg: provider.map(|provider| provider.icon_svg.to_string()),
+                health: view
+                    .and_then(|view| view.accounts.get(&account.id))
+                    .map_or(SyncHealth::NeedsAttention, |view| self::account(view)),
+                storage: None,
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -210,5 +245,40 @@ mod tests {
         let mut no_audit = sample("new");
         Arc::make_mut(no_audit.root.as_mut().unwrap()).audit = None;
         assert_eq!(account(&no_audit), SyncHealth::NeedsAttention);
+    }
+
+    #[test]
+    fn roster_join_keeps_order_and_missing_evidence_is_not_healthy() {
+        use drivesync_engine::{AccountState, ProviderId, Timestamp};
+        let make = |id: &str| Account {
+            id: AccountId(id.into()),
+            provider: ProviderId("google".into()),
+            provider_user_id: id.into(),
+            display_name: Some("  ".into()),
+            email: Some(format!("{id}@example.invalid")),
+            state: AccountState::Connected,
+            created_at: Timestamp { unix_millis: 0 },
+            updated_at: Timestamp { unix_millis: 0 },
+        };
+        let roster = vec![make("missing"), make("known")];
+        let view = aggregate(vec![sample("known")]);
+        let result = accounts(&roster, Some(&view));
+        assert_eq!(
+            result.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+            ["missing", "known"]
+        );
+        assert_eq!(result[0].display_name, "missing@example.invalid");
+        assert_eq!(result[0].health, SyncHealth::NeedsAttention);
+        assert_eq!(result[1].health, SyncHealth::Healthy);
+        assert!(result.iter().all(|a| a.storage.is_none()));
+        assert!(accounts(&roster, None)
+            .iter()
+            .all(|a| a.health == SyncHealth::NeedsAttention));
+        let mut activity = sample("known");
+        activity.state.operational = Operational::Waiting;
+        activity.state.summary = Summary::Synchronizing;
+        activity.state.convergence = Convergence::Pending;
+        activity.state.attention.pending = 3;
+        assert_eq!(accounts(&roster, Some(&aggregate(vec![activity]))), result);
     }
 }

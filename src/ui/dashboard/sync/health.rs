@@ -16,6 +16,43 @@ pub enum SyncHealth {
     InitialSync,
 }
 
+impl SyncHealth {
+    pub(super) fn presentation(
+        self,
+    ) -> (&'static str, &'static str, &'static str, &'static str, bool) {
+        match self {
+            Self::Healthy => (
+                "Everything is in order",
+                "Synchronization is working normally.",
+                "object-select-symbolic",
+                "success",
+                false,
+            ),
+            Self::Pending => (
+                "Synchronization issues",
+                "There are issues that need to be resolved.",
+                "dialog-warning-symbolic",
+                "warning",
+                true,
+            ),
+            Self::NeedsAttention => (
+                "Attention required",
+                "Synchronization could not be confirmed.",
+                "dialog-warning-symbolic",
+                "warning",
+                true,
+            ),
+            Self::InitialSync => (
+                "First synchronization",
+                "Preparing and synchronizing your files for the first time.",
+                "view-refresh-symbolic",
+                "",
+                false,
+            ),
+        }
+    }
+}
+
 /// A native row whose owner supplies both health and the action for actionable states.
 #[derive(Clone)]
 pub struct SyncHealthCard {
@@ -53,36 +90,7 @@ impl SyncHealthCard {
         if self.health.replace(Some(health)) == Some(health) {
             return;
         }
-        let (title, subtitle, icon, style, actionable) = match health {
-            SyncHealth::Healthy => (
-                "Everything is in order",
-                "Synchronization is working normally.",
-                "object-select-symbolic",
-                "success",
-                false,
-            ),
-            SyncHealth::Pending => (
-                "Synchronization issues",
-                "There are issues that need to be resolved.",
-                "dialog-warning-symbolic",
-                "warning",
-                true,
-            ),
-            SyncHealth::NeedsAttention => (
-                "Attention required",
-                "Synchronization could not be confirmed.",
-                "dialog-warning-symbolic",
-                "warning",
-                true,
-            ),
-            SyncHealth::InitialSync => (
-                "First synchronization",
-                "Preparing and synchronizing your files for the first time.",
-                "view-refresh-symbolic",
-                "",
-                false,
-            ),
-        };
+        let (title, subtitle, icon, style, actionable) = health.presentation();
         self.row.set_title(&gettext(title));
         self.row.set_subtitle(&gettext(subtitle));
         self.row.set_tooltip_text(Some(&gettext(subtitle)));

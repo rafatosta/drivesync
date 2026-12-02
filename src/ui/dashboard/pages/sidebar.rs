@@ -79,6 +79,17 @@ impl AccountSidebar {
         let index = self.list.selected_row()?.index() as usize;
         self.accounts.borrow().get(index).cloned()
     }
+    pub fn select_id(&self, id: &str) {
+        let index = self
+            .accounts
+            .borrow()
+            .iter()
+            .position(|account| account.id.0 == id);
+        if let Some(index) = index {
+            self.list
+                .select_row(self.list.row_at_index(index as i32).as_ref());
+        }
+    }
     /// Replaces the snapshot while retaining selection by account identity.
     pub fn set_accounts(&self, accounts: Vec<Account>) {
         let selected: Option<AccountId> = self.selected().map(|account| account.id);

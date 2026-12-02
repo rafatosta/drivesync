@@ -9,8 +9,8 @@ remains available in the header, and both Add Account and Preferences remain in 
 menu. Home and the selected-account dashboard share the
 existing responsive split view and independent, persisted recent-activity sidebar. Activity
 history remains account-scoped; Home asks the user to select an account rather than presenting
-it as global history. Home reserves a vertical composition for future operation and account
-summaries but does not render placeholders or invented data for them.
+it as global history. Home places account summaries below the space reserved for future operation
+summaries, without rendering a placeholder or invented data.
 
 `SyncHealthCard` is a native action row shared by Home and the account dashboard. It consumes
 only `SyncHealth`; its owner supplies navigation for Pending and NeedsAttention. Home owns a
@@ -27,6 +27,16 @@ linked but unconfigured accounts are conservatively included as unknown rather t
 excluded. The GUI's saved-configuration service is not currently joined to this subscription;
 its asynchronous lifecycle would need to be integrated to distinguish those accounts. The global problems action lists affected accounts and opens the existing
 account-scoped problems page. A closed subscription is not presented as healthy.
+
+Home joins the sidebar's linked-account snapshot to its existing global view by account ID.
+Roster changes refresh the shared snapshot; normal publications update existing rows in place.
+The list follows sidebar order, preserves row instances and delegates activation to sidebar
+selection. A missing view is NeedsAttention, not healthy. Provider metadata comes from the
+public catalog. Loading or failure to load the first roster is not shown as an empty roster;
+a later refresh failure preserves the last successful snapshot. Remote storage has an optional
+presentation contract, but is hidden in production: the public Engine does not expose remote
+quota or usage. A zero total cannot define a fraction,
+so even if supplied by a future source it is shown as text without a progress bar.
 
 The public view does not identify an account's historical first synchronization. InitialSync
 is available for the reusable card and its visual fixture, but the adapter never emits it in
@@ -76,6 +86,9 @@ GTK display. `home_and_account_navigation` covers the Home/account selection bou
 adapter tests cover normal work, actionable issues, failure, recovery, aggregation and missing
 evidence. The visual fixture does not establish screen-reader behavior, installed-package
 integration or real-provider behavior.
+The ignored `account_health_list_visual_fixture` covers all health states, storage variants,
+stable row identity, reorder, removal, activation and both themes; `home_and_account_navigation`
+also exercises activation through to sidebar selection.
 
 In the development Flatpak SDK, the `public_card_visual_fixture` test checks persistent widget ancestry, available symbolic icons, all account summaries, progress modes and allocated card/region heights and positions, including the component below the card. It exports Portuguese transfer examples in light/dark themes at narrow/wide widths and two font sizes. Set `DRIVESYNC_GUI_CAPTURES` to an existing directory and `DRIVESYNC_PREVIEW_LOCALEDIR` to a compiled translation directory to export PNGs. The `public_dashboard_two_profiles` test renders the integrated page with two controlled account records and repeatedly switches scopes. Both are ignored by default and require an isolated GTK display. The `known_checking_without_featured_operation_activates_continuous_centered_card` regression exercises account publications without a featured operation, the centered caption, live frame-clock advancement across repeated updates and the continued checking without proof and the transition to a static confirmed sample. A Broadway run of this animation regression needs a connected browser so the display delivers frames. The optional `public_dashboard_account_selection` test takes an explicitly isolated roster copy under /tmp, verifies the authorized test identity and probes read-only Drive access without restoring workers.
 

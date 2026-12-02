@@ -179,8 +179,15 @@ fn build_with_accounts(
     history_bin.set_child(Some(&history_split));
     history_bin.add_breakpoint(history_breakpoint);
     let pages = gtk::Stack::new();
-    let home = super::home::build(context, navigation);
-    pages.add_named(&home, Some("home"));
+    let home = super::home::build(context, navigation, {
+        let sidebar = sidebar.downgrade();
+        move |id| {
+            if let Some(sidebar) = sidebar.upgrade() {
+                sidebar.select_id(id);
+            }
+        }
+    });
+    pages.add_named(&home.widget, Some("home"));
     pages.add_named(&synchronization.widget, Some("account"));
     pages.set_visible_child_name("home");
     let dashboard = adw::Clamp::builder()
@@ -313,6 +320,11 @@ fn build_with_accounts(
             }
         }
     });
+    if !accounts.is_empty() {
+        (home.set_accounts)(accounts.clone());
+    } else if context.engine.borrow().is_none() {
+        (home.set_unavailable)();
+    }
     sidebar.set_accounts(accounts);
     sidebar.list.connect_row_activated({
         let split = split.downgrade();
@@ -329,6 +341,8 @@ fn build_with_accounts(
         let context = context.clone();
         let sidebar = sidebar.downgrade();
         let feedback = feedback.downgrade();
+        let set_accounts = home.set_accounts.clone();
+        let set_unavailable = home.set_unavailable.clone();
         move || {
             let (Some(sidebar), Some(engine)) =
                 (sidebar.upgrade(), context.engine.borrow().clone())
@@ -339,6 +353,8 @@ fn build_with_accounts(
             generation.set(request);
             let generation = generation.clone();
             let feedback = feedback.clone();
+            let set_accounts = set_accounts.clone();
+            let set_unavailable = set_unavailable.clone();
             gtk::glib::spawn_future_local(async move {
                 let result = engine
                     .list_accounts(ListAccountsRequest { provider: None })
@@ -348,12 +364,14 @@ fn build_with_accounts(
                 }
                 match result {
                     Ok(result) => {
+                        set_accounts(result.accounts.clone());
                         sidebar.set_accounts(result.accounts);
                         if let Some(label) = feedback.upgrade() {
                             label.set_label("");
                         }
                     }
                     Err(error) => {
+                        set_unavailable();
                         if let Some(label) = feedback.upgrade() {
                             label.set_label(&crate::core::messages::engine_error(&error));
                         }
@@ -446,7 +464,12 @@ mod activity_tests {
             updated_at: drivesync_engine::Timestamp { unix_millis: 0 },
         };
         let navigation = adw::NavigationView::new();
-        let page = build_with_accounts(&Context::default(), &navigation, vec![account]);
+        let mut second = account.clone();
+        second.id = drivesync_engine::AccountId("home-second".into());
+        second.display_name = Some("Second".into());
+        let page = build_with_accounts(&Context::default(), &navigation, vec![account, second]);
+        navigation.add(&page);
+        let window = gtk::Window::builder().child(&navigation).build();
         let accounts = find(page.upcast_ref(), "dashboard-accounts")
             .unwrap()
             .downcast::<gtk::ListBox>()
@@ -477,6 +500,25 @@ mod activity_tests {
         );
         assert!(accounts.selected_row().is_none());
         assert!(home.selected_row().is_some());
+        let health_list = find(page.upcast_ref(), "account-health-list")
+            .unwrap()
+            .downcast::<gtk::ListBox>()
+            .unwrap();
+        health_list
+            .row_at_index(0)
+            .unwrap()
+            .emit_by_name::<()>("activate", &[]);
+        assert_eq!(accounts.selected_row().unwrap().index(), 0);
+        assert!(home.selected_row().is_none());
+        assert_eq!(title.title(), "Fixture");
+        home.select_row(home.row_at_index(0).as_ref());
+        health_list
+            .row_at_index(1)
+            .unwrap()
+            .emit_by_name::<()>("activate", &[]);
+        assert_eq!(accounts.selected_row().unwrap().index(), 1);
+        assert_eq!(title.title(), "Second");
+        home.select_row(home.row_at_index(0).as_ref());
         accounts.select_row(accounts.row_at_index(0).as_ref());
         assert!(home.selected_row().is_none());
         assert_eq!(title.title(), "Fixture");
@@ -489,6 +531,7 @@ mod activity_tests {
             .unwrap();
         let stack = content.child().unwrap().downcast::<gtk::Stack>().unwrap();
         assert_eq!(stack.visible_child_name().as_deref(), Some("home"));
+        window.close();
     }
 
     #[test]

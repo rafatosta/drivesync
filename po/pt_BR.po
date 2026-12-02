@@ -15,6 +15,21 @@ msgstr ""
 msgid "Home"
 msgstr "Início"
 
+msgid "My accounts"
+msgstr "Minhas contas"
+
+msgid "No accounts are linked."
+msgstr "Nenhuma conta vinculada."
+
+msgid "Accounts are unavailable."
+msgstr "As contas estão indisponíveis."
+
+msgid "{used} of {total} used"
+msgstr "{used} de {total} utilizados"
+
+msgid "{used} used"
+msgstr "{used} utilizados"
+
 msgid "Everything is in order"
 msgstr "Tudo em ordem"
 

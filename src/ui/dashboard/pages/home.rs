@@ -3,21 +3,58 @@ use super::synchronization::SubscriptionTask;
 use crate::{
     application::Context,
     ui::dashboard::sync::{
+        account_health::AccountHealthList,
         health::{SyncHealth, SyncHealthCard},
         health_adapter,
     },
 };
 use adw::{gtk, prelude::*};
-use drivesync_engine::{Engine, ListAccountsRequest};
+use drivesync_engine::{sync_view::EngineView, Account, Engine, ListAccountsRequest};
 use gettextrs::gettext;
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc, sync::Arc};
 
-pub(super) fn build(context: &Context, navigation: &adw::NavigationView) -> gtk::Box {
+pub(super) struct Home {
+    pub widget: gtk::Box,
+    pub set_accounts: Rc<dyn Fn(Vec<Account>)>,
+    pub set_unavailable: Rc<dyn Fn()>,
+}
+
+pub(super) fn build(
+    context: &Context,
+    navigation: &adw::NavigationView,
+    navigate: impl Fn(&str) + 'static,
+) -> Home {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 24);
     content.set_widget_name("dashboard-home");
     let card = SyncHealthCard::new();
     card.update(SyncHealth::NeedsAttention);
     content.append(&card.widget);
+    let list = AccountHealthList::new(navigate);
+    content.append(&list.widget);
+    let roster = Rc::new(RefCell::new(None::<Vec<Account>>));
+    let latest = Rc::new(RefCell::new(None::<Arc<EngineView>>));
+    let update_list: Rc<dyn Fn(Vec<_>) -> bool> = Rc::new(list.weak_updater());
+    let set_accounts: Rc<dyn Fn(Vec<Account>)> = Rc::new({
+        let roster = roster.clone();
+        let latest = latest.clone();
+        let update_list = update_list.clone();
+        move |accounts| {
+            update_list(health_adapter::accounts(
+                &accounts,
+                latest.borrow().as_deref(),
+            ));
+            *roster.borrow_mut() = Some(accounts);
+        }
+    });
+    let set_unavailable: Rc<dyn Fn()> = Rc::new({
+        let roster = roster.clone();
+        let unavailable = list.weak_unavailable();
+        move || {
+            if roster.borrow().is_none() {
+                unavailable();
+            }
+        }
+    });
     if let Some(engine) = context.engine.borrow().clone() {
         card.connect_activated({
             let navigation = navigation.downgrade();
@@ -29,16 +66,40 @@ pub(super) fn build(context: &Context, navigation: &adw::NavigationView) -> gtk:
             }
         });
         let mut cursor = engine.subscribe_synchronization_view();
-        card.update(health_adapter::global(&cursor.current()));
+        let current = cursor.current();
+        card.update(health_adapter::global(&current));
+        *latest.borrow_mut() = Some(current.clone());
+        let mut ids: Vec<_> = current.accounts.keys().cloned().collect();
         let update = card.weak_updater();
+        let navigation = navigation.downgrade();
         let task = Rc::new(SubscriptionTask::default());
         task.set(gtk::glib::spawn_future_local(async move {
             while let Some(view) = cursor.changed().await {
                 if !update(health_adapter::global(&view)) {
                     return;
                 }
+                let next_ids: Vec<_> = view.accounts.keys().cloned().collect();
+                if ids != next_ids {
+                    ids = next_ids;
+                    if let Some(navigation) = navigation.upgrade() {
+                        let _ = navigation.activate_action("dashboard.refresh", None);
+                    }
+                }
+                *latest.borrow_mut() = Some(view);
+                if let Some(accounts) = roster.borrow().as_ref() {
+                    if !update_list(health_adapter::accounts(
+                        accounts,
+                        latest.borrow().as_deref(),
+                    )) {
+                        return;
+                    }
+                }
             }
             update(SyncHealth::NeedsAttention);
+            *latest.borrow_mut() = None;
+            if let Some(accounts) = roster.borrow().as_ref() {
+                update_list(health_adapter::accounts(accounts, None));
+            }
         }));
         // The signal owns the task; the future itself only holds weak widget references.
         content.connect_visible_notify(move |_| {
@@ -50,7 +111,11 @@ pub(super) fn build(context: &Context, navigation: &adw::NavigationView) -> gtk:
             "Synchronization status is unavailable.",
         ))));
     }
-    content
+    Home {
+        widget: content,
+        set_accounts,
+        set_unavailable,
+    }
 }
 
 fn show_problems(navigation: &adw::NavigationView, engine: &Engine) {
