@@ -98,7 +98,7 @@ fn render(
     provider: &ProviderId,
 ) {
     let remote = card(
-        "cloud-symbolic",
+        "folder-remote-symbolic",
         "adw-external-link-symbolic",
         &gettext("Folder in Drive"),
         &configuration.remote_path,
