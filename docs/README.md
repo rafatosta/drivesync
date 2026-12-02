@@ -7,7 +7,7 @@
 - [Orchestrator and status](ORCHESTRATOR.md)
 - [Public synchronization API](SYNCHRONIZATION_API.md)
 - [Desktop integration](DESKTOP_INTEGRATION.md)
-- [Synchronization dashboard](GUI_ARCHITECTURE.md)
+- [Desktop application and GUI architecture](GUI_ARCHITECTURE.md)
 - [Analyzer](ANALYZER.md)
 - [Operations](OPERATIONS.md)
 - [Inventory](INVENTORY.md)

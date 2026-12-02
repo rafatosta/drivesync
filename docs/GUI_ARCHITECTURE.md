@@ -275,6 +275,9 @@ src/ui/
 │   │   │   ├── labels.rs
 │   │   │   ├── mod.rs
 │   │   │   └── tests.rs
+│   │   ├── synchronization/
+│   │   │   ├── mod.rs
+│   │   │   └── tests.rs
 │   │   └── mod.rs
 │   ├── restoration/
 │   │   ├── mod.rs
@@ -533,3 +536,209 @@ projection and publication implementations stay unchanged. See [Desktop integrat
 Tests share fixtures in `tests/mod.rs` and group contract, projection, publication and
 integration cases in private children. No module outside this service gains access to its
 metadata state or tasks.
+
+## Desktop structural refactoring record — 2026-12-02
+
+### Initial state and final source tree
+
+The checkout was clean on `main` at `b2a3b7b717d55b697a2b641af3f58c95a7a805ef`.
+The audit read the repository instructions, GUI architecture, setup completion and desktop
+integration contracts, and mapped actual consumers before changing module ownership.
+`main.rs` stays byte-identical. GUI internals are omitted below; their complete tree above
+only gains the synchronization presentation module.
+
+```text
+src/
+├── application/
+│   ├── background/
+│   │   ├── mod.rs
+│   │   ├── startup.rs
+│   │   └── tests.rs
+│   ├── navigation/
+│   │   ├── mod.rs
+│   │   └── tests.rs
+│   ├── accounts.rs
+│   ├── context.rs
+│   ├── diagnostics.rs
+│   ├── lifecycle.rs
+│   ├── mod.rs
+│   └── tests.rs
+├── core/
+│   ├── build_info.rs
+│   ├── error_messages.rs
+│   ├── i18n.rs
+│   └── mod.rs
+├── services/
+│   ├── background/
+│   │   ├── mod.rs
+│   │   ├── portal.rs
+│   │   └── tests.rs
+│   ├── configuration/
+│   │   ├── mod.rs
+│   │   ├── models.rs
+│   │   ├── storage.rs
+│   │   ├── synchronization.rs
+│   │   ├── tests.rs
+│   │   └── validation.rs
+│   ├── desktop_integration/
+│   │   ├── tests/
+│   │   │   ├── contract.rs
+│   │   │   ├── integration.rs
+│   │   │   ├── mod.rs
+│   │   │   ├── projection.rs
+│   │   │   └── publisher.rs
+│   │   ├── contract.rs
+│   │   ├── dbus.rs
+│   │   ├── interface.xml
+│   │   ├── lifecycle.rs
+│   │   ├── metadata.rs
+│   │   ├── mod.rs
+│   │   ├── projection.rs
+│   │   ├── publisher.rs
+│   │   └── subscription.rs
+│   ├── preferences/
+│   │   ├── mod.rs
+│   │   ├── models.rs
+│   │   ├── storage.rs
+│   │   └── tests.rs
+│   ├── setup/
+│   │   ├── draft.rs
+│   │   ├── mod.rs
+│   │   ├── tests.rs
+│   │   └── validation.rs
+│   ├── accounts.rs
+│   ├── local_folder.rs
+│   └── mod.rs
+├── ui/
+└── main.rs
+```
+
+### Moves, renames and subdivisions
+
+All paths below are relative to `src/`. Existing application background/navigation tests
+and simple account/local-folder modules remain in place.
+
+| Original | Final ownership |
+| --- | --- |
+| `application.rs` | `application/mod.rs` declarations; shared handles in `context.rs`; `restore_engine` in existing `lifecycle.rs` |
+| `application/acceptance.rs` | `application/diagnostics.rs`, byte-identical implementation |
+| `core/messages.rs` | `core/error_messages.rs`, byte-identical implementation |
+| `services/configuration.rs` | `configuration/mod.rs` save/rename/rollback coordination; `models.rs` values; `storage.rs` versioned encoding, decoding, atomic I/O and removal; `validation.rs` fresh pre-save checks; `synchronization.rs` Engine root application/restoration; `tests.rs` existing tests |
+| `services/preferences.rs` | `preferences/models.rs` values/defaults; `storage.rs` GKeyFile conversion and atomic storage; `mod.rs` entry; `tests.rs` |
+| `services/setup.rs` | `setup/draft.rs` in-memory choices, test-only legacy storage and cleanup; `validation.rs` access checks; `mod.rs` provider catalog and display entry points; `tests.rs` |
+| `services/background.rs` | `background/mod.rs` grant/coalescing; `portal.rs` transport/options/decoding; `tests.rs` |
+| `application/background/mod.rs::publish_status` | `services/background/portal.rs::publish_status`, same spawned task and D-Bus parameters |
+| `services/synchronization.rs` | `ui/dashboard/presentation/synchronization/mod.rs` descriptions and `tests.rs` |
+| `services/desktop_integration/mod.rs` | Entry/shared state/privacy retained; `lifecycle.rs` startup/registration/drop; `metadata.rs` metadata state/queries; `subscription.rs` cursor/projection/publication flow |
+| `services/desktop_integration/tests.rs` | `tests/mod.rs` shared fixtures; `contract.rs`, `projection.rs`, `publisher.rs`, `integration.rs` existing cases |
+
+Renamed module identities are `application::acceptance` → `application::diagnostics` and
+`core::messages` → `core::error_messages`. Dashboard description consumers now import
+`ui::dashboard::presentation::synchronization`. All account/error consumers were updated;
+translation source-location comments were updated without changing catalog entries.
+No dependencies, crates, Cargo files, Engine imports/contracts or D-Bus consumers changed.
+
+The former sibling `.rs` entry files disappear only because their entire implementations
+now belong to their directory modules. The nonvisual `services::synchronization` declaration
+is removed after all implementations and tests move to presentation. No feature, legacy
+cleanup mechanism, test, assertion or opt-in marker is removed.
+
+### Decisions relative to the reference
+
+- Setup keeps its single provider-catalog forwarding function in `mod.rs`, avoiding a trivial
+  `providers.rs`. It uses the Engine catalog directly.
+- The synchronization presenter remains one coherent implementation plus tests. A second
+  `descriptions.rs` and forwarding entry would add no separate responsibility.
+- Configuration encoding/decoding belongs to storage, while `models.rs` holds values.
+  Fresh validation returns the already queried account for the unchanged rename/rollback
+  transaction; it adds no Engine call.
+- Shared desktop adapter state stays private in its entry, with parent-bounded methods
+  across the three owning implementation modules. No second subscription or facade is added.
+- Local-folder path display/decoding and setup access validation are not equivalent; they
+  remain separate. The duplicate background portal addresses are owned once by `portal.rs`.
+
+### Contract and preservation checks
+
+A byte comparison against the initial Git revision confirms no changes to `engine/`,
+`Cargo.toml`, `Cargo.lock`, `main.rs`, or desktop integration's `contract.rs`, `dbus.rs`,
+`interface.xml`, `projection.rs` and `publisher.rs`. The GNOME extension needs no adaptation.
+The moved subscription, initialization, metadata and shutdown bodies retain their original
+ordering, guards, bounded queries, cancellation and privacy behavior.
+
+A source inventory compares all 99 desktop `#[test]` function names and bodies, normalizing
+whitespace and the three test-module import aliases: all are preserved. All 30 desktop
+opt-in attributes are identical. All 2,230 remaining Rust string literals are preserved;
+the only three removed occurrences were duplicate portal bus/path/interface constants.
+The Engine and its tests remain byte-identical. No same-named `.rs`/directory pair remains
+in `src/`, and services have no `crate::ui` imports. Persistent keys, groups, defaults, paths,
+formats and atomic writes retain their implementations; storage compatibility and validation
+tests pass unchanged.
+
+### Validation before and after
+
+Every Rust invocation ran in GNOME SDK 50 with `/usr/lib/sdk/rust-stable/bin` from the
+manifest extension. Cargo used cached dependencies with `--offline` for checks/tests; no
+host Rust toolchain was used. The official Builder invocation used the unchanged Devel
+manifest, including its `cargo build --release --locked`, installation into the build
+sandbox, catalog compilation and metadata/assets. No SDK or extension was installed or updated.
+
+| Verification | Original | Refactored |
+| --- | --- | --- |
+| `cargo fmt --all -- --check` | Passed | Passed |
+| `cargo check --workspace --all-targets` | Passed | Passed |
+| `cargo clippy --workspace --all-targets -- -D warnings` | Passed | Passed |
+| Application unit tests | 69 passed, 30 existing ignored | Same |
+| Engine unit tests | 468 passed, 27 existing ignored | Same |
+| Engine integration tests | 1 passed | Same |
+| Documentation contract tests | 307 passed | Same |
+| Rust doctest | 1 passed | Same |
+| Separate `cargo test --workspace --doc` | Passed | Passed |
+| `cargo doc --workspace --no-deps --document-private-items` | Not run | Passed |
+| Official Devel manifest build | Not run | Passed |
+| Eight existing opt-in D-Bus cases, separate processes | 8/8 passed | 8/8 passed |
+| Existing synthetic GTK runner | 15/16 passed | Same 15/16 |
+| Catalog compilation and language fallback | Passed | Passed |
+| Marked-message catalog coverage | Failed: 10 missing definitions | Same preexisting failure |
+
+The workspace suite totals 846 passing tests and 57 existing opt-in cases; separate doctest
+and opt-in runs are additional invocations, not extra unique tests. Incremental all-target
+checks, application tests and Clippy passed after each logical refactoring unit.
+
+Reproduce the official compilation without installing the application:
+
+```sh
+flatpak run org.flatpak.Builder --user --disable-updates --disable-download --build-only \
+  /tmp/drivesync-structure-validation/flatpak-devel flatpak/com.rtosta.DriveSync.Devel.yml
+```
+
+Logs from this run are in `/tmp/drivesync-structure-validation/`: `before.log`, `after.log`,
+`application-core.log`, `services.log`, `desktop.log`, `flatpak-build.log`,
+`dbus-isolated.log`, `preservation.log`, `gtk-before.log`, `gtk-after.log`,
+`i18n-before.log` and `i18n.log`. GTK and isolated D-Bus cases have individual logs there.
+These temporary local artifacts are not part of the source or a durable CI archive.
+
+### Limits and remaining acceptance
+
+The unchanged account-switch GTK fixture fails on both revisions at
+`application/tests.rs:203`: the environment does not provide the mapped desktop frame clock
+required by its assertion. The other 15 synthetic cases pass, including setup completion,
+account preferences, navigation, state widgets and persisted sidebar preference. No production
+GUI layout or behavior was changed to make the fixture pass.
+
+The internationalization coverage script finds the same ten missing marked-message
+definitions on the initial and final revisions. Catalog compilation and fallback pass;
+all message literals and catalog translations remain unchanged. Completing missing
+translations is separate work, not a structural change.
+
+A combined baseline invocation of ignored D-Bus tests aborts in GLib thread-bound deferred
+cleanup. Running each of the eight existing cases in a fresh process passes before and after,
+covering registration, name loss, cancellation, shutdown, properties/signals and startup
+reconciliation without touching the user session service.
+
+The built Flatpak was not installed or launched against production data. Actual OAuth
+connection/disconnection, real account restoration/transfers, document portal permissions,
+autostart registration, GNOME extension live rendering and screen-reader acceptance were
+not exercised. Synthetic Engine/GTK tests and isolated D-Bus checks cover their existing
+contracts, not full live integration. Thus the structural implementation and mandatory Rust
+checks are complete, while full acceptance remains limited by these existing failures and
+unexecuted live checks.
