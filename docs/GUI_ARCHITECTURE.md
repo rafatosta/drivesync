@@ -742,3 +742,11 @@ not exercised. Synthetic Engine/GTK tests and isolated D-Bus checks cover their 
 contracts, not full live integration. Thus the structural implementation and mandatory Rust
 checks are complete, while full acceptance remains limited by these existing failures and
 unexecuted live checks.
+
+### Validation follow-up: catalog coverage — 2026-12-02
+
+The ten missing Brazilian Portuguese entries identified above now have translations: desktop
+integration/privacy preferences and current setup feedback, folder selection and review text.
+Existing translations and English message keys are unchanged. In SDK 50, both
+`scripts/tests/test_i18n.py` checks pass: marked-message coverage and compiled-catalog language
+fallback. This supersedes the catalog-coverage limitation recorded at the structural baseline.

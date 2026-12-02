@@ -2464,3 +2464,33 @@ msgstr "Aguardando informações da sincronização"
 
 msgid "Analyzing local and remote files"
 msgstr "Analisando arquivos locais e remotos"
+
+msgid "Desktop Integration"
+msgstr "Integração com o desktop"
+
+msgid "DriveSync publishes read-only synchronization status on the session bus. Details already received by other applications cannot be revoked."
+msgstr "O DriveSync publica o estado da sincronização somente para leitura no barramento da sessão. Os detalhes já recebidos por outros aplicativos não podem ser revogados."
+
+msgid "Share Synchronization Details"
+msgstr "Compartilhar detalhes da sincronização"
+
+msgid "Allow desktop extensions to see file names and account labels"
+msgstr "Permitir que extensões do desktop vejam nomes de arquivos e identificações das contas"
+
+msgid "Finishing sign-in before closing…"
+msgstr "Concluindo a conexão antes de fechar…"
+
+msgid "Account connected. Continue to choose folders."
+msgstr "Conta conectada. Continue para escolher as pastas."
+
+msgid "This account is already configured. Change its folders in Preferences."
+msgstr "Esta conta já está configurada. Altere suas pastas nas Preferências."
+
+msgid "Choose folders"
+msgstr "Escolher pastas"
+
+msgid "Folder choices are saved when you finish setup. Closing this window keeps your connected account."
+msgstr "As pastas escolhidas são salvas ao concluir a configuração. Fechar esta janela mantém sua conta conectada."
+
+msgid "Your account and folder choices will be saved. You can change them later in Preferences."
+msgstr "Sua conta e as pastas escolhidas serão salvas. Você poderá alterá-las depois nas Preferências."
