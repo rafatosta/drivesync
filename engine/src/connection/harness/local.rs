@@ -16,6 +16,16 @@ pub(crate) struct Local {
     digests: std::sync::Arc<std::sync::Mutex<DigestCache>>,
 }
 
+/// A private filesystem entry observed with the metadata needed to classify recovery staging.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PrivateEntry {
+    pub path: PathBuf,
+    pub directory: bool,
+    pub size: Option<u64>,
+    pub identity: crate::models::LocalIdentity,
+    pub checksum: Option<crate::models::Checksum>,
+}
+
 /// Entries the Engine creates for its own bookkeeping; they are not user content.
 fn private(name: &std::ffi::OsStr) -> bool {
     let bytes = name.as_bytes();
@@ -129,15 +139,71 @@ impl Local {
         out
     }
     /// Names of Engine bookkeeping entries currently present inside the root.
-    pub fn private_entries(&self) -> Vec<String> {
-        std::fs::read_dir(&self.root)
-            .map(|dir| {
-                dir.filter_map(Result::ok)
-                    .filter(|e| private(&e.file_name()))
-                    .map(|e| e.file_name().to_string_lossy().into_owned())
-                    .collect()
-            })
-            .unwrap_or_default()
+    pub fn private_entries(&self) -> Vec<PrivateEntry> {
+        let mut entries = Vec::new();
+        collect_private(self, &self.root, &mut entries);
+        entries.sort_by(|a, b| a.path.cmp(&b.path));
+        entries
+    }
+}
+
+fn collect_private(local: &Local, directory: &Path, out: &mut Vec<PrivateEntry>) {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.filter_map(Result::ok) {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        let path = entry.path();
+        let relative = path
+            .strip_prefix(&local.root)
+            .unwrap_or(&path)
+            .to_path_buf();
+        if private(&entry.file_name()) {
+            let Ok(metadata) = std::fs::symlink_metadata(&path) else {
+                continue;
+            };
+            let checksum = if file_type.is_file() && !file_type.is_symlink() {
+                let key = (
+                    path.clone(),
+                    metadata.len(),
+                    metadata.mtime_nsec() + metadata.mtime() * 1_000_000_000,
+                    metadata.ino(),
+                );
+                let cached = local.digests.lock().unwrap().get(&key).cloned();
+                cached
+                    .or_else(|| {
+                        let digest = sha256_hex(&std::fs::read(&path).ok()?);
+                        local.digests.lock().unwrap().insert(key, digest.clone());
+                        Some(digest)
+                    })
+                    .map(|value| crate::models::Checksum {
+                        algorithm: "sha256".into(),
+                        value,
+                    })
+            } else {
+                None
+            };
+            out.push(PrivateEntry {
+                path: relative,
+                directory: file_type.is_dir(),
+                size: file_type.is_file().then_some(metadata.len()),
+                identity: crate::models::LocalIdentity {
+                    device_id: metadata.dev(),
+                    inode: metadata.ino(),
+                    mount_id: None,
+                    birth_ns: crate::models::birth_ns(&metadata),
+                },
+                checksum,
+            });
+            // `.drivesync` is an internal database tree. A transfer directory, if present,
+            // remains visible as one private artifact and is not traversed as user content.
+            continue;
+        }
+        if file_type.is_dir() {
+            collect_private(local, &path, out);
+        }
     }
 }
 

@@ -85,12 +85,68 @@ never trusted alone (see F1, F3). `converge_data` waits for the invariants only,
 
 ## Invariants (`invariants::check`)
 
-Tree equality with content digests; no duplicate remote paths; no staging leftovers; latest operation of every item
-confirmed (superseded failed attempts are history); no unresolved conflict; every remote item maps to exactly one
-Inventory item at the same path (and no vanished remote is paired with an existing local file); Inventory local
-identity equals the file's inode; Inventory paths stay inside the account root; every paired remote item still exists
-(no permanent deletion). `Work` captures provider mutations, transfers, creates and local inodes, to prove that
-monitoring produces no work. Scenarios add checks on recoverable trash, kept versions and absence of duplicates.
+`check` is a final-state audit and reads independent evidence from the real local tree, the simulated remote and a
+read-only Inventory snapshot. It checks content-tree equality (including SHA-256), duplicate remote paths,
+remote-to-Inventory identity and path correspondence, local baseline identity, safe account-relative paths,
+unresolved conflicts, nonterminal operations and that previously paired remote items have not disappeared.
+Scenario assertions remain the independent oracle for known expected outcomes (specific contents, preserved IDs,
+trashed versions and expected creations); tree equality by itself cannot prove that both sides have not lost the
+same expected file. The harness does not implement a second Analyzer or infer expected scenario results from the
+Engine's own published state.
+
+An item has unfinished work when *any* recorded `Pending`, `Running` or `AppliedUnconfirmed` operation remains.
+A later confirmation does not hide an earlier unresolved effect. Terminal `Failed` and `Confirmed` history is
+allowed; failed work is not required to disappear from the journal. For staging artifacts, an exact recovery
+journal path tied to a nonterminal operation is classified as an active transfer. A retained previous version is
+accepted only for a confirmed, verified `UpdateLocalContent` operation with a persisted stage-identity checkpoint
+and matching prior identity, size and SHA-256 bytes. An unowned artifact, or one without this proof, violates
+`no-staging-leftovers`. Artifacts record relative path, kind, size, local identity, checksum and observation time;
+operation IDs/states are included in the finding. Private entries are walked below nested user directories, while
+the internal `.drivesync` database directory is not traversed.
+
+The audit separately evaluates material equality, persisted Inventory state and the Engine's published convergence
+proof (`Harness::converged`), as well as whether the worker is idle. `converge_data` intentionally tests material
+and Inventory outcomes without requiring the published proof. `Work` captures provider mutations, transfers,
+creates and local inodes for post-convergence idempotence checks; it does not count normal monitoring reads as
+work. Public activity/status subscriptions may coalesce intermediate states, so they are evidence for absence
+checks and diagnostics, not a complete operation history.
+
+Local and remote trees, Inventory and private files cannot be snapshotted atomically. `check` records the start
+time, reads them, performs the comparisons, then reads them again and records the finish time. If any snapshot
+changed, it reports `observation-raced` and which views changed; violations from the first observation are
+retained. This detects instability without claiming global atomicity. A later clean observation therefore cannot
+erase a violation already recorded.
+
+### Review findings
+
+Three earlier runs failed `no-staging-leftovers` in `remote_modification_reaches_the_local_file_in_place`,
+`bursts_of_remote_events_converge_without_duplicate_transfers` and
+`a_provider_outage_defers_work_and_resumes_after_recovery`. The Engine's filesystem replacement path documents
+that a `.drivesync-transfer-*` sibling can intentionally retain the previous inode when the trash directory is on
+another mount; the execution journal stores its location, and an Engine filesystem test verifies preservation of
+both versions. This establishes that the blanket “no such filename at all” rule was too strict. The Harness now
+distinguishes that retained version using operation and file evidence, while still failing unowned/abandoned
+staging. Confidence is high that this explains the retained files. The earlier failures also captured operation
+and convergence state at different moments, so the exact contribution of a transient confirmation race to each
+individual report remains indeterminate; the added re-read reports such races rather than suppressing them.
+Expected behavior is to allow only a journal-proven retained prior version or an active transfer, and to fail on
+an abandoned file after completion. These findings are Harness classification issues; no production Engine code
+was changed. F1, F3 and F4 reproductions and assertions remain in `known_issues.rs`.
+
+The cases respectively replace one existing remote file in place; apply 30 remote edits to one file plus 15 new
+files; and make one local creation plus one remote edit during a provider outage before recovery. The reviewed
+failure reports flagged the staging invariant after their convergence waits. The current reruns pass individually
+and as part of parallel and serial scenario-module runs. Exact staging filenames and historical per-run sizes or
+operation states were not retained outside those earlier reports, so they cannot be reconstructed retroactively.
+New reports include the path, size, identity, checksum, matched operation state and observation timestamp. The
+three scenarios now also compare the complete local and remote file sets to explicit expected contents, so shared
+loss cannot pass by tree equality alone.
+
+`Work` plus scenario assertions cover idempotence and expected results, while Inventory checks cover account
+isolation, identity associations and operation state. Limitations remain: there is no single atomic snapshot across
+the three systems; checksums are unavailable for unreadable or non-regular staging entries; and the Harness does
+not maintain a universal declarative expected-tree ledger for every scenario. Relevant scenarios must state
+their expected contents and identities explicitly.
 
 ## Running
 

@@ -125,6 +125,15 @@ async fn a_provider_outage_defers_work_and_resumes_after_recovery() {
         b"written while offline"
     );
     assert_eq!(h.local("a").read("base.txt"), b"base changed");
+    let expected_violations = super::super::invariants::check_expected_files(
+        &h,
+        "a",
+        &[
+            ("base.txt".into(), b"base changed".to_vec()),
+            ("during.txt".into(), b"written while offline".to_vec()),
+        ],
+    );
+    assert!(expected_violations.is_empty(), "{expected_violations:#?}");
     h.finish().await;
 }
 

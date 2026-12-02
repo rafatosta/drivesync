@@ -195,6 +195,16 @@ async fn bursts_of_remote_events_converge_without_duplicate_transfers() {
     }
     h.converge("a").await;
     assert_eq!(h.local("a").read("hot.txt"), bytes(30, 230));
+    let mut expected_files = vec![("hot.txt".to_owned(), bytes(30, 230))];
+    expected_files.extend((0..15).map(|index| {
+        (
+            format!("burst-{index:02}.txt"),
+            format!("remote {index}").into_bytes(),
+        )
+    }));
+    let expected_violations =
+        super::super::invariants::check_expected_files(&h, "a", &expected_files);
+    assert!(expected_violations.is_empty(), "{expected_violations:#?}");
     let downloads = h.requests("a", Endpoint::Download) - transfers;
     assert!(
         downloads <= 15 + 3,

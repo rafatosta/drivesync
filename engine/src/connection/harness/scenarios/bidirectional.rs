@@ -60,6 +60,12 @@ async fn remote_modification_reaches_the_local_file_in_place() {
     h.remote("a").modify(&id, b"version two, longer");
     h.converge("a").await;
     assert_eq!(h.local("a").read("doc.txt"), b"version two, longer");
+    let expected_violations = super::super::invariants::check_expected_files(
+        &h,
+        "a",
+        &[("doc.txt".into(), b"version two, longer".to_vec())],
+    );
+    assert!(expected_violations.is_empty(), "{expected_violations:#?}");
     h.finish().await;
 }
 
