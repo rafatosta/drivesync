@@ -172,6 +172,7 @@ impl SyncOperationRow {
     }
     pub fn update(&self, data: &OperationData) {
         self.icon.set_icon_name(Some(data.icon));
+        self.progress.set_visible(data.active);
         let mut item = self.retained_item.borrow_mut();
         if item.is_empty() && !data.item.is_empty() {
             item.clone_from(&data.item);
@@ -220,7 +221,8 @@ impl SyncOperationRow {
         self.detail.set_label(&text);
         self.detail.set_tooltip_text(Some(&text));
         self.speed.set_label(&data.speed);
-        self.pulse.update(&self.progress, data.fraction.is_none());
+        self.pulse
+            .update(&self.progress, data.active && data.fraction.is_none());
         if let Some(fraction) = data.fraction {
             self.progress.set_fraction(fraction);
         }
@@ -242,6 +244,7 @@ mod tests {
             transfer_active: true,
             speed: "12 MB/s".into(),
             detail: "Transferring file".into(),
+            active: true,
         }
     }
 
@@ -287,6 +290,12 @@ mod tests {
         assert!(row.pulse.tick.borrow().is_some());
         window.set_visible(false);
         assert!(row.pulse.tick.borrow().is_none());
+        data.active = false;
+        data.detail = "Completed".into();
+        row.update(&data);
+        assert!(!row.progress.is_visible());
+        assert!(!row.pulse.active.get());
+        assert_eq!(row.detail.text(), "Completed · 240 MB of 500 MB");
         window.close();
         settings.set_gtk_enable_animations(enabled);
     }

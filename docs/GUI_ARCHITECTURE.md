@@ -51,16 +51,18 @@ The shared synchronization page owns one account cursor. Selection cancels the p
 | Component | Public input and presentation |
 | --- | --- |
 | Sync activities | One reusable group immediately below the health card on Home and the account page. Three persistent rows display local observation, remote observation and analysis, with fixed titles, independent counters and accessible status indicators |
-| Sync operations | One on-demand group of current file effects, with one stable row per account and activity identity. Home includes the account name; the selected-account page does not |
+| Sync operations | One on-demand group of current and recent file effects, with one stable row per account and activity identity. Active rows show progress; recent rows show the published outcome. Home includes the account name; the selected-account page does not |
 | Recent activity sidebar | Up to 50 durable confirmed file operations for the selected account, with name, operation, size when available and relative time |
 
 The presenter lives in `src/ui/dashboard/sync/public`. The pages adapt their existing Engine
 subscriptions to operation data; the list does not query the Engine. It reconciles rows by account
-and opaque activity key, appends new rows and retains the relative order and widgets of existing
-ones. A missing action removes its row without implying success. Only file-effect actions are
-shown; related steps contribute to their parent, not independent rows. The account roster supplies
-Home labels without provider queries, falling back to the account ID while the roster is unavailable.
-The account page clears its list on selection changes and subscription closure.
+and opaque activity key, inserts new rows in data order and retains the relative order and widgets
+of existing ones. A missing action removes its row without implying success. Only file-effect actions are
+shown; related steps contribute to their parent, not independent rows. Recent results published by
+the Engine remain visible with their outcome and never imply success beyond it. The group hides only
+when neither active nor recent file effects exist. The account roster supplies Home labels without
+provider queries, falling back to the account ID while the roster is unavailable. The account page
+clears its list on selection changes and subscription closure.
 
 Only compatible live transfer bytes and a positive, valid total define a fraction; the percentage
 describes transfer, not the whole operation. Missing totals and non-transfer stages use native

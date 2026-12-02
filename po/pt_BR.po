@@ -1895,6 +1895,9 @@ msgstr "Ignorada"
 msgid "Interrupted"
 msgstr "Interrompida"
 
+msgid "Unconfirmed"
+msgstr "Não confirmada"
+
 msgid "Awaiting confirmation"
 msgstr "Aguardando confirmação"
 

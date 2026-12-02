@@ -17,27 +17,52 @@ fn reconcile<K: Eq + Hash + Clone>(
     group: &adw::PreferencesGroup,
     list: &gtk::ListBox,
     rows: &mut HashMap<K, SyncOperationRow>,
+    order: &mut Vec<K>,
     data: impl IntoIterator<Item = (K, OperationData)>,
 ) {
     let data: Vec<_> = data.into_iter().collect();
     let present: HashSet<_> = data.iter().map(|(id, _)| id.clone()).collect();
-    rows.retain(|id, row| {
+    order.retain(|id| {
         if present.contains(id) {
+            return true;
+        }
+        if let Some(row) = rows.remove(id) {
+            list.remove(&row.widget);
+        }
+        false
+    });
+    let ordered: HashSet<_> = order.iter().cloned().collect();
+    rows.retain(|id, row| {
+        if ordered.contains(id) {
             true
         } else {
             list.remove(&row.widget);
             false
         }
     });
-    for (id, item) in &data {
-        let row = rows.entry(id.clone()).or_insert_with(|| {
-            let row = SyncOperationRow::new();
-            list.append(&row.widget);
-            row
-        });
+    let index: HashMap<_, _> = data
+        .iter()
+        .enumerate()
+        .map(|(index, (id, _))| (id.clone(), index))
+        .collect();
+    for (position, (id, item)) in data.iter().enumerate() {
+        if let Some(row) = rows.get(id) {
+            row.update(item);
+            continue;
+        }
+        // Existing rows keep their relative order; a new row is placed before the first
+        // row that comes later in the new data, so active work can precede older results.
+        let at = order
+            .iter()
+            .position(|other| index.get(other).is_some_and(|&index| index > position))
+            .unwrap_or(order.len());
+        let row = SyncOperationRow::new();
+        list.insert(&row.widget, at as i32);
+        order.insert(at, id.clone());
         row.update(item);
+        rows.insert(id.clone(), row);
     }
-    group.set_visible(!rows.is_empty());
+    group.set_visible(!order.is_empty());
 }
 
 /// A demand-driven list, independent from its account or global owner.
@@ -46,6 +71,7 @@ pub(crate) struct SyncOperationsList {
     pub widget: adw::PreferencesGroup,
     list: gtk::ListBox,
     rows: Rc<RefCell<HashMap<OperationId, SyncOperationRow>>>,
+    order: Rc<RefCell<Vec<OperationId>>>,
 }
 impl SyncOperationsList {
     pub fn new() -> Self {
@@ -62,14 +88,17 @@ impl SyncOperationsList {
             widget,
             list,
             rows: Rc::default(),
+            order: Rc::default(),
         }
     }
     pub fn update(&self, data: Vec<Operation>) {
         let mut rows = self.rows.borrow_mut();
+        let mut order = self.order.borrow_mut();
         reconcile(
             &self.widget,
             &self.list,
             &mut rows,
+            &mut order,
             data.into_iter().map(|item| (item.id, item.data)),
         );
     }
@@ -100,6 +129,7 @@ mod tests {
             transfer_active: false,
             speed: String::new(),
             detail: "Collecting information".into(),
+            active: true,
         }
     }
 
@@ -113,10 +143,12 @@ mod tests {
         assert!(!group.widget.is_visible());
         let list = &group.list;
         let mut rows = HashMap::new();
+        let mut order = Vec::new();
         reconcile(
             &group.widget,
             list,
             &mut rows,
+            &mut order,
             [(('a', 1), item("same")), (('b', 1), item("same"))],
         );
         assert!(group.widget.is_visible());
@@ -140,6 +172,7 @@ mod tests {
             &group.widget,
             list,
             &mut rows,
+            &mut order,
             [
                 (('b', 1), item("same")),
                 (('a', 1), item("changed")),
@@ -155,11 +188,29 @@ mod tests {
             &group.widget,
             list,
             &mut rows,
+            &mut order,
+            [
+                (('c', 1), item("new")),
+                (('b', 1), item("same")),
+                (('a', 1), item("changed")),
+                (('a', 2), item("same")),
+            ],
+        );
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[&('c', 1)].widget.index(), 0);
+        assert_eq!(first.index(), 1);
+        assert_eq!(second.index(), 2);
+        assert_eq!(rows[&('a', 2)].widget.index(), 3);
+        reconcile(
+            &group.widget,
+            list,
+            &mut rows,
+            &mut order,
             [(('a', 2), item("same")), (('a', 2), item("same"))],
         );
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[&('a', 2)].widget.index(), 0);
-        reconcile(&group.widget, list, &mut rows, []);
+        reconcile(&group.widget, list, &mut rows, &mut order, []);
         assert!(rows.is_empty());
         assert!(!group.widget.is_visible());
         window.close();
