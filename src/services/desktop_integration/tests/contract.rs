@@ -21,6 +21,7 @@ fn snapshot_variant_matches_the_declared_gvariant_model() {
     assert_eq!(dict["revision"].get::<u64>(), Some(3));
     assert_eq!(dict["updated_at_ms"].get::<u64>(), Some(1_700_000_000_000));
     assert_eq!(dict["state"].get::<String>().as_deref(), Some("syncing"));
+    assert_eq!(dict["health"].get::<String>().as_deref(), Some("pending"));
     assert_eq!(dict["progress"].get::<String>().as_deref(), Some("partial"));
     assert_eq!(dict["active_accounts"].get::<u32>(), Some(1));
     assert_eq!(dict["working_accounts"].get::<u32>(), Some(1));
@@ -43,6 +44,7 @@ fn snapshot_variant_matches_the_declared_gvariant_model() {
         account["provider"].get::<String>().as_deref(),
         Some("google")
     );
+    assert_eq!(account["health"].get::<String>().as_deref(), Some("pending"));
     assert_eq!(account["configured"].get::<bool>(), Some(true));
     assert_eq!(account["actions"].type_().as_str(), "aa{sv}");
     assert_eq!(account["attention"].type_().as_str(), "a{sv}");

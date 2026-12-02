@@ -196,6 +196,7 @@ fn empty_engine_view_is_unconfigured_and_has_no_accounts() {
     let view = empty_view(Summary::NotStarted);
     let content = projection_impl::project(&view, &BTreeMap::new(), false);
     assert_eq!(content.state, "unconfigured");
+    assert_eq!(content.health, "needs-attention");
     assert_eq!(content.progress, "unavailable");
     assert!(content.accounts.is_empty());
     assert_eq!(content.active_accounts, 0);
@@ -230,6 +231,7 @@ fn known_account_without_a_root_is_unconfigured_and_private() {
     let private = projection_impl::project(&view, &metadata, false);
     let account = &private.accounts[0];
     assert!(!account.configured);
+    assert_eq!(account.health, "needs-attention");
     assert_eq!(account.state, "unconfigured");
     assert_eq!(account.convergence, "unverified");
     assert_eq!(account.provider.as_deref(), Some("google"));
@@ -262,4 +264,12 @@ fn activity_state_names_preserve_outcomes() {
     ] {
         assert_eq!(projection_impl::activity_key(value), expected);
     }
+}
+
+#[test]
+fn functional_health_keys_are_stable() {
+    use crate::services::sync_health::SyncHealth;
+    assert_eq!(projection_impl::health_key(SyncHealth::Healthy), "healthy");
+    assert_eq!(projection_impl::health_key(SyncHealth::Pending), "pending");
+    assert_eq!(projection_impl::health_key(SyncHealth::NeedsAttention), "needs-attention");
 }

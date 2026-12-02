@@ -91,6 +91,7 @@ fn sample_content(details: bool) -> Content {
     let action = sample_action(details);
     Content {
         state: "syncing".into(),
+        health: "pending".into(),
         progress: "partial".into(),
         accounts: vec![AccountSnapshot {
             id: "opaque-account".into(),
@@ -98,6 +99,7 @@ fn sample_content(details: bool) -> Content {
             provider: Some("google".into()),
             configured: true,
             state: "syncing".into(),
+            health: "pending".into(),
             convergence: "pending".into(),
             featured: Some(action.clone()),
             actions: vec![action.clone()],

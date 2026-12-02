@@ -9,3 +9,5 @@ pub(crate) mod configuration;
 pub(crate) mod desktop_integration;
 
 pub(crate) mod local_folder;
+
+pub(crate) mod sync_health;

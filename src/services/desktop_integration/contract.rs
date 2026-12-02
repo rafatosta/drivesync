@@ -35,6 +35,7 @@ pub(crate) struct AccountMeta {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Content {
     pub state: String,
+    pub health: String,
     pub progress: String,
     pub accounts: Vec<AccountSnapshot>,
     pub active_accounts: u32,
@@ -50,6 +51,7 @@ impl Content {
     fn to_variant(&self) -> HashMap<String, glib::Variant> {
         let mut dict = HashMap::new();
         put(&mut dict, "state", self.state.as_str());
+        put(&mut dict, "health", self.health.as_str());
         put(&mut dict, "progress", self.progress.as_str());
         put(
             &mut dict,
@@ -98,6 +100,7 @@ pub(crate) struct AccountSnapshot {
     pub provider: Option<String>,
     pub configured: bool,
     pub state: String,
+    pub health: String,
     pub convergence: String,
     pub featured: Option<ActionSnapshot>,
     pub actions: Vec<ActionSnapshot>,
@@ -116,6 +119,7 @@ impl AccountSnapshot {
         }
         put(&mut dict, "configured", self.configured);
         put(&mut dict, "state", self.state.as_str());
+        put(&mut dict, "health", self.health.as_str());
         put(&mut dict, "convergence", self.convergence.as_str());
         if let Some(featured) = &self.featured {
             put(&mut dict, "featured", featured.as_dict());

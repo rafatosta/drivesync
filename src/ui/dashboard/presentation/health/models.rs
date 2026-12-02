@@ -1,16 +1,5 @@
 //! Shared functional health and linked-account presentation data.
-/// Functional health, independent of the current operational activity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::ui::dashboard) enum SyncHealth {
-    Healthy,
-    Pending,
-    NeedsAttention,
-    #[allow(
-        dead_code,
-        reason = "The public Engine view has no historical first-sync evidence"
-    )]
-    InitialSync,
-}
+pub(in crate::ui::dashboard) use crate::services::sync_health::SyncHealth;
 
 impl SyncHealth {
     pub(in crate::ui::dashboard) fn presentation(
