@@ -81,7 +81,6 @@ pub(crate) struct Acct {
     pub local: Local,
     pub remote: Remote,
     pub remote_root: String,
-    seed: Seed,
 }
 impl Acct {
     pub fn request(&self) -> StartSynchronizationRequest {
@@ -187,7 +186,9 @@ impl Harness {
         std::fs::create_dir_all(&directory).unwrap();
         let sim = DriveSim::start();
         let vault = Arc::new(FakeVault::default());
-        let engine = Self::open_engine(&directory, &sim, &vault).await;
+        let engine = Self::open_engine(&directory, &sim, &vault)
+            .await
+            .expect("Engine opens");
         Self {
             name,
             unique,
@@ -203,7 +204,11 @@ impl Harness {
         }
     }
 
-    async fn open_engine(directory: &PathBuf, sim: &DriveSim, vault: &Arc<FakeVault>) -> Engine {
+    async fn open_engine(
+        directory: &std::path::Path,
+        sim: &DriveSim,
+        vault: &Arc<FakeVault>,
+    ) -> EngineResult<Engine> {
         let oauth = directory.join("oauth.json");
         std::fs::write(
             &oauth,
@@ -225,12 +230,11 @@ impl Harness {
             },
             Some(client),
         )
-        .await
-        .unwrap();
+        .await?;
         let inner = Arc::get_mut(&mut engine.inner).expect("fresh Engine is uniquely owned");
         use_shared_vault(&mut inner.accounts, vault.clone());
         inner.sources_enabled = true;
-        engine
+        Ok(engine)
     }
 
     pub fn labels(&self) -> Vec<String> {
@@ -337,7 +341,6 @@ impl Harness {
             local,
             remote,
             remote_root,
-            seed,
         });
     }
 
@@ -373,21 +376,83 @@ impl Harness {
 
     /// Stops every worker, drops the Engine and opens a new one over the same data, vault and roots.
     pub async fn restart_engine(&mut self) {
-        self.trace.action("restart engine".into());
+        self.trace.action("restart engine (graceful stop)".into());
         for label in self.labels() {
             self.stop(&label).await;
         }
+        self.reopen().await;
+    }
+
+    /// Drops the Engine without stopping its workers, as a crash would, then reopens it.
+    /// Operations in flight keep whatever durable state they had reached.
+    pub async fn crash_engine(&mut self) {
+        self.trace.action("crash engine (no stop)".into());
+        self.reopen().await;
+    }
+
+    async fn reopen(&mut self) {
         for handle in self.recorders.drain(..) {
             handle.abort();
         }
-        let old = std::mem::replace(
-            &mut self.engine,
-            Self::open_engine(&self.directory, &self.sim, &self.vault).await,
-        );
-        drop(old);
+        // The data directory admits one Engine; park a scratch one while the old is dropped.
+        std::fs::create_dir_all(self.directory.join("scratch")).unwrap();
+        let scratch = Self::open_engine(&self.directory.join("scratch"), &self.sim, &self.vault)
+            .await
+            .expect("scratch Engine opens");
+        drop(std::mem::replace(&mut self.engine, scratch));
+        let deadline = tokio::time::Instant::now() + TIMEOUT;
+        let engine = loop {
+            match Self::open_engine(&self.directory, &self.sim, &self.vault).await {
+                Ok(engine) => break engine,
+                // Dropped workers release their account storage asynchronously.
+                Err(error) if error.retryable && tokio::time::Instant::now() < deadline => {
+                    tokio::time::sleep(HEARTBEAT).await
+                }
+                Err(error) => self.fail(&format!("Engine could not be reopened: {error:?}")),
+            }
+        };
+        self.engine = engine;
         for (label, mode) in self.started.clone() {
-            self.start(&label, mode).await;
+            self.start_retrying(&label, mode).await;
         }
+    }
+
+    /// A dropped Engine releases its writer lease asynchronously; wait until the new one can take it.
+    async fn start_retrying(&mut self, label: &str, mode: Mode) {
+        let deadline = tokio::time::Instant::now() + TIMEOUT;
+        loop {
+            let request = self.acct(label).request();
+            let result = match mode {
+                Mode::Plain => self.engine.start_synchronization(request).await,
+                Mode::InitialAssociation => {
+                    self.engine
+                        .start_synchronization_with_initial_association(request)
+                        .await
+                }
+                Mode::TrashPropagation => {
+                    self.engine
+                        .start_synchronization_with_trash_propagation(request)
+                        .await
+                }
+            };
+            match result {
+                Ok(_) => break,
+                Err(error)
+                    if matches!(
+                        error.kind,
+                        EngineErrorKind::Synchronization(
+                            crate::SynchronizationErrorKind::RootInUse
+                        )
+                    ) && tokio::time::Instant::now() < deadline =>
+                {
+                    tokio::time::sleep(HEARTBEAT).await;
+                }
+                Err(error) => self.fail(&format!("restart could not start {label}: {error:?}")),
+            }
+        }
+        self.trace
+            .action(format!("start[{label}] {mode:?} (after reopen)"));
+        self.record(label).await;
     }
 
     /// Starts the Engine's own recorders: public status stream and public activity view.
@@ -425,7 +490,7 @@ impl Harness {
         }
     }
 
-    pub async fn view(&self, label: &str) -> Option<Arc<AccountView>> {
+    pub fn view(&self, label: &str) -> Option<Arc<AccountView>> {
         self.engine
             .account_synchronization_view(&self.acct(label).account.id)
     }
@@ -460,17 +525,24 @@ impl Harness {
         }
     }
 
-    /// True when the real trees agree, the Inventory holds no unfinished operation, the worker is
-    /// idle and the Engine has itself published a current convergence proof.
+    /// True when the real trees agree and the Inventory holds no unfinished operation.
+    /// Independent of anything the Engine publishes.
+    pub fn data_converged(&self, label: &str) -> bool {
+        let acct = self.acct(label);
+        acct.local.tree() == acct.remote.tree(&acct.remote_root)
+            && self
+                .inventory(label)
+                .iter()
+                .all(|item| invariants::unfinished(item).is_none())
+    }
+
+    /// `data_converged`, with an idle worker and a current convergence proof published by the Engine.
     ///
     /// The published proof alone is not trusted: whenever it claims convergence while the
     /// Inventory still records unfinished work, the discrepancy is kept as a finding.
     pub fn converged(&self, label: &str) -> bool {
         let acct = self.acct(label);
-        let (local, remote) = (acct.local.tree(), acct.remote.tree(&acct.remote_root));
-        if local != remote {
-            return false;
-        }
+        let data = self.data_converged(label);
         let Some(view) = self.engine.account_synchronization_view(&acct.account.id) else {
             return false;
         };
@@ -483,22 +555,93 @@ impl Harness {
                 && a.unresolved_conflicts == 0
         }) && root.state.convergence == Convergence::Confirmed
             && root.pending.is_empty();
-        let unfinished: Vec<_> = self
-            .inventory(label)
-            .iter()
-            .flat_map(|item| item.pending_operations.iter().map(move |op| (item, op)))
-            .filter(|(_, op)| op.state != crate::inventory::models::OperationState::Confirmed)
-            .map(|(item, op)| format!("{:?}:{:?} {:?}", op.action, op.state, item.local_path))
-            .collect();
         let idle = self
             .status(label)
             .is_some_and(|s| s.state == SynchronizationState::Idle);
-        if published && (!unfinished.is_empty() || !idle) {
+        if published && !data && acct.local.tree() == acct.remote.tree(&acct.remote_root) {
+            let unfinished: Vec<_> = self
+                .inventory(label)
+                .iter()
+                .filter_map(|item| {
+                    invariants::unfinished(item)
+                        .map(|op| format!("{:?}:{:?} {:?}", op.action, op.state, item.local_path))
+                })
+                .collect();
             self.trace.finding(format!(
-                "[{label}] published Confirmed convergence with equal trees while work was unfinished: operations={unfinished:?} worker_idle={idle}"
+                "[{label}] published Confirmed convergence with equal trees while work was unfinished: operations={unfinished:?}"
             ));
         }
-        published && unfinished.is_empty() && idle
+        published && data && idle
+    }
+
+    /// Everything that must stop changing for an account to count as at rest.
+    fn signature(&self, label: &str) -> String {
+        let acct = self.acct(label);
+        let revisions: Vec<_> = self
+            .inventory(label)
+            .iter()
+            .map(|i| (i.revision, i.pending_operations.len()))
+            .collect();
+        let status = self
+            .status(label)
+            .map(|s| (s.state, s.issue.map(|i| i.kind), s.pending.is_some()));
+        format!(
+            "{:?}|{:?}|{revisions:?}|{status:?}",
+            acct.local.tree(),
+            acct.remote.tree(&acct.remote_root)
+        )
+    }
+
+    /// Waits until the account is at rest, whether converged or deliberately blocked: the worker
+    /// is not running and a full monitoring cycle changes neither trees, Inventory nor status.
+    pub async fn settle(&self, label: &str) {
+        let mut previous = None;
+        loop {
+            self.observe_cycles(label, 1).await;
+            let running = self
+                .status(label)
+                .is_none_or(|s| s.state == SynchronizationState::Running);
+            let now = self.signature(label);
+            if !running && previous.as_ref() == Some(&now) {
+                return;
+            }
+            previous = Some(now);
+        }
+    }
+
+    /// Paths of items whose Inventory records an unresolved conflict.
+    pub fn unresolved_conflicts(&self, label: &str) -> Vec<String> {
+        let root = self.acct(label).local.root.clone();
+        self.inventory(label)
+            .iter()
+            .filter(|i| i.prior_conflict.as_ref().is_some_and(|c| !c.resolved))
+            .map(|i| {
+                i.local_path
+                    .as_ref()
+                    .map(|p| p.strip_prefix(&root).unwrap_or(p).display().to_string())
+                    .unwrap_or_default()
+            })
+            .collect()
+    }
+    /// A published pending item whose path no longer exists locally and that the Inventory does
+    /// not know: nothing can ever resolve it.
+    pub fn stale_pending(&self, label: &str) -> Option<String> {
+        let path = self.status(label)?.pending?.item.local_path?;
+        let known = self
+            .inventory(label)
+            .iter()
+            .any(|i| i.local_path.as_ref() == Some(&path));
+        (!self.acct(label).local.exists(&path.to_string_lossy()) && !known)
+            .then(|| path.display().to_string())
+    }
+    /// The blocker category the Engine currently publishes for the account.
+    pub fn blocker(&self, label: &str) -> Option<crate::SynchronizationIssueKind> {
+        self.status(label).and_then(|s| s.issue.map(|i| i.kind))
+    }
+
+    /// Human-readable state of the whole scenario, for diagnosis and exploratory runs.
+    pub fn dump(&self) -> String {
+        report::render(self, "state dump")
     }
 
     /// Waits for convergence of one account, then verifies every applicable invariant.
@@ -510,6 +653,17 @@ impl Harness {
         })
         .await;
         self.verify(&label);
+    }
+    /// Waits until every invariant holds, without requiring the Engine's published proof. For
+    /// scenarios whose subject is the data outcome. Inventory facts such as child paths after a
+    /// directory rename settle after the trees do, so the invariants are awaited, not sampled.
+    pub async fn converge_data(&self, label: &str) {
+        self.refresh(label).await;
+        let label = label.to_owned();
+        self.wait_until(&format!("invariants of account {label} to hold"), |h| {
+            h.violations(&label).is_empty()
+        })
+        .await;
     }
     pub async fn converge_all(&self) {
         for label in self.labels() {
@@ -573,9 +727,6 @@ impl Harness {
     pub fn completed(&self, label: &str, kind: ActionKind) -> usize {
         self.trace.completed(label, kind, Some(Outcome::Confirmed))
     }
-    pub fn completed_any(&self, label: &str) -> usize {
-        self.trace.total_completed(label)
-    }
     /// Operations the provider applied on behalf of the Engine.
     pub fn api_mutations(&self, label: &str) -> Vec<drive::Mutation> {
         self.sim.mutations(&self.acct(label).subject)
@@ -583,6 +734,15 @@ impl Harness {
     /// Provider requests served for the account's endpoint class.
     pub fn requests(&self, label: &str, endpoint: Endpoint) -> usize {
         self.sim.count(&self.acct(label).subject, endpoint)
+    }
+    /// Requests of this account that were answered with an injected fault.
+    pub fn faults_hit(&self, label: &str) -> usize {
+        let subject = &self.acct(label).subject;
+        self.sim
+            .log()
+            .iter()
+            .filter(|l| l.subject.as_deref() == Some(subject) && l.fault.is_some())
+            .count()
     }
     /// Injects a fault into this account's provider traffic only.
     pub fn inject(&self, label: &str, endpoint: Endpoint, fault: Fault, times: Option<usize>) {
@@ -595,6 +755,7 @@ impl Harness {
             times,
         );
     }
+    /// Injects a fault into this account's traffic for one remote item only.
     pub fn inject_for(
         &self,
         label: &str,
@@ -625,17 +786,26 @@ impl Harness {
             .set_unavailable(&self.acct(label).subject, unavailable);
     }
 
-    /// Waits until the provider has served `count` further changes polls for the account, proving
-    /// monitoring cycles happened. Each cycle is requested through the Engine's own refresh path.
+    /// Waits for `count` further monitoring cycles of the account. A cycle is observed as a changes
+    /// poll served by the provider, or, while the provider refuses service, as a refused request.
+    /// Each cycle is requested through the Engine's own refresh path.
     pub async fn observe_cycles(&self, label: &str, count: usize) {
+        let progress = |h: &Self| {
+            let subject = &h.acct(label).subject;
+            h.sim
+                .log()
+                .iter()
+                .filter(|l| {
+                    l.subject.as_deref() == Some(subject)
+                        && (l.endpoint == Endpoint::Changes || l.status >= 500 || l.fault.is_some())
+                })
+                .count()
+        };
         for _ in 0..count {
-            let seen = self.requests(label, Endpoint::Changes);
+            let seen = progress(self);
             self.refresh(label).await;
-            let label = label.to_owned();
-            self.wait_until("a monitoring cycle", |h| {
-                h.requests(&label, Endpoint::Changes) > seen
-            })
-            .await;
+            self.wait_until("a monitoring cycle", |h| progress(h) > seen)
+                .await;
         }
     }
 

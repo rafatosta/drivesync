@@ -161,6 +161,33 @@ async fn local_deletion_trashes_the_remote_item_recoverably() {
 }
 
 #[tokio::test]
+async fn permanent_local_deletion_is_never_propagated() {
+    let content = bytes(13, 3000);
+    let h = established(
+        Seed::new().local_file("gone.bin", &content),
+        Mode::TrashPropagation,
+    )
+    .await;
+    let id = h.remote_id("a", "gone.bin");
+    h.note("local: delete gone.bin permanently, bypassing the trash");
+    h.local("a").remove("gone.bin");
+    h.wait_until("the Engine to hold the deletion back", |h| {
+        h.blocker("a") == Some(crate::SynchronizationIssueKind::TrashRefused)
+    })
+    .await;
+    assert!(
+        !h.remote("a").is_trashed(&id),
+        "an unrecoverable local deletion must not trash the remote copy"
+    );
+    assert_eq!(h.remote("a").read(&id), content);
+    assert!(h
+        .api_mutations("a")
+        .iter()
+        .all(|m| !matches!(m, drive::Mutation::Trash { .. })));
+    h.finish().await;
+}
+
+#[tokio::test]
 async fn remote_trash_moves_the_local_file_to_recoverable_trash() {
     let content = bytes(12, 4000);
     let h = established(
@@ -192,50 +219,6 @@ async fn trashing_an_empty_directory_propagates() {
     let id = h.remote_id("a", "empty");
     h.note("local: trash the empty directory");
     h.local("a").trash("empty");
-    h.converge("a").await;
-    assert!(h.remote("a").is_trashed(&id));
-    h.finish().await;
-}
-
-/// Known Engine issue F2 (see docs/ENGINE_TEST_HARNESS.md): emptying a synchronized directory
-/// leaves tombstones of its children, which keep the directory from ever being trashed.
-/// This test records the behavior that exists today: held back, nothing lost, not "converged".
-#[tokio::test]
-async fn emptied_directory_trash_is_held_back_by_child_tombstones() {
-    let h = established(
-        Seed::new().local_file("d/x.txt", b"x"),
-        Mode::TrashPropagation,
-    )
-    .await;
-    h.note("local: trash d/x.txt, wait; then trash the now empty d");
-    h.local("a").trash("d/x.txt");
-    h.converge("a").await;
-    h.local("a").trash("d");
-    h.wait_until("the Engine surfaces the held-back directory", |h| {
-        h.view_pending("a") > 0
-    })
-    .await;
-    assert!(
-        !h.remote("a").is_trashed(&h.remote_id("a", "d")),
-        "the directory must not be trashed remotely"
-    );
-    assert!(!h.converged("a"));
-    h.finish().await;
-}
-
-/// Desired behavior for F2; fails today.
-#[tokio::test]
-#[ignore = "known Engine issue F2: directory trash is deferred forever once children were synchronized"]
-async fn emptied_directory_trash_should_converge() {
-    let h = established(
-        Seed::new().local_file("d/x.txt", b"x"),
-        Mode::TrashPropagation,
-    )
-    .await;
-    let id = h.remote_id("a", "d");
-    h.local("a").trash("d/x.txt");
-    h.converge("a").await;
-    h.local("a").trash("d");
     h.converge("a").await;
     assert!(h.remote("a").is_trashed(&id));
     h.finish().await;

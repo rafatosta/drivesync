@@ -123,27 +123,6 @@ impl Trace {
             .filter(|(l, k, o, _)| l == label && *k == kind && outcome.is_none_or(|x| x == *o))
             .count()
     }
-    pub fn total_completed(&self, label: &str) -> usize {
-        self.inner
-            .lock()
-            .unwrap()
-            .completed
-            .iter()
-            .filter(|(l, k, o, _)| {
-                l == label
-                    && *o == Outcome::Confirmed
-                    && !matches!(
-                        k,
-                        ActionKind::CheckLocal
-                            | ActionKind::CheckRemote
-                            | ActionKind::Analyze
-                            | ActionKind::Verify
-                            | ActionKind::ReadInformation
-                            | ActionKind::Prepare
-                    )
-            })
-            .count()
-    }
     fn snapshot(&self) -> (Vec<String>, Vec<String>) {
         let inner = self.inner.lock().unwrap();
         (
@@ -241,7 +220,15 @@ pub(crate) fn render(h: &Harness, why: &str) -> String {
             let ops: Vec<_> = item
                 .pending_operations
                 .iter()
-                .map(|o| format!("{:?}:{:?}", o.action, o.state))
+                .map(|o| {
+                    format!(
+                        "{:?}:{:?}@c{}u{}",
+                        o.action,
+                        o.state,
+                        o.created_at.unix_millis % 100_000,
+                        o.updated_at.unix_millis % 100_000
+                    )
+                })
                 .collect();
             let _ = writeln!(
                 out,
@@ -268,12 +255,13 @@ pub(crate) fn render(h: &Harness, why: &str) -> String {
     for l in log.iter().skip(log.len().saturating_sub(60)) {
         let _ = writeln!(
             out,
-            "  #{} +{}ms {:?} {} {} -> {} {}",
+            "  #{} +{}ms {:?} {} {} [{}] -> {} {}",
             l.seq,
             l.at_ms,
             l.subject,
             l.method,
             l.target,
+            l.file_id.as_deref().unwrap_or("-"),
             l.status,
             l.fault.unwrap_or("")
         );

@@ -13,6 +13,7 @@
 - [Inventory](INVENTORY.md)
 - [Setup and configuration](SETUP_COMPLETION.md)
 - [Validation and known limitations](VALIDATION.md)
+- [Engine Test Harness](ENGINE_TEST_HARNESS.md)
 
 The crate root reexports the Engine, lifecycle contracts and account-facing types.
 Within `engine/src/`, [synchronization](../engine/src/synchronization/mod.rs)

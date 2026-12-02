@@ -20,6 +20,19 @@ fn violation(invariant: &'static str, detail: impl Into<String>) -> Violation {
     }
 }
 
+/// The newest operation of an item when it is not confirmed. Older failed or interrupted
+/// attempts that a later operation superseded are history, not unfinished work.
+pub(crate) fn unfinished(
+    item: &crate::inventory::models::InventorySnapshot,
+) -> Option<&crate::inventory::models::PendingOperation> {
+    item.pending_operations
+        .iter()
+        .enumerate()
+        .max_by_key(|(index, op)| (op.created_at.unix_millis, *index))
+        .map(|(_, op)| op)
+        .filter(|op| op.state != OperationState::Confirmed)
+}
+
 /// Invariants that must hold once an account has converged and no impediment is expected.
 pub(crate) fn check(h: &Harness, label: &str) -> Vec<Violation> {
     let acct = h.acct(label);
@@ -74,16 +87,14 @@ pub(crate) fn check(h: &Harness, label: &str) -> Vec<Violation> {
     };
     let mut by_remote: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for item in &inventory {
-        for op in &item.pending_operations {
-            if op.state != OperationState::Confirmed {
-                out.push(violation(
-                    "no-unconfirmed-operations",
-                    format!(
-                        "{:?} is {:?} for {:?}",
-                        op.action, op.state, item.local_path
-                    ),
-                ));
-            }
+        if let Some(op) = unfinished(item) {
+            out.push(violation(
+                "no-unconfirmed-operations",
+                format!(
+                    "{:?} is {:?} for {:?}",
+                    op.action, op.state, item.local_path
+                ),
+            ));
         }
         if item.prior_conflict.as_ref().is_some_and(|c| !c.resolved) {
             out.push(violation(
@@ -104,6 +115,17 @@ pub(crate) fn check(h: &Harness, label: &str) -> Vec<Violation> {
                 .entry(remote_id.0.clone())
                 .or_default()
                 .push(relative(path));
+        }
+    }
+    // Deletion is only ever trashing: whatever the Inventory ever paired must still exist remotely.
+    for item in &inventory {
+        if let Some(id) = &item.identity.remote_id {
+            if !acct.remote.exists(&id.0) {
+                out.push(violation(
+                    "no-permanent-deletion",
+                    format!("remote {} vanished", id.0),
+                ));
+            }
         }
     }
     let index = acct.remote.index(&acct.remote_root);
@@ -154,7 +176,6 @@ pub(crate) fn check(h: &Harness, label: &str) -> Vec<Violation> {
 /// Counts of work already done, to prove later that monitoring produced none.
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub(crate) struct Work {
-    pub engine_actions: usize,
     pub provider_mutations: usize,
     pub transfers: usize,
     pub creates: usize,
@@ -166,7 +187,6 @@ impl Work {
     pub fn capture(h: &Harness, label: &str) -> Self {
         let l = &h.acct(label).local;
         Self {
-            engine_actions: h.completed_any(label),
             provider_mutations: h.api_mutations(label).len(),
             transfers: h.requests(label, Endpoint::Download)
                 + h.requests(label, Endpoint::UploadChunk),

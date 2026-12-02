@@ -590,11 +590,7 @@ impl Drive {
         let mut out = Vec::new();
         let mut stack = vec![id.to_owned()];
         while let Some(parent) = stack.pop() {
-            for node in self
-                .nodes
-                .values()
-                .filter(|n| n.parents.iter().any(|p| *p == parent))
-            {
+            for node in self.nodes.values().filter(|n| n.parents.contains(&parent)) {
                 out.push(node.id.clone());
                 stack.push(node.id.clone());
             }
@@ -1429,9 +1425,6 @@ impl Remote {
             .find(|(n, _)| n == name)
             .map(|(_, id)| id)
     }
-    pub fn name(&self, id: &str) -> String {
-        self.with(|d| d.nodes[id].name.clone())
-    }
     pub fn parent(&self, id: &str) -> Option<String> {
         self.with(|d| d.nodes[id].parents.first().cloned())
     }
@@ -1455,7 +1448,7 @@ impl Remote {
                         path: path.clone(),
                         directory: n.folder(),
                         sha256: (!n.folder()).then(|| n.sha256.clone()),
-                        size: (!n.folder()).then(|| n.content.len() as u64),
+                        size: (!n.folder()).then_some(n.content.len() as u64),
                     });
                     if n.folder() {
                         stack.push((n.id.clone(), path));
@@ -1501,8 +1494,5 @@ impl Remote {
                 .map(|n| (n.id.clone(), n.name.clone()))
                 .collect()
         })
-    }
-    pub fn node_count(&self) -> usize {
-        self.with(|d| d.nodes.len())
     }
 }

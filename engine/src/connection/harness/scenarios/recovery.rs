@@ -1,0 +1,309 @@
+//! Failures, interruptions and recovery.
+//!
+//! Retries follow the Engine's own schedule (first retry after seconds), so these scenarios are
+//! the slowest of the suite. Waits end on provider-visible events, never on elapsed time.
+use super::{super::*, bytes};
+use drive::Mutation;
+
+fn creates(h: &Harness, label: &str) -> usize {
+    h.api_mutations(label)
+        .iter()
+        .filter(|m| matches!(m, Mutation::Create { .. }))
+        .count()
+}
+fn named(h: &Harness, label: &str, name: &str) -> usize {
+    h.remote(label)
+        .children(&h.remote_root(label))
+        .iter()
+        .filter(|(n, _)| n == name)
+        .count()
+}
+
+#[tokio::test]
+async fn a_failed_download_leaves_no_partial_file_and_is_retried() {
+    let content = bytes(1, 90_000);
+    let h = Scenario::new("download-fails")
+        .account("a", Seed::new().remote_file("big.bin", &content))
+        .prepare()
+        .await;
+    h.inject("a", Endpoint::Download, Fault::Status(500), Some(1));
+    let mut h = h;
+    h.start("a", Mode::Plain).await;
+    h.wait_until("the injected download failure", |h| h.faults_hit("a") == 1)
+        .await;
+    assert!(
+        !h.local("a").exists("big.bin"),
+        "a failed transfer must not publish the file"
+    );
+    h.converge("a").await;
+    assert_eq!(h.local("a").read("big.bin"), content);
+    assert_eq!(
+        h.requests("a", Endpoint::Download),
+        2,
+        "one failed attempt and exactly one retry"
+    );
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn a_truncated_download_is_never_published() {
+    let content = bytes(2, 90_000);
+    let mut h = Scenario::new("download-truncated")
+        .account("a", Seed::new().remote_file("big.bin", &content))
+        .prepare()
+        .await;
+    h.inject("a", Endpoint::Download, Fault::Truncate(30_000), Some(1));
+    h.start("a", Mode::Plain).await;
+    h.wait_until("the truncated response", |h| h.faults_hit("a") == 1)
+        .await;
+    assert!(
+        !h.local("a").exists("big.bin"),
+        "partial content must not appear under the final name"
+    );
+    h.converge("a").await;
+    assert_eq!(h.local("a").read("big.bin"), content);
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn a_failed_upload_is_retried_without_duplicating_the_remote_item() {
+    let content = bytes(3, 90_000);
+    let mut h = Scenario::new("upload-fails")
+        .account("a", Seed::new().local_file("up.bin", &content))
+        .prepare()
+        .await;
+    h.inject("a", Endpoint::UploadChunk, Fault::Status(500), Some(1));
+    h.start("a", Mode::Plain).await;
+    h.wait_until("the injected upload failure", |h| h.faults_hit("a") == 1)
+        .await;
+    assert_eq!(
+        named(&h, "a", "up.bin"),
+        0,
+        "nothing may be visible before the upload completes"
+    );
+    h.converge("a").await;
+    assert_eq!(named(&h, "a", "up.bin"), 1);
+    assert_eq!(h.remote("a").read(&h.remote_id("a", "up.bin")), content);
+    assert_eq!(
+        creates(&h, "a"),
+        1,
+        "the retry reuses the reserved identity"
+    );
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn a_provider_outage_defers_work_and_resumes_after_recovery() {
+    let mut h = Scenario::new("outage")
+        .account("a", Seed::new().remote_file("base.txt", b"base"))
+        .prepare()
+        .await;
+    h.start("a", Mode::Plain).await;
+    h.converge("a").await;
+    h.set_unavailable("a", true);
+    h.note("local: create during the outage; remote: modify during the outage");
+    h.local("a").write("during.txt", b"written while offline");
+    h.remote("a")
+        .modify(&h.remote_id("a", "base.txt"), b"base changed");
+    let served = h.requests("a", Endpoint::Other)
+        + h.requests("a", Endpoint::Metadata)
+        + h.requests("a", Endpoint::Changes);
+    h.refresh("a").await;
+    h.wait_until("requests refused during the outage", |h| {
+        h.sim.log().iter().filter(|l| l.status == 503).count() >= 2 && served < usize::MAX
+    })
+    .await;
+    assert!(
+        !h.converged("a"),
+        "an outage must not be reported as convergence"
+    );
+    assert!(!h.remote_has("a", "during.txt"));
+    h.set_unavailable("a", false);
+    h.converge("a").await;
+    assert_eq!(
+        h.remote("a").read(&h.remote_id("a", "during.txt")),
+        b"written while offline"
+    );
+    assert_eq!(h.local("a").read("base.txt"), b"base changed");
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn a_lost_upload_response_is_reconciled_without_duplicates() {
+    let content = bytes(4, 90_000);
+    let mut h = Scenario::new("lost-response")
+        .account("a", Seed::new().local_file("lost.bin", &content))
+        .prepare()
+        .await;
+    h.inject("a", Endpoint::UploadChunk, Fault::DropAfterApply, Some(1));
+    h.start("a", Mode::Plain).await;
+    h.wait_until("the lost response", |h| h.faults_hit("a") == 1)
+        .await;
+    h.converge("a").await;
+    assert_eq!(
+        named(&h, "a", "lost.bin"),
+        1,
+        "the applied effect must be recognized, not repeated"
+    );
+    assert_eq!(h.remote("a").read(&h.remote_id("a", "lost.bin")), content);
+    assert_eq!(creates(&h, "a"), 1);
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn restart_after_an_unconfirmed_effect_recovers_without_replay() {
+    let content = bytes(5, 90_000);
+    let mut h = Scenario::new("restart-unconfirmed")
+        .account("a", Seed::new().local_file("r.bin", &content))
+        .prepare()
+        .await;
+    h.inject("a", Endpoint::UploadChunk, Fault::DropAfterApply, Some(1));
+    h.start("a", Mode::Plain).await;
+    h.wait_until("the lost response", |h| h.faults_hit("a") == 1)
+        .await;
+    h.restart_engine().await;
+    h.converge("a").await;
+    assert_eq!(named(&h, "a", "r.bin"), 1);
+    assert_eq!(h.remote("a").read(&h.remote_id("a", "r.bin")), content);
+    assert_eq!(creates(&h, "a"), 1, "recovery must not replay the upload");
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn a_crash_during_an_upload_resumes_without_duplicates() {
+    let content = bytes(6, 600_000);
+    let mut h = Scenario::new("crash-upload")
+        .account("a", Seed::new().local_file("c.bin", &content))
+        .prepare()
+        .await;
+    let gate = Gate::new();
+    h.inject(
+        "a",
+        Endpoint::UploadChunk,
+        Fault::Hold(gate.clone()),
+        Some(1),
+    );
+    h.start("a", Mode::Plain).await;
+    gate.held().await;
+    h.note("crash while the first chunk is held by the provider");
+    h.crash_engine().await;
+    gate.release();
+    h.converge("a").await;
+    assert_eq!(named(&h, "a", "c.bin"), 1);
+    assert_eq!(h.remote("a").read(&h.remote_id("a", "c.bin")), content);
+    assert_eq!(creates(&h, "a"), 1);
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn a_crash_during_a_download_never_leaves_a_corrupt_file() {
+    let content = bytes(7, 600_000);
+    let mut h = Scenario::new("crash-download")
+        .account("a", Seed::new().remote_file("d.bin", &content))
+        .prepare()
+        .await;
+    let gate = Gate::new();
+    h.inject("a", Endpoint::Download, Fault::Hold(gate.clone()), Some(1));
+    h.start("a", Mode::Plain).await;
+    gate.held().await;
+    assert!(!h.local("a").exists("d.bin"));
+    h.crash_engine().await;
+    gate.release();
+    h.converge("a").await;
+    assert_eq!(h.local("a").read("d.bin"), content);
+    assert!(h.api_mutations("a").is_empty());
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn a_failing_item_does_not_block_independent_items_and_recovers_when_the_fault_clears() {
+    let (good, bad) = (bytes(8, 5_000), bytes(9, 90_000));
+    let mut h = Scenario::new("one-bad-item")
+        .account(
+            "a",
+            Seed::new()
+                .remote_file("good.bin", &good)
+                .remote_file("bad.bin", &bad),
+        )
+        .prepare()
+        .await;
+    let bad_id = h.remote_id("a", "bad.bin");
+    h.inject_for("a", Endpoint::Download, &bad_id, Fault::Status(500), None);
+    h.start("a", Mode::Plain).await;
+    h.wait_until("the independent item to synchronize", |h| {
+        h.local("a").exists("good.bin")
+    })
+    .await;
+    h.wait_until("the failing item to be attempted", |h| {
+        h.faults_hit("a") >= 1
+    })
+    .await;
+    assert_eq!(h.local("a").read("good.bin"), good);
+    assert!(
+        !h.local("a").exists("bad.bin"),
+        "a failing item must not leave a partial file"
+    );
+    assert!(!h.converged("a"));
+    h.clear_faults();
+    h.converge("a").await;
+    assert_eq!(h.local("a").read("bad.bin"), bad);
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn a_slow_provider_delays_but_never_corrupts() {
+    let (down, up) = (bytes(10, 90_000), bytes(11, 90_000));
+    let mut h = Scenario::new("slow")
+        .account(
+            "a",
+            Seed::new()
+                .remote_file("down.bin", &down)
+                .local_file("up.bin", &up),
+        )
+        .prepare()
+        .await;
+    let delay = Fault::Delay(std::time::Duration::from_millis(250));
+    h.inject("a", Endpoint::Download, delay.clone(), Some(2));
+    h.inject("a", Endpoint::UploadChunk, delay.clone(), Some(2));
+    h.inject("a", Endpoint::Changes, delay, Some(2));
+    h.start("a", Mode::Plain).await;
+    h.converge("a").await;
+    assert_eq!(h.local("a").read("down.bin"), down);
+    assert_eq!(h.remote("a").read(&h.remote_id("a", "up.bin")), up);
+    assert_eq!(creates(&h, "a"), 1);
+    h.finish().await;
+}
+
+/// Current behavior (known issue F5): a request lost before the provider applied it leaves the
+/// upload unconfirmed. The Engine neither replays it nor loses data, and surfaces the blocker.
+#[tokio::test]
+async fn a_lost_upload_start_is_held_for_recovery_and_never_replayed() {
+    let content = bytes(12, 90_000);
+    let mut h = Scenario::new("lost-request")
+        .account("a", Seed::new().local_file("lost.bin", &content))
+        .prepare()
+        .await;
+    h.inject("a", Endpoint::UploadStart, Fault::Drop, Some(1));
+    h.start("a", Mode::Plain).await;
+    h.wait_until("the dropped request", |h| h.faults_hit("a") == 1)
+        .await;
+    h.wait_until("the recovery blocker", |h| {
+        h.blocker("a") == Some(crate::SynchronizationIssueKind::RecoveryRequired)
+    })
+    .await;
+    h.observe_cycles("a", 2).await;
+    assert_eq!(h.local("a").read("lost.bin"), content);
+    assert_eq!(named(&h, "a", "lost.bin"), 0);
+    assert_eq!(
+        h.requests("a", Endpoint::UploadStart),
+        1,
+        "an uncertain effect must not be replayed"
+    );
+    h.wait_until("the unconfirmed effect to be published", |h| {
+        h.view("a")
+            .is_some_and(|v| v.state.attention.unconfirmed_effects)
+    })
+    .await;
+    assert!(!h.converged("a"));
+    h.finish().await;
+}

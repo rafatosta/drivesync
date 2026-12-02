@@ -1,0 +1,297 @@
+//! Conflicts and ambiguities: the behavior the Engine currently defines, without new policies.
+//!
+//! Every test checks the safety floor (both versions survive, nothing is overwritten or lost,
+//! the blocker is surfaced and stable) and then the specific outcome the Engine defines today.
+use super::super::*;
+use crate::SynchronizationIssueKind as Issue;
+
+/// The conflicting state must be at rest and must not be mistaken for convergence.
+async fn assert_held(h: &Harness) {
+    h.settle("a").await;
+    assert!(
+        !h.converged("a"),
+        "an unresolved difference was reported as converged\n{}",
+        h.dump()
+    );
+    let before = h.api_mutations("a").len();
+    h.observe_cycles("a", 3).await;
+    assert_eq!(
+        h.api_mutations("a").len(),
+        before,
+        "the Engine kept acting on a held-back item"
+    );
+}
+
+#[tokio::test]
+async fn same_file_modified_on_both_sides_keeps_both_versions() {
+    let h = Scenario::new("both-modified")
+        .account("a", Seed::new().local_file("f.txt", b"base"))
+        .launch(Mode::Plain)
+        .await;
+    h.converge("a").await;
+    let id = h.remote_id("a", "f.txt");
+    h.note("local and remote both rewrite f.txt");
+    h.local("a").write("f.txt", b"local edit");
+    h.remote("a").modify(&id, b"remote edit");
+    assert_held(&h).await;
+    assert_eq!(h.local("a").read("f.txt"), b"local edit");
+    assert_eq!(h.remote("a").read(&id), b"remote edit");
+    assert_eq!(h.unresolved_conflicts("a"), ["f.txt"]);
+    h.wait_until("the conflict blocker is published", |h| {
+        h.blocker("a") == Some(Issue::Conflict)
+    })
+    .await;
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn local_trash_versus_remote_modification_keeps_the_remote_edit() {
+    let h = Scenario::new("trash-vs-modify")
+        .account("a", Seed::new().local_file("f.txt", b"base"))
+        .launch(Mode::TrashPropagation)
+        .await;
+    h.converge("a").await;
+    let id = h.remote_id("a", "f.txt");
+    h.note("local trashes f.txt while the remote edits it");
+    h.local("a").trash("f.txt");
+    h.remote("a").modify(&id, b"remote edit");
+    assert_held(&h).await;
+    assert!(
+        !h.remote("a").is_trashed(&id),
+        "the edited remote file must not be trashed"
+    );
+    assert_eq!(h.remote("a").read(&id), b"remote edit");
+    assert!(
+        h.in_local_trash(b"base"),
+        "the local copy stays recoverable"
+    );
+    assert_eq!(h.unresolved_conflicts("a"), ["f.txt"]);
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn local_modification_versus_remote_trash_keeps_the_local_edit() {
+    let h = Scenario::new("modify-vs-trash")
+        .account("a", Seed::new().local_file("f.txt", b"base"))
+        .launch(Mode::TrashPropagation)
+        .await;
+    h.converge("a").await;
+    let id = h.remote_id("a", "f.txt");
+    h.note("local edits f.txt while the remote trashes it");
+    h.local("a").write("f.txt", b"local edit");
+    h.remote("a").trash(&id);
+    assert_held(&h).await;
+    assert_eq!(
+        h.local("a").read("f.txt"),
+        b"local edit",
+        "the local edit must not be removed"
+    );
+    assert!(
+        h.remote("a").is_trashed(&id) && h.remote("a").read(&id) == b"base",
+        "the trashed remote item stays as it was"
+    );
+    assert_eq!(h.unresolved_conflicts("a"), ["f.txt"]);
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn name_collision_between_new_items_keeps_both_after_convergence() {
+    let h = Scenario::new("collision-later")
+        .account("a", Seed::new().local_file("base.txt", b"base"))
+        .launch(Mode::Plain)
+        .await;
+    h.converge("a").await;
+    h.note("both sides create x.txt with different content");
+    h.local("a").write("x.txt", b"local x");
+    let remote_id = h
+        .remote("a")
+        .create_file(&h.remote_root("a"), "x.txt", b"remote x!");
+    assert_held(&h).await;
+    assert_eq!(h.local("a").read("x.txt"), b"local x");
+    assert_eq!(h.remote("a").read(&remote_id), b"remote x!");
+    assert_eq!(
+        h.remote("a").tree(&h.remote_root("a")).len(),
+        2,
+        "no extra remote copy may appear"
+    );
+    assert_eq!(h.unresolved_conflicts("a"), ["x.txt"]);
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn name_collision_at_initial_synchronization_keeps_both() {
+    let h = Scenario::new("collision-initial")
+        .account(
+            "a",
+            Seed::new()
+                .local_file("x.txt", b"local x")
+                .remote_file("x.txt", b"remote x!"),
+        )
+        .launch(Mode::Plain)
+        .await;
+    assert_held(&h).await;
+    assert_eq!(h.local("a").read("x.txt"), b"local x");
+    assert_eq!(h.remote("a").read(&h.remote_id("a", "x.txt")), b"remote x!");
+    assert_eq!(h.unresolved_conflicts("a"), ["x.txt"]);
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn duplicate_remote_names_are_not_projected_locally_and_are_reported() {
+    let h = Scenario::new("duplicates")
+        .account(
+            "a",
+            Seed::new()
+                .remote_file("dup.txt", b"first")
+                .remote_file("dup.txt", b"second one")
+                .remote_file("fine.txt", b"fine"),
+        )
+        .launch(Mode::Plain)
+        .await;
+    assert_held(&h).await;
+    assert_eq!(
+        h.local("a").read("fine.txt"),
+        b"fine",
+        "unambiguous siblings still synchronize"
+    );
+    assert!(
+        !h.local("a").exists("dup.txt"),
+        "an ambiguous name must not pick a winner"
+    );
+    assert_eq!(
+        h.remote("a")
+            .children(&h.remote_root("a"))
+            .iter()
+            .filter(|(n, _)| n == "dup.txt")
+            .count(),
+        2
+    );
+    assert_eq!(
+        h.blocker("a"),
+        Some(Issue::Unsupported(Some(
+            crate::SynchronizationProjectionIssue::NameCollision
+        )))
+    );
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn a_duplicate_created_after_convergence_leaves_the_original_untouched() {
+    let h = Scenario::new("duplicate-later")
+        .account("a", Seed::new().remote_file("dup.txt", b"first"))
+        .launch(Mode::Plain)
+        .await;
+    h.converge("a").await;
+    let inode = h.local("a").inode("dup.txt");
+    h.remote("a")
+        .create_file(&h.remote_root("a"), "dup.txt", b"second one");
+    assert_held(&h).await;
+    assert_eq!(h.local("a").read("dup.txt"), b"first");
+    assert_eq!(
+        h.local("a").inode("dup.txt"),
+        inode,
+        "the original replica must not be replaced"
+    );
+    assert_eq!(
+        h.blocker("a"),
+        Some(Issue::Unsupported(Some(
+            crate::SynchronizationProjectionIssue::NameCollision
+        )))
+    );
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn local_directory_rename_and_remote_addition_inside_merge() {
+    let h = Scenario::new("dir-rename-vs-add")
+        .account("a", Seed::new().local_file("A/one.txt", b"1"))
+        .launch(Mode::Plain)
+        .await;
+    h.converge("a").await;
+    h.note("local renames A to B while the remote adds two.txt inside A");
+    h.local("a").rename("A", "B");
+    h.remote("a")
+        .create_file(&h.remote_id("a", "A"), "two.txt", b"2");
+    h.converge("a").await;
+    assert_eq!(
+        (
+            h.local("a").read("B/one.txt"),
+            h.local("a").read("B/two.txt")
+        ),
+        (b"1".to_vec(), b"2".to_vec())
+    );
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn remote_directory_rename_and_local_addition_inside_merge() {
+    let h = Scenario::new("remote-dir-rename-vs-add")
+        .account("a", Seed::new().local_file("A/one.txt", b"1"))
+        .launch(Mode::Plain)
+        .await;
+    h.converge("a").await;
+    h.note("remote renames A to B while the local side adds two.txt inside A");
+    h.remote("a").rename(&h.remote_id("a", "A"), "B");
+    h.local("a").write("A/two.txt", b"2");
+    // Data outcome only: the published proof can stay Pending here (known issue F4).
+    h.converge_data("a").await;
+    assert_eq!(
+        (
+            h.local("a").read("B/one.txt"),
+            h.local("a").read("B/two.txt")
+        ),
+        (b"1".to_vec(), b"2".to_vec())
+    );
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn a_directory_moved_to_different_parents_on_each_side_is_held_back() {
+    let h = Scenario::new("dir-moves")
+        .account(
+            "a",
+            Seed::new()
+                .local_file("X/f.txt", b"1")
+                .local_dir("P")
+                .local_dir("Q"),
+        )
+        .launch(Mode::Plain)
+        .await;
+    h.converge("a").await;
+    h.note("local moves X under P, the remote moves X under Q");
+    h.local("a").rename("X", "P/X");
+    h.remote("a")
+        .move_to(&h.remote_id("a", "X"), &h.remote_id("a", "Q"));
+    h.settle("a").await;
+    assert!(!h.converged("a"));
+    assert_eq!(h.local("a").read("P/X/f.txt"), b"1");
+    assert_eq!(h.remote("a").read(&h.remote_id("a", "Q/X/f.txt")), b"1");
+    h.wait_until("the conflict to be recorded", |h| {
+        h.unresolved_conflicts("a") == ["X"]
+    })
+    .await;
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn a_local_edit_of_a_read_only_remote_file_is_kept_and_not_uploaded() {
+    let h = Scenario::new("read-only")
+        .account("a", Seed::new().remote_file("ro.txt", b"original"))
+        .launch(Mode::Plain)
+        .await;
+    h.converge("a").await;
+    let id = h.remote_id("a", "ro.txt");
+    h.remote("a").set_read_only(&id);
+    h.note("local edits a file the provider now marks read-only");
+    h.local("a").write("ro.txt", b"local edit of read-only");
+    h.wait_until("the edit to be held back", |h| h.blocker("a").is_some())
+        .await;
+    assert_held(&h).await;
+    assert_eq!(h.local("a").read("ro.txt"), b"local edit of read-only");
+    assert_eq!(h.remote("a").read(&id), b"original");
+    assert!(
+        h.api_mutations("a").is_empty(),
+        "no write may be attempted without permission"
+    );
+    h.finish().await;
+}

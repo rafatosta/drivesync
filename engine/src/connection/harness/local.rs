@@ -6,11 +6,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Content digests keyed by path, size, mtime and inode, so unchanged files are hashed once.
+type DigestCache = HashMap<(PathBuf, u64, i64, u64), String>;
+
 /// A synchronized local root inside the harness' private temporary directory.
 #[derive(Clone)]
 pub(crate) struct Local {
     pub root: PathBuf,
-    digests: std::sync::Arc<std::sync::Mutex<HashMap<(PathBuf, u64, i64, u64), String>>>,
+    digests: std::sync::Arc<std::sync::Mutex<DigestCache>>,
 }
 
 /// Entries the Engine creates for its own bookkeeping; they are not user content.
