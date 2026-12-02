@@ -158,6 +158,13 @@ pub(crate) fn render(h: &Harness, why: &str) -> String {
     let mut out = String::new();
     let (actions, events) = h.trace.snapshot();
     let _ = writeln!(out, "\n==== engine harness failure: {} ====\n{why}", h.name);
+    let _ = writeln!(
+        out,
+        "deadline: limit={:?} elapsed={:?} last_stage={}",
+        h.limit,
+        h.limit.saturating_sub(h.remaining()),
+        h.stage.lock().unwrap()
+    );
     let _ = writeln!(out, "\n-- scenario script --");
     for action in &actions {
         let _ = writeln!(out, "  {action}");

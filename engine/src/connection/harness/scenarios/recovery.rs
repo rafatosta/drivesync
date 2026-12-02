@@ -184,7 +184,7 @@ async fn a_crash_during_an_upload_resumes_without_duplicates() {
         Some(1),
     );
     h.start("a", Mode::Plain).await;
-    gate.held().await;
+    h.wait_gate(&gate).await;
     h.note("crash while the first chunk is held by the provider");
     h.crash_engine().await;
     gate.release();
@@ -205,7 +205,7 @@ async fn a_crash_during_a_download_never_leaves_a_corrupt_file() {
     let gate = Gate::new();
     h.inject("a", Endpoint::Download, Fault::Hold(gate.clone()), Some(1));
     h.start("a", Mode::Plain).await;
-    gate.held().await;
+    h.wait_gate(&gate).await;
     assert!(!h.local("a").exists("d.bin"));
     h.crash_engine().await;
     gate.release();

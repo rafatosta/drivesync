@@ -345,7 +345,13 @@ impl DriveSim {
         });
     }
     pub fn clear_faults(&self) {
-        self.inner.lock().unwrap().rules.clear();
+        let rules = std::mem::take(&mut self.inner.lock().unwrap().rules);
+        for rule in rules {
+            match rule.fault {
+                Fault::Hold(gate) | Fault::HoldAfterApply(gate) => gate.release(),
+                _ => {}
+            }
+        }
     }
     /// Makes every API request of the account fail with HTTP 503 until restored.
     pub fn set_unavailable(&self, subject: &str, unavailable: bool) {

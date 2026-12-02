@@ -29,3 +29,62 @@ async fn concurrent_trash_scenarios_keep_files_and_metadata_separate() {
     ))
     .await;
 }
+
+#[tokio::test]
+async fn scenario_condition_wait_is_bounded_by_global_deadline() {
+    let h = super::Scenario::new("deadline-never-condition")
+        .with_timeout(std::time::Duration::from_millis(40))
+        .prepare()
+        .await;
+    let error = h
+        .try_wait("condition that never becomes true", &mut |_| false)
+        .await;
+    assert!(error.unwrap_err().contains("global scenario deadline"));
+}
+
+#[tokio::test]
+async fn later_wait_cannot_extend_an_expired_scenario_deadline() {
+    let h = super::Scenario::new("deadline-sequential-waits")
+        .with_timeout(std::time::Duration::from_millis(50))
+        .prepare()
+        .await;
+    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+    let error = h
+        .try_wait("second wait after the shared limit", &mut |_| true)
+        .await;
+    assert!(error.unwrap_err().contains("global scenario deadline"));
+}
+
+#[tokio::test]
+async fn scenario_deadlines_are_independent() {
+    let short =
+        super::Scenario::new("deadline-short").with_timeout(std::time::Duration::from_millis(80));
+    let long =
+        super::Scenario::new("deadline-long").with_timeout(std::time::Duration::from_millis(400));
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert!(short.deadline <= tokio::time::Instant::now());
+    assert!(long.deadline > tokio::time::Instant::now());
+}
+
+#[tokio::test]
+async fn child_supervisor_kills_and_reaps_a_stuck_process() {
+    let mut child = std::process::Command::new("sh")
+        .args(["-c", "sleep 30"])
+        .spawn()
+        .expect("test child starts");
+    let result = super::supervise_child(
+        &mut child,
+        tokio::time::Instant::now() + std::time::Duration::from_millis(80),
+    )
+    .await;
+    assert!(result.unwrap_err().contains("was killed"));
+    assert!(child.try_wait().unwrap().is_some());
+}
+
+#[test]
+fn isolated_child_check_rejects_zero_tests() {
+    assert!(std::panic::catch_unwind(|| {
+        super::assert_child_ran_test("running 0 tests\ntest result: ok. 0 passed", "missing")
+    })
+    .is_err());
+}

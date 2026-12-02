@@ -92,7 +92,7 @@ async fn published_convergence_is_withdrawn_while_an_upload_is_in_flight() {
         Some(1),
     );
     h.local("a").write("new.txt", b"new content");
-    gate.held().await;
+    h.wait_gate(&gate).await;
     let view = h.view("a").unwrap();
     let running = h
         .status("a")

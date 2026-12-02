@@ -33,8 +33,13 @@ use std::{
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-/// Upper bound for any condition wait. Waits end on observable events, never on elapsed time.
+/// Upper bound for one condition wait; each wait is also bounded by its scenario deadline.
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(90);
+/// Maximum duration for one complete scenario, including setup, recovery and shutdown.
+/// Ten minutes leaves room for multiple real Engine monitoring/recovery cycles while keeping
+/// a wedged test bounded. Individual waits retain their stricter 90-second limit.
+const SCENARIO_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(10);
 /// Re-evaluation cadence of a wait whose wake-up source is the filesystem, which has no subscription.
 const HEARTBEAT: Duration = Duration::from_millis(100);
 
@@ -99,21 +104,35 @@ impl Acct {
 pub(crate) struct Scenario {
     name: &'static str,
     accounts: Vec<(String, Seed)>,
+    deadline: tokio::time::Instant,
+    started: tokio::time::Instant,
+    limit: Duration,
 }
 impl Scenario {
     pub fn new(name: &'static str) -> Self {
+        let started = tokio::time::Instant::now();
         Self {
             name,
             accounts: Vec::new(),
+            deadline: started + SCENARIO_TIMEOUT,
+            started,
+            limit: SCENARIO_TIMEOUT,
         }
     }
     pub fn account(mut self, label: &str, seed: Seed) -> Self {
         self.accounts.push((label.into(), seed));
         self
     }
+    /// Overrides the default scenario limit for a deliberately long-running case.
+    #[allow(dead_code)]
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.limit = timeout;
+        self.deadline = self.started + timeout;
+        self
+    }
     /// Signs every account in, applies initial state and starts all workers in `mode`.
     pub async fn launch(self, mode: Mode) -> Harness {
-        let mut harness = Harness::new(self.name).await;
+        let mut harness = Harness::new(self.name, self.deadline, self.limit).await;
         for (label, seed) in self.accounts {
             harness.add_account(&label, seed).await;
         }
@@ -124,7 +143,7 @@ impl Scenario {
     }
     /// Same as `launch`, without starting any worker.
     pub async fn prepare(self) -> Harness {
-        let mut harness = Harness::new(self.name).await;
+        let mut harness = Harness::new(self.name, self.deadline, self.limit).await;
         for (label, seed) in self.accounts {
             harness.add_account(&label, seed).await;
         }
@@ -144,6 +163,9 @@ pub(crate) struct Harness {
     recorders: Vec<tokio::task::JoinHandle<()>>,
     started: Vec<(String, Mode)>,
     passed: bool,
+    deadline: tokio::time::Instant,
+    limit: Duration,
+    stage: std::sync::Mutex<String>,
 }
 
 fn base() -> PathBuf {
@@ -190,17 +212,30 @@ pub(crate) async fn run_isolated_trash_test(
     let filter = test_name
         .strip_prefix(concat!(env!("CARGO_CRATE_NAME"), "::"))
         .unwrap_or(test_name);
-    let status = Command::new(std::env::current_exe().expect("test executable path"))
+    let mut child = Command::new(std::env::current_exe().expect("test executable path"))
         .arg("--exact")
         .arg(filter)
+        .arg("--format=terse")
         .env(CHILD, "1")
         .env("XDG_DATA_HOME", &data_home)
         .env("HOME", &home)
-        .status()
+        .stdout(std::process::Stdio::piped())
+        .spawn()
         .expect("isolated trash scenario starts");
+    let output = capture_child_output(&mut child);
+    let status = supervise_child(&mut child, tokio::time::Instant::now() + SCENARIO_TIMEOUT)
+        .await
+        .unwrap_or_else(|reason| {
+            panic!(
+                "isolated scenario {test_name}: {reason}; diagnostics retained at {}",
+                environment.display()
+            )
+        });
+    let output = output.join().expect("test output reader completes");
     assert_eq!(std::env::var_os("XDG_DATA_HOME"), xdg_before);
     assert_eq!(std::env::var_os("HOME"), home_before);
     if status.success() {
+        assert_child_ran_test(&output, test_name);
         std::fs::remove_dir_all(environment).expect("successful scenario environment is removed");
     } else {
         panic!(
@@ -237,19 +272,56 @@ pub(crate) async fn run_parallel_isolated_trash_tests(test_name: &'static str) {
             Command::new(&executable)
                 .arg("--exact")
                 .arg(filter)
+                .arg("--format=terse")
                 .env(CHILD, "1")
                 .env("XDG_DATA_HOME", data_home)
                 .env("HOME", home)
+                .stdout(std::process::Stdio::piped())
                 .spawn()
                 .expect("parallel trash scenario starts"),
         );
     }
-    let waits = children.into_iter().map(|mut child| {
-        tokio::task::spawn_blocking(move || child.wait().expect("parallel child exits"))
-    });
-    for (wait, environment) in waits.zip(environments) {
-        let status = wait.await.expect("parallel child wait task completes");
+    let mut children: Vec<_> = children
+        .into_iter()
+        .map(|mut child| {
+            let output = capture_child_output(&mut child);
+            (child, output)
+        })
+        .collect();
+    let deadline = tokio::time::Instant::now() + SCENARIO_TIMEOUT;
+    loop {
+        let mut all_done = true;
+        let mut failed = false;
+        for (child, _) in &mut children {
+            match child.try_wait() {
+                Ok(Some(status)) => failed |= !status.success(),
+                Ok(None) => all_done = false,
+                Err(_) => failed = true,
+            }
+        }
+        if failed || tokio::time::Instant::now() >= deadline {
+            for (child, _) in &mut children {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            panic!(
+                "parallel trash child failed or timed out; diagnostics retained in {:?}",
+                environments
+            );
+        }
+        if all_done {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    for ((mut child, output), environment) in children.into_iter().zip(environments) {
+        let status = child
+            .try_wait()
+            .expect("child status is available")
+            .expect("child completed");
         if status.success() {
+            let output = output.join().expect("test output reader completes");
+            assert_child_ran_test(&output, test_name);
             std::fs::remove_dir_all(environment).expect("successful trash fixture is removed");
         } else {
             panic!(
@@ -257,6 +329,48 @@ pub(crate) async fn run_parallel_isolated_trash_tests(test_name: &'static str) {
                 environment.display()
             );
         }
+    }
+}
+
+fn assert_child_ran_test(output: &str, test_name: &str) {
+    assert!(
+        output.contains("running 1 test")
+            && output.contains("test result: ok. 1 passed; 0 failed"),
+        "subprocess did not successfully execute exactly one requested test {test_name} (possibly zero tests); output: {output}"
+    );
+}
+
+fn capture_child_output(child: &mut std::process::Child) -> std::thread::JoinHandle<String> {
+    let mut stdout = child.stdout.take().expect("child stdout is piped");
+    std::thread::spawn(move || {
+        use std::io::Read;
+        let mut output = String::new();
+        let _ = stdout.read_to_string(&mut output);
+        output
+    })
+}
+
+async fn supervise_child(
+    child: &mut std::process::Child,
+    deadline: tokio::time::Instant,
+) -> Result<std::process::ExitStatus, String> {
+    loop {
+        if let Some(status) = child
+            .try_wait()
+            .map_err(|e| format!("cannot inspect subprocess: {e}"))?
+        {
+            return Ok(status);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            child
+                .kill()
+                .map_err(|e| format!("subprocess timeout; kill failed: {e}"))?;
+            let _ = child.wait();
+            return Err(format!(
+                "subprocess exceeded global limit {SCENARIO_TIMEOUT:?} and was killed"
+            ));
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
 
@@ -269,7 +383,7 @@ pub(crate) fn trash_files() -> PathBuf {
 }
 
 impl Harness {
-    async fn new(name: &'static str) -> Self {
+    async fn new(name: &'static str, deadline: tokio::time::Instant, limit: Duration) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let unique = format!(
             "{}-{}",
@@ -280,8 +394,12 @@ impl Harness {
         std::fs::create_dir_all(&directory).unwrap();
         let sim = DriveSim::start();
         let vault = Arc::new(FakeVault::default());
-        let engine = Self::open_engine(&directory, &sim, &vault)
+        let trace = Arc::new(report::Trace::default());
+        let engine = tokio::time::timeout_at(deadline, Self::open_engine(&directory, &sim, &vault))
             .await
+            .unwrap_or_else(|_| {
+                panic!("scenario {name} exceeded its global deadline during Engine initialization")
+            })
             .expect("Engine opens");
         Self {
             name,
@@ -291,10 +409,30 @@ impl Harness {
             vault,
             engine,
             accounts: Vec::new(),
-            trace: Arc::new(report::Trace::default()),
+            trace,
             recorders: Vec::new(),
             started: Vec::new(),
             passed: false,
+            deadline,
+            limit,
+            stage: std::sync::Mutex::new("initialization".into()),
+        }
+    }
+
+    fn stage(&self, stage: impl Into<String>) {
+        *self.stage.lock().unwrap() = stage.into();
+    }
+    fn remaining(&self) -> Duration {
+        self.deadline
+            .saturating_duration_since(tokio::time::Instant::now())
+    }
+    fn check_deadline(&self) {
+        if tokio::time::Instant::now() >= self.deadline {
+            self.fail(&format!(
+                "global scenario deadline of {:?} expired during {}",
+                self.limit,
+                self.stage.lock().unwrap()
+            ));
         }
     }
 
@@ -414,15 +552,19 @@ impl Harness {
 
     /// Signs one account in through the real OAuth flow against the simulator and seeds its state.
     pub async fn add_account(&mut self, label: &str, seed: Seed) {
+        self.stage(format!("preparing account {label}"));
         let subject = format!("{label}-{}", self.unique);
         let remote_root = format!("root-{subject}");
         self.sim.add_account(&subject, &remote_root);
         let remote = self.sim.account(&subject);
-        let begin = self
-            .engine
-            .begin_google_sign_in(BeginGoogleSignInRequest { account_id: None })
-            .await
-            .unwrap();
+        let begin = tokio::time::timeout_at(
+            self.deadline,
+            self.engine
+                .begin_google_sign_in(BeginGoogleSignInRequest { account_id: None }),
+        )
+        .await
+        .unwrap_or_else(|_| self.fail("global deadline expired during OAuth initialization"))
+        .unwrap();
         let engine = self.engine.clone();
         let id = begin.connection_id.clone();
         let finish = tokio::spawn(async move {
@@ -430,8 +572,23 @@ impl Harness {
                 .finish_google_sign_in(FinishGoogleSignInRequest { connection_id: id })
                 .await
         });
-        callback(&begin, &subject).await;
-        let account = finish.await.unwrap().unwrap().account;
+        tokio::time::timeout_at(self.deadline, callback(&begin, &subject))
+            .await
+            .unwrap_or_else(|_| {
+                self.fail(&format!(
+                    "global deadline expired during OAuth callback for {label}"
+                ))
+            });
+        let account = tokio::time::timeout_at(self.deadline, finish)
+            .await
+            .unwrap_or_else(|_| {
+                self.fail(&format!(
+                    "global deadline expired during OAuth completion for {label}"
+                ))
+            })
+            .unwrap()
+            .unwrap()
+            .account;
         let local = Local::new(self.directory.join(format!("local-{label}")));
         local.mkdir("");
         for dir in &seed.local_dirs {
@@ -472,21 +629,31 @@ impl Harness {
     }
 
     pub async fn start(&mut self, label: &str, mode: Mode) {
+        self.stage(format!("starting Engine for {label}"));
+        self.check_deadline();
         let request = self.acct(label).request();
         self.trace.action(format!("start[{label}] {mode:?}"));
-        let result = match mode {
-            Mode::Plain => self.engine.start_synchronization(request).await,
-            Mode::InitialAssociation => {
-                self.engine
-                    .start_synchronization_with_initial_association(request)
-                    .await
+        let result = tokio::time::timeout_at(self.deadline, async {
+            match mode {
+                Mode::Plain => self.engine.start_synchronization(request).await,
+                Mode::InitialAssociation => {
+                    self.engine
+                        .start_synchronization_with_initial_association(request)
+                        .await
+                }
+                Mode::TrashPropagation => {
+                    self.engine
+                        .start_synchronization_with_trash_propagation(request)
+                        .await
+                }
             }
-            Mode::TrashPropagation => {
-                self.engine
-                    .start_synchronization_with_trash_propagation(request)
-                    .await
-            }
-        };
+        })
+        .await
+        .unwrap_or_else(|_| {
+            self.fail(&format!(
+                "global deadline expired during Engine start for {label}"
+            ))
+        });
         result.expect("synchronization starts");
         self.started.retain(|(l, _)| l != label);
         self.started.push((label.into(), mode));
@@ -494,11 +661,26 @@ impl Harness {
     }
 
     pub async fn stop(&self, label: &str) {
+        self.stage(format!("stopping Engine for {label}"));
+        let scenario_expired = tokio::time::Instant::now() >= self.deadline;
         self.trace.action(format!("stop[{label}]"));
-        self.engine
-            .stop_synchronization(self.acct(label).account.id.clone())
-            .await
-            .unwrap();
+        tokio::time::timeout_at(
+            tokio::time::Instant::now() + SHUTDOWN_TIMEOUT,
+            self.engine
+                .stop_synchronization(self.acct(label).account.id.clone()),
+        )
+        .await
+        .unwrap_or_else(|_| {
+            self.fail(&format!(
+                "global deadline expired during Engine shutdown for {label}"
+            ))
+        })
+        .unwrap();
+        if scenario_expired {
+            self.fail(&format!(
+                "global deadline expired before Engine shutdown for {label}; controlled shutdown completed"
+            ));
+        }
     }
 
     /// Stops every worker, drops the Engine and opens a new one over the same data, vault and roots.
@@ -523,19 +705,30 @@ impl Harness {
         }
         // The data directory admits one Engine; park a scratch one while the old is dropped.
         std::fs::create_dir_all(self.directory.join("scratch")).unwrap();
-        let scratch = Self::open_engine(&self.directory.join("scratch"), &self.sim, &self.vault)
-            .await
-            .expect("scratch Engine opens");
+        let scratch = tokio::time::timeout_at(
+            self.deadline,
+            Self::open_engine(&self.directory.join("scratch"), &self.sim, &self.vault),
+        )
+        .await
+        .unwrap_or_else(|_| self.fail("global deadline expired opening scratch Engine for restart"))
+        .expect("scratch Engine opens");
         drop(std::mem::replace(&mut self.engine, scratch));
-        let deadline = tokio::time::Instant::now() + TIMEOUT;
         let engine = loop {
-            match Self::open_engine(&self.directory, &self.sim, &self.vault).await {
-                Ok(engine) => break engine,
-                // Dropped workers release their account storage asynchronously.
-                Err(error) if error.retryable && tokio::time::Instant::now() < deadline => {
+            self.check_deadline();
+            match tokio::time::timeout_at(
+                self.deadline,
+                Self::open_engine(&self.directory, &self.sim, &self.vault),
+            )
+            .await
+            {
+                Err(_) => self.fail("global deadline expired while reopening the Engine"),
+                Ok(Ok(engine)) => break engine,
+                Ok(Err(error))
+                    if error.retryable && tokio::time::Instant::now() < self.deadline =>
+                {
                     tokio::time::sleep(HEARTBEAT).await
                 }
-                Err(error) => self.fail(&format!("Engine could not be reopened: {error:?}")),
+                Ok(Err(error)) => self.fail(&format!("Engine could not be reopened: {error:?}")),
             }
         };
         self.engine = engine;
@@ -546,22 +739,26 @@ impl Harness {
 
     /// A dropped Engine releases its writer lease asynchronously; wait until the new one can take it.
     async fn start_retrying(&mut self, label: &str, mode: Mode) {
-        let deadline = tokio::time::Instant::now() + TIMEOUT;
+        let deadline = self.deadline;
         loop {
             let request = self.acct(label).request();
-            let result = match mode {
-                Mode::Plain => self.engine.start_synchronization(request).await,
-                Mode::InitialAssociation => {
-                    self.engine
-                        .start_synchronization_with_initial_association(request)
-                        .await
+            let result = tokio::time::timeout_at(self.deadline, async {
+                match mode {
+                    Mode::Plain => self.engine.start_synchronization(request).await,
+                    Mode::InitialAssociation => {
+                        self.engine
+                            .start_synchronization_with_initial_association(request)
+                            .await
+                    }
+                    Mode::TrashPropagation => {
+                        self.engine
+                            .start_synchronization_with_trash_propagation(request)
+                            .await
+                    }
                 }
-                Mode::TrashPropagation => {
-                    self.engine
-                        .start_synchronization_with_trash_propagation(request)
-                        .await
-                }
-            };
+            })
+            .await
+            .unwrap_or_else(|_| self.fail(&format!("global deadline expired restarting {label}")));
             match result {
                 Ok(_) => break,
                 Err(error)
@@ -610,8 +807,16 @@ impl Harness {
     /// Asks the Engine to collect both sources now, as it does itself after confirmed effects.
     /// Without it, remote-originated changes wait for the provider's 15 s refresh interval.
     pub async fn refresh(&self, label: &str) {
+        self.check_deadline();
         let id = self.acct(label).account.id.clone();
-        let sessions = self.engine.inner.synchronizations.lock().await;
+        let sessions =
+            tokio::time::timeout_at(self.deadline, self.engine.inner.synchronizations.lock())
+                .await
+                .unwrap_or_else(|_| {
+                    self.fail(&format!(
+                        "global deadline expired requesting refresh for {label}"
+                    ))
+                });
         if let Some(session) = sessions.get(&id) {
             session.orchestrator.request_refresh();
         }
@@ -625,9 +830,19 @@ impl Harness {
     /// Waits until `condition` holds, re-evaluating on provider activity, published status
     /// and a heartbeat for filesystem-only changes. Fails the scenario with a full report on timeout.
     pub async fn wait_until(&self, what: &str, mut condition: impl FnMut(&Self) -> bool) {
+        self.stage(format!("waiting for {what}"));
         self.try_wait(what, &mut condition)
             .await
             .unwrap_or_else(|why| self.fail(&why));
+    }
+    /// Waits for a scripted provider gate without outliving this scenario's deadline.
+    pub async fn wait_gate(&self, gate: &Gate) {
+        self.stage("waiting for provider Gate");
+        tokio::time::timeout_at(self.deadline, gate.held())
+            .await
+            .unwrap_or_else(|_| {
+                self.fail("global scenario deadline expired waiting for provider Gate")
+            });
     }
     pub async fn try_wait(
         &self,
@@ -636,8 +851,15 @@ impl Harness {
     ) -> Result<(), String> {
         let mut provider = self.sim.activity();
         let mut published = self.trace.changes();
-        let deadline = tokio::time::Instant::now() + TIMEOUT;
+        let deadline = self.deadline.min(tokio::time::Instant::now() + TIMEOUT);
         loop {
+            if tokio::time::Instant::now() >= self.deadline {
+                return Err(format!(
+                    "global scenario deadline expired while waiting for: {what}; scenario limit {:?}, elapsed {:?}",
+                    self.limit,
+                    self.limit.saturating_sub(self.remaining())
+                ));
+            }
             if condition(self) {
                 return Ok(());
             }
@@ -646,7 +868,8 @@ impl Harness {
                 _ = published.changed() => {}
                 _ = tokio::time::sleep(HEARTBEAT) => {}
                 _ = tokio::time::sleep_until(deadline) => {
-                    return Err(format!("timed out after {TIMEOUT:?} waiting for: {what}"));
+                    let kind = if tokio::time::Instant::now() >= self.deadline { "global scenario deadline" } else { "individual condition timeout" };
+                    return Err(format!("{kind} expired while waiting for: {what}; scenario limit {:?}, elapsed {:?}", self.limit, self.limit.saturating_sub(self.remaining())));
                 }
             }
         }
@@ -722,6 +945,7 @@ impl Harness {
     /// Waits until the account is at rest, whether converged or deliberately blocked: the worker
     /// is not running and a full monitoring cycle changes neither trees, Inventory nor status.
     pub async fn settle(&self, label: &str) {
+        self.stage(format!("settling account {label}"));
         let mut previous = None;
         loop {
             self.observe_cycles(label, 1).await;
@@ -917,6 +1141,7 @@ impl Harness {
     /// poll served by the provider, or, while the provider refuses service, as a refused request.
     /// Each cycle is requested through the Engine's own refresh path.
     pub async fn observe_cycles(&self, label: &str, count: usize) {
+        self.stage(format!("observing {count} monitoring cycles for {label}"));
         let progress = |h: &Self| {
             let subject = &h.acct(label).subject;
             h.sim
@@ -937,16 +1162,36 @@ impl Harness {
     }
 
     pub fn fail(&self, why: &str) -> ! {
+        self.sim.clear_faults();
         panic!("{}", report::render(self, why));
     }
 
     /// Marks the scenario successful; the report is only produced for failures.
     pub async fn finish(mut self) {
+        self.stage("finishing scenario");
+        let scenario_expired = tokio::time::Instant::now() >= self.deadline;
+        let shutdown_deadline = tokio::time::Instant::now() + SHUTDOWN_TIMEOUT;
         for label in self.labels() {
-            self.stop(&label).await;
+            self.stage(format!("controlled shutdown for {label}"));
+            let result = tokio::time::timeout_at(
+                shutdown_deadline,
+                self.engine
+                    .stop_synchronization(self.acct(&label).account.id.clone()),
+            )
+            .await;
+            if result.is_err() {
+                self.fail(&format!("shutdown timeout after {SHUTDOWN_TIMEOUT:?} for {label}; diagnostics preserved"));
+            }
+            result.unwrap().unwrap();
         }
         for handle in self.recorders.drain(..) {
             handle.abort();
+        }
+        if scenario_expired {
+            self.fail(&format!(
+                "global scenario deadline of {:?} expired before finish; controlled shutdown completed",
+                self.limit
+            ));
         }
         self.passed = true;
     }

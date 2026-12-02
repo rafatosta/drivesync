@@ -52,8 +52,27 @@ subscription and `sync_view` contracts, and the Inventory SQLite database writte
 
 No arbitrary sleeps. Waits (`Harness::wait_until`) wake on provider activity, published status/view changes, and a
 100 ms heartbeat that exists only because the filesystem offers no subscription; correctness never depends on it.
-Every wait has a 90 s timeout and fails with the full report. Interleavings are controlled with `Gate`s and fault
-counts, not timing. Debounce and the Engine's schedules are untouched.
+Each scenario receives a monotonic ten-minute deadline when `Scenario::new` is called, before Engine setup,
+account preparation and worker startup. Ten minutes allows up to forty 15 s provider recovery/poll intervals
+plus setup and observation work, while bounding a stuck CI scenario. A deliberately long scenario can opt in with
+`Scenario::new("name").with_timeout(Duration::from_secs(...))`; this keeps the same start point and only changes
+that scenario's limit. The deadline is shared across setup, every subsequent wait, restart and finish; it is never
+renewed by an operation. Each condition wait still has its existing 90 s cap, further shortened to the scenario's
+remaining time. Reports distinguish an individual wait timeout from global expiry and include elapsed time and
+the most recently recorded Harness stage.
+
+Trash child processes are polled with `try_wait`; the supervisor kills and reaps a child at its deadline. Parallel
+children are polled together and all are killed/reaped if one fails or the group deadline expires. On scenario
+failure, injected `Gate`s are released before the diagnostic report is rendered, so provider threads controlled by
+the Harness can unwind. Successful `finish` stops workers under a finite shutdown cap before removing scenario data.
+These controls bound Harness-owned waits and subprocesses while preserving the scenario directory and provider log
+on failure.
+
+`tokio::time::timeout_at` bounds the Harness's asynchronous lifecycle and condition operations. It cannot preempt
+a synchronous filesystem or SQLite call already running inside the test process; those calls use local temporary
+storage and SQLite's configured busy timeout. The external child-process paths have independent OS-level kill and
+reap supervision because cancelling a future cannot stop a process. Interleavings are controlled with `Gate`s and
+fault counts, not timing. Debounce and the Engine's schedules are untouched.
 
 `Harness::refresh` calls the Engine's own `request_refresh`, the notification it issues after confirmed effects.
 Without it a remote-originated change waits for the provider's 15 s poll. `observe_cycles` waits for provider-visible
