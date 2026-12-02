@@ -50,7 +50,8 @@ fn account_only_layout_and_initial_name_editor() {
         .unwrap()
         .downcast::<adw::Clamp>()
         .unwrap();
-    assert!(!content.child().unwrap().is_visible());
+    let stack = content.child().unwrap().downcast::<gtk::Stack>().unwrap();
+    assert_eq!(stack.visible_child_name().as_deref(), Some("home"));
     assert!(find(dashboard.upcast_ref(), "account-name-editor").is_none());
     capture(&window, &dashboard, "dashboard-empty");
     let dashboard = crate::ui::dashboard::fixture(&nav, &account);

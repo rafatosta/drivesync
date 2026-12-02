@@ -43,8 +43,31 @@ fn build_with_accounts(
     header.pack_end(&crate::ui::components::main_menu::button());
     toolbar.add_top_bar(&header);
     let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let home_list = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::Single)
+        .css_classes(["navigation-sidebar"])
+        .build();
+    let home_row = adw::ActionRow::builder()
+        .title(gettext("Home"))
+        .activatable(true)
+        .build();
+    home_row.add_prefix(&gtk::Image::from_icon_name("go-home-symbolic"));
+    home_list.append(&home_row);
+    home_list.select_row(Some(&home_row));
+    home_list.set_widget_name("dashboard-home-navigation");
+    body.append(&home_list);
     body.append(&sidebar.heading);
     body.append(&sidebar.list);
+    let shortcuts = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let add = gtk::Button::with_label(&gettext("Add Account"));
+    add.set_action_name(Some("connection.open"));
+    add.add_css_class("flat");
+    let settings = gtk::Button::with_label(&gettext("Preferences"));
+    settings.set_action_name(Some("app.preferences"));
+    settings.add_css_class("flat");
+    shortcuts.append(&add);
+    shortcuts.append(&settings);
+    body.append(&shortcuts);
     body.append(&feedback);
     toolbar.set_content(Some(
         &gtk::ScrolledWindow::builder()
@@ -138,10 +161,21 @@ fn build_with_accounts(
         "",
     )));
     history_toolbar.add_top_bar(&history_header);
+    let history_body = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let history_home = gtk::Label::builder()
+        .label(gettext("Select an account to see recent activity."))
+        .wrap(true)
+        .css_classes(["dim-label"])
+        .margin_top(24)
+        .margin_start(16)
+        .margin_end(16)
+        .build();
+    history_body.append(&history_home);
+    history_body.append(&synchronization.history.widget);
     history_toolbar.set_content(Some(
         &gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
-            .child(&synchronization.history.widget)
+            .child(&history_body)
             .build(),
     ));
     history_split.set_sidebar(Some(&history_toolbar));
@@ -154,13 +188,18 @@ fn build_with_accounts(
     let history_bin = adw::BreakpointBin::new();
     history_bin.set_child(Some(&history_split));
     history_bin.add_breakpoint(history_breakpoint);
+    let pages = gtk::Stack::new();
+    let home = super::home::build(context, navigation);
+    pages.add_named(&home, Some("home"));
+    pages.add_named(&synchronization.widget, Some("account"));
+    pages.set_visible_child_name("home");
     let dashboard = adw::Clamp::builder()
         .margin_top(24)
         .margin_bottom(24)
         .margin_start(16)
         .margin_end(16)
         .valign(gtk::Align::Start)
-        .child(&synchronization.widget)
+        .child(&pages)
         .build();
     dashboard.set_widget_name("dashboard-content");
     let scroll = gtk::ScrolledWindow::builder()
@@ -175,9 +214,17 @@ fn build_with_accounts(
         let synchronization = synchronization.clone();
         let navigation = navigation.downgrade();
         let title = title.downgrade();
+        let pages = pages.downgrade();
+        let history_home = history_home.downgrade();
         move |account: Option<&Account>| {
             if let Some(navigation) = navigation.upgrade() {
                 synchronization.select(&context, &navigation, account);
+            }
+            if let Some(pages) = pages.upgrade() {
+                pages.set_visible_child_name(if account.is_some() { "account" } else { "home" });
+            }
+            if let Some(history_home) = history_home.upgrade() {
+                history_home.set_visible(account.is_none());
             }
             if let Some(title) = title.upgrade() {
                 title.set_title(
@@ -222,7 +269,16 @@ fn build_with_accounts(
     let selected = RefCell::new(None);
     sidebar.on_selected({
         let title = title.downgrade();
+        let home_list = home_list.downgrade();
+        let show_account = show_account.clone();
         move |account| {
+            if let Some(home_list) = home_list.upgrade() {
+                if account.is_some() {
+                    home_list.unselect_all();
+                } else if home_list.selected_row().is_none() {
+                    home_list.select_row(home_list.row_at_index(0).as_ref());
+                }
+            }
             let id = account.as_ref().map(|account| account.id.clone());
             let previous = selected.replace(id.clone());
             let animate = previous.is_some() && id.is_some() && previous != id;
@@ -243,6 +299,28 @@ fn build_with_accounts(
                 animation.skip();
             }
             show_account(account.as_ref());
+        }
+    });
+    home_list.connect_row_selected({
+        let sidebar = sidebar.downgrade();
+        let show_account = show_account.clone();
+        move |_, row| {
+            if row.is_some() {
+                if let Some(sidebar) = sidebar.upgrade() {
+                    sidebar.list.unselect_all();
+                }
+                show_account(None);
+            }
+        }
+    });
+    home_list.connect_row_activated({
+        let split = split.downgrade();
+        move |_, _| {
+            if let Some(split) = split.upgrade() {
+                if split.is_collapsed() {
+                    split.set_show_sidebar(false);
+                }
+            }
         }
     });
     sidebar.set_accounts(accounts);
@@ -326,7 +404,23 @@ pub(crate) fn fixture(
     work.id = drivesync_engine::AccountId("work-fixture".into());
     work.display_name = Some("Work".into());
     work.email = Some("work@example.invalid".into());
-    build_with_accounts(&Context::default(), navigation, vec![account.clone(), work])
+    let page = build_with_accounts(&Context::default(), navigation, vec![account.clone(), work]);
+    fn find(widget: &gtk::Widget) -> Option<gtk::ListBox> {
+        if widget.widget_name() == "dashboard-accounts" {
+            return widget.clone().downcast().ok();
+        }
+        let mut child = widget.first_child();
+        while let Some(widget) = child {
+            if let Some(list) = find(&widget) {
+                return Some(list);
+            }
+            child = widget.next_sibling();
+        }
+        None
+    }
+    let accounts = find(page.upcast_ref()).unwrap();
+    accounts.select_row(accounts.row_at_index(0).as_ref());
+    page
 }
 
 #[cfg(test)]
@@ -345,6 +439,50 @@ mod activity_tests {
             child = widget.next_sibling();
         }
         None
+    }
+
+    #[test]
+    #[ignore = "requires an isolated GTK display"]
+    fn home_and_account_navigation() {
+        adw::init().unwrap();
+        let account = drivesync_engine::Account {
+            id: drivesync_engine::AccountId("home-fixture".into()),
+            provider: drivesync_engine::ProviderId("google".into()),
+            provider_user_id: "fixture".into(),
+            display_name: Some("Fixture".into()),
+            email: None,
+            state: drivesync_engine::AccountState::Connected,
+            created_at: drivesync_engine::Timestamp { unix_millis: 0 },
+            updated_at: drivesync_engine::Timestamp { unix_millis: 0 },
+        };
+        let navigation = adw::NavigationView::new();
+        let page = build_with_accounts(&Context::default(), &navigation, vec![account]);
+        let accounts = find(page.upcast_ref(), "dashboard-accounts")
+            .unwrap()
+            .downcast::<gtk::ListBox>()
+            .unwrap();
+        let home = find(page.upcast_ref(), "dashboard-home-navigation")
+            .unwrap()
+            .downcast::<gtk::ListBox>()
+            .unwrap();
+        let title = find(page.upcast_ref(), "dashboard-account-title")
+            .unwrap()
+            .downcast::<adw::WindowTitle>()
+            .unwrap();
+        assert!(accounts.selected_row().is_none());
+        assert!(home.selected_row().is_some());
+        accounts.select_row(accounts.row_at_index(0).as_ref());
+        assert!(home.selected_row().is_none());
+        assert_eq!(title.title(), "Fixture");
+        home.select_row(home.row_at_index(0).as_ref());
+        assert!(accounts.selected_row().is_none());
+        assert_eq!(title.title(), "DriveSync");
+        let content = find(page.upcast_ref(), "dashboard-content")
+            .unwrap()
+            .downcast::<adw::Clamp>()
+            .unwrap();
+        let stack = content.child().unwrap().downcast::<gtk::Stack>().unwrap();
+        assert_eq!(stack.visible_child_name().as_deref(), Some("home"));
     }
 
     #[test]

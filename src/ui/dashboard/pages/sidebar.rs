@@ -82,13 +82,13 @@ impl AccountSidebar {
     /// Replaces the snapshot while retaining selection by account identity.
     pub fn set_accounts(&self, accounts: Vec<Account>) {
         let selected: Option<AccountId> = self.selected().map(|account| account.id);
-        self.rebuilding.set(!accounts.is_empty());
+        self.rebuilding.set(true);
         while let Some(child) = self.list.first_child() {
             self.list.remove(&child);
         }
         self.heading.set_label(&account_count_label(accounts.len()));
         *self.accounts.borrow_mut() = accounts.clone();
-        let mut chosen = 0;
+        let mut chosen = None;
         for (index, account) in accounts.iter().enumerate() {
             let name = account
                 .display_name
@@ -108,13 +108,20 @@ impl AccountSidebar {
                 row.add_suffix(&menu(account));
             }
             if selected.as_ref() == Some(&account.id) {
-                chosen = index;
+                chosen = Some(index);
             }
             self.list.append(&row);
         }
+        self.list.select_row(
+            chosen
+                .and_then(|index| self.list.row_at_index(index as i32))
+                .as_ref(),
+        );
         self.rebuilding.set(false);
-        self.list
-            .select_row(self.list.row_at_index(chosen as i32).as_ref());
+        if selected.is_some() {
+            self.list
+                .emit_by_name::<()>("row-selected", &[&self.list.selected_row()]);
+        }
     }
     pub fn on_selected(&self, callback: impl Fn(Option<Account>) + 'static) {
         let accounts = self.accounts.clone();
@@ -145,7 +152,7 @@ pub(super) fn exercise(account: &Account) {
     sidebar.set_accounts(vec![second.clone(), account.clone()]);
     assert_eq!(sidebar.selected().unwrap().id, second.id);
     sidebar.set_accounts(vec![account.clone()]);
-    assert_eq!(sidebar.selected().unwrap().id, account.id);
+    assert!(sidebar.selected().is_none());
     sidebar.set_accounts(Vec::new());
     assert!(sidebar.selected().is_none());
 }

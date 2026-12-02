@@ -4,6 +4,36 @@ The sidebar, account menu, window title and shared account navigation remain the
 
 ## Data flow
 
+The dashboard opens on Home. Its left sidebar retains account selection and adds Home,
+Add Account and Preferences shortcuts. Home and the selected-account dashboard share the
+existing responsive split view and independent, persisted recent-activity sidebar. Activity
+history remains account-scoped; Home asks the user to select an account rather than presenting
+it as global history. Home reserves a vertical composition for future operation and account
+summaries but does not render placeholders or invented data for them.
+
+`SyncHealthCard` is a native action row shared by Home and the account dashboard. It consumes
+only `SyncHealth`; its owner supplies navigation for Pending and NeedsAttention. Home owns a
+global public-view subscription and the account page retains its account subscription. A
+separate adapter interprets the views and ignores operational summary, routine pending work
+and transient unconfirmed effects. Unavailability and failures take precedence over actionable
+conflicts and intervention. A live, available account needs a prior complete successful audit
+in its current worker session before it can be shown as healthy. The audit need not remain
+current during normal work: this card describes functional health, not present convergence.
+Missing roots, inactive workers, failed confirmation and absent evidence are presented as
+NeedsAttention. The global adapter considers all known accounts, and an empty roster cannot
+establish health. Because the Engine view does not identify saved configuration separately,
+linked but unconfigured accounts are conservatively included as unknown rather than silently
+excluded. The GUI's saved-configuration service is not currently joined to this subscription;
+its asynchronous lifecycle would need to be integrated to distinguish those accounts. The global problems action lists affected accounts and opens the existing
+account-scoped problems page. A closed subscription is not presented as healthy.
+
+The public view does not identify an account's historical first synchronization. InitialSync
+is available for the reusable card and its visual fixture, but the adapter never emits it in
+production; startup, worker restart and missing audit are not evidence of a first sync. A future
+Engine contract must expose durable first-sync evidence. Distinguishing configured accounts
+from linked-only accounts also requires joining the saved GUI configuration or extending the
+public Engine view. No Engine API is changed.
+
 The shared synchronization page owns one account cursor. Selection cancels the preceding cursor and its history and detail requests. A generation check rejects callbacks from the previous selection. It subscribes before consuming the initial value. The synchronous initial render and subsequent GLib updates use that cursor, so intervening publications coalesce. The existing account-switch transition surrounds the page change. The Engine handles session replacement and rejects publications from superseded workers. Channel closure hides the removed scope. Dropping a UI subscription leaves the worker running.
 
 ## Components
@@ -38,6 +68,13 @@ The public recent results have bounded retention. A conflict registration result
 Gettext supplies action, stage, outcome, wait, convergence and unit labels and plural forms. GLib formats sizes and locale-grouped counts. File names are plain text. Wrapped labels, native action rows, a keyboard-operable details button, textual states and named progress indicators use GTK and libadwaita styles. Progress uses no live announcement per byte update. Account switches retain their existing page transition; the activity panel uses native split-view transitions.
 
 ## Validation and limits
+
+The ignored `sync_health_card_visual_fixture` exercises all four health states, transitions,
+available icons, activation, consistent measured row height and light/dark styles in an isolated
+GTK display. `home_and_account_navigation` covers the Home/account selection boundary. Pure
+adapter tests cover normal work, actionable issues, failure, recovery, aggregation and missing
+evidence. The visual fixture does not establish screen-reader behavior, installed-package
+integration or real-provider behavior.
 
 In the development Flatpak SDK, the `public_card_visual_fixture` test checks persistent widget ancestry, available symbolic icons, all account summaries, progress modes and allocated card/region heights and positions, including the component below the card. It exports Portuguese transfer examples in light/dark themes at narrow/wide widths and two font sizes. Set `DRIVESYNC_GUI_CAPTURES` to an existing directory and `DRIVESYNC_PREVIEW_LOCALEDIR` to a compiled translation directory to export PNGs. The `public_dashboard_two_profiles` test renders the integrated page with two controlled account records and repeatedly switches scopes. Both are ignored by default and require an isolated GTK display. The `known_checking_without_featured_operation_activates_continuous_centered_card` regression exercises account publications without a featured operation, the centered caption, live frame-clock advancement across repeated updates and the continued checking without proof and the transition to a static confirmed sample. A Broadway run of this animation regression needs a connected browser so the display delivers frames. The optional `public_dashboard_account_selection` test takes an explicitly isolated roster copy under /tmp, verifies the authorized test identity and probes read-only Drive access without restoring workers.
 

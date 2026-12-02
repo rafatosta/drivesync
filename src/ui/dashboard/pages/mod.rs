@@ -5,6 +5,7 @@ mod sidebar;
 
 mod account_menu;
 
+mod home;
 mod synchronization;
 
 mod conflicts;

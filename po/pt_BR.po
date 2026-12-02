@@ -12,6 +12,45 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
+msgid "Home"
+msgstr "Início"
+
+msgid "Everything is in order"
+msgstr "Tudo em ordem"
+
+msgid "Synchronization is working normally."
+msgstr "A sincronização está funcionando normalmente."
+
+msgid "Synchronization issues"
+msgstr "Pendências de sincronização"
+
+msgid "There are issues that need to be resolved."
+msgstr "Existem pendências que precisam ser resolvidas."
+
+msgid "Synchronization could not be confirmed."
+msgstr "Não foi possível confirmar a sincronização."
+
+msgid "First synchronization"
+msgstr "Primeira sincronização"
+
+msgid "Preparing and synchronizing your files for the first time."
+msgstr "Preparando e sincronizando seus arquivos pela primeira vez."
+
+msgid "Select an account to see its synchronization problems."
+msgstr "Selecione uma conta para ver seus problemas de sincronização."
+
+msgid "Synchronization status is unavailable."
+msgstr "O estado da sincronização não está disponível."
+
+msgid "No account problems are currently available."
+msgstr "Não há problemas de contas disponíveis no momento."
+
+msgid "Loading accounts…"
+msgstr "Carregando contas…"
+
+msgid "Select an account to see recent activity."
+msgstr "Selecione uma conta para ver as atividades recentes."
+
 #: src/app/main_menu.rs:10
 msgid "Add Account…"
 msgstr "Adicionar conta…"

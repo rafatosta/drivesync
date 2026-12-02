@@ -1,5 +1,8 @@
 //! One account cursor follows the shared page.
-use crate::{application::Context, ui::dashboard::sync::public::AccountStatus};
+use crate::{
+    application::Context,
+    ui::dashboard::sync::{health::SyncHealthCard, health_adapter, public::AccountStatus},
+};
 use adw::{gtk, prelude::*};
 use drivesync_engine::Account;
 use std::{
@@ -9,14 +12,14 @@ use std::{
 
 /// Aborts a detached GLib future when its last UI owner is destroyed, even before realization.
 #[derive(Default)]
-struct SubscriptionTask(RefCell<Option<gtk::glib::JoinHandle<()>>>);
+pub(super) struct SubscriptionTask(RefCell<Option<gtk::glib::JoinHandle<()>>>);
 impl SubscriptionTask {
     fn abort(&self) {
         if let Some(task) = self.0.borrow_mut().take() {
             task.abort();
         }
     }
-    fn set(&self, task: gtk::glib::JoinHandle<()>) {
+    pub(super) fn set(&self, task: gtk::glib::JoinHandle<()>) {
         self.abort();
         *self.0.borrow_mut() = Some(task);
     }
@@ -34,6 +37,7 @@ pub(super) struct SynchronizationView {
     pub widget: gtk::Box,
     pub problem_indicator: gtk::Button,
     card: AccountStatus,
+    health: SyncHealthCard,
     pub history: crate::ui::dashboard::sync::recent_activity::RecentActivityList,
     pub history_visible: Rc<Cell<bool>>,
     history_task: Rc<SubscriptionTask>,
@@ -45,13 +49,24 @@ pub(super) struct SynchronizationView {
 impl SynchronizationView {
     pub fn new() -> Self {
         let card = AccountStatus::new();
-        let widget = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let health = SyncHealthCard::new();
+        health.connect_activated({
+            let details = card.details.downgrade();
+            move |_| {
+                if let Some(details) = details.upgrade() {
+                    details.emit_clicked();
+                }
+            }
+        });
+        let widget = gtk::Box::new(gtk::Orientation::Vertical, 24);
+        widget.append(&health.widget);
         widget.append(&card.widget);
         widget.set_visible(false);
         Self {
             widget,
             problem_indicator: card.problem_indicator.clone(),
             card,
+            health,
             history: crate::ui::dashboard::sync::recent_activity::RecentActivityList::new(),
             history_visible: Rc::default(),
             history_task: Rc::default(),
@@ -145,8 +160,10 @@ impl SynchronizationView {
             })));
         let initial = cursor.current();
         self.card.update(&initial);
+        self.health.update(health_adapter::account(&initial));
         self.widget.set_visible(true);
         let card = self.card.clone();
+        let health = self.health.clone();
         let widget = self.widget.downgrade();
         let generations = self.generation.clone();
         self.task.set(gtk::glib::spawn_future_local(async move {
@@ -181,6 +198,7 @@ impl SynchronizationView {
                     break;
                 }
                 card.update(&next);
+                health.update(health_adapter::account(&next));
                 view = next;
             }
         }));
