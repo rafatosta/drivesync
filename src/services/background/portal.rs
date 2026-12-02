@@ -8,50 +8,10 @@ use adw::{
     gtk::{gio, glib},
     prelude::*,
 };
-use std::{
-    cell::{Cell, RefCell},
-    collections::HashMap,
-    rc::Rc,
-    time::Duration,
-};
+use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Grant {
-    pub background: bool,
-    pub autostart: bool,
-}
-type Reply = Rc<Cell<Option<Grant>>>;
-thread_local! { static WAITERS: RefCell<Option<Vec<Reply>>> = const { RefCell::new(None) }; }
-
-pub(crate) async fn request() -> Grant {
-    let reply = Rc::new(Cell::new(None));
-    let leader = WAITERS.with(|waiters| {
-        let mut waiters = waiters.borrow_mut();
-        if let Some(waiters) = waiters.as_mut() {
-            waiters.push(reply.clone());
-            false
-        } else {
-            *waiters = Some(vec![reply.clone()]);
-            true
-        }
-    });
-    if leader {
-        let grant = request_portal().await;
-        WAITERS.with(|waiters| {
-            for reply in waiters.borrow_mut().take().unwrap_or_default() {
-                reply.set(Some(grant));
-            }
-        });
-    }
-    loop {
-        if let Some(grant) = reply.get() {
-            return grant;
-        }
-        glib::timeout_future(Duration::from_millis(50)).await;
-    }
-}
-
-fn options(token: &str) -> HashMap<&str, glib::Variant> {
+use super::Grant;
+pub(super) fn options(token: &str) -> HashMap<&str, glib::Variant> {
     HashMap::from([
         ("handle_token", token.to_variant()),
         (
@@ -69,7 +29,7 @@ fn options(token: &str) -> HashMap<&str, glib::Variant> {
 
 /// Transport errors, cancellation and malformed responses fail closed. Background
 /// permission does not imply that the desktop enabled automatic session startup.
-fn decode(value: &glib::Variant) -> Grant {
+pub(super) fn decode(value: &glib::Variant) -> Grant {
     let Some((0, values)) = value.get::<(u32, HashMap<String, glib::Variant>)>() else {
         return Grant::default();
     };
@@ -83,7 +43,7 @@ fn decode(value: &glib::Variant) -> Grant {
 
 /// Requests permission and waits for the portal response, subscribing before
 /// sending the request to avoid a fast-response race. Timeout closes the request.
-async fn request_portal() -> Grant {
+pub(super) async fn request_portal() -> Grant {
     let Ok(bus) = gio::bus_get_future(gio::BusType::Session).await else {
         return Grant::default();
     };
@@ -147,58 +107,24 @@ async fn request_portal() -> Grant {
     Grant::default()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn grants_distinguish_background_from_actual_autostart_and_fail_closed() {
-        for (code, background, autostart, expected) in [
-            (
-                0u32,
-                true,
-                true,
-                Grant {
-                    background: true,
-                    autostart: true,
-                },
-            ),
-            (
-                0,
-                true,
-                false,
-                Grant {
-                    background: true,
-                    autostart: false,
-                },
-            ),
-            (0, false, true, Grant::default()),
-            (1, true, true, Grant::default()),
-            (2, true, true, Grant::default()),
-        ] {
-            let values = HashMap::from([
-                ("background", background.to_variant()),
-                ("autostart", autostart.to_variant()),
-            ]);
-            assert_eq!(decode(&(code, values).to_variant()), expected);
-        }
-        assert_eq!(decode(&"invalid".to_variant()), Grant::default());
-        assert_eq!(
-            decode(&(0u32, HashMap::<String, glib::Variant>::new()).to_variant()),
-            Grant::default()
-        );
-    }
-    #[test]
-    fn every_request_preserves_hidden_autostart_with_an_argument_array() {
-        let options = options("test_token");
-        assert_eq!(options["autostart"].get::<bool>(), Some(true));
-        assert_eq!(
-            options["commandline"].get::<Vec<String>>(),
-            Some(vec!["drivesync".into(), "--background".into()])
-        );
-        assert_eq!(options["dbus-activatable"].get::<bool>(), Some(false));
-        assert_eq!(
-            options["handle_token"].get::<String>().as_deref(),
-            Some("test_token")
-        );
-    }
+pub(crate) fn publish_status() {
+    glib::spawn_future_local(async move {
+        let Ok(bus) = gio::bus_get_future(gio::BusType::Session).await else {
+            return;
+        };
+        let message = "Manage connected accounts";
+        let options = HashMap::from([("message", message.to_variant())]);
+        let _ = bus
+            .call_future(
+                Some(PORTAL),
+                PATH,
+                INTERFACE,
+                "SetStatus",
+                Some(&(options,).to_variant()),
+                None,
+                gio::DBusCallFlags::NONE,
+                2_000,
+            )
+            .await;
+    });
 }

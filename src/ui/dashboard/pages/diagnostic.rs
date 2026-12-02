@@ -62,7 +62,8 @@ pub(in crate::ui::dashboard) fn show(
                 I::TrashRecoveryRequired => gettext("Trash recovery needs verification"),
                 _ => gettext("Synchronization needs attention"),
             };
-            let description = crate::services::synchronization::description(status);
+            let description =
+                crate::ui::dashboard::presentation::synchronization::description(status);
             let row = adw::ActionRow::builder()
                 .title(title)
                 .subtitle(&description)
@@ -176,11 +177,13 @@ fn pending_description(pending: &drivesync_engine::SynchronizationPending) -> St
         .unwrap_or_else(|| gettext("Unidentified item"));
     let mut description = gettext("Pending verification: {name}").replace("{name}", &name);
     description.push('\n');
-    description.push_str(&crate::services::synchronization::issue_description(
-        &pending.issue,
-        false,
-        None,
-    ));
+    description.push_str(
+        &crate::ui::dashboard::presentation::synchronization::issue_description(
+            &pending.issue,
+            false,
+            None,
+        ),
+    );
     if !pending.missing.is_empty() {
         let missing = pending
             .missing

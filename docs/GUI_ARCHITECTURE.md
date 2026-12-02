@@ -499,3 +499,26 @@ report formats are unchanged; it is distinct from the dashboard diagnostic page.
 
 `core/` stays limited to build information, internationalization and `error_messages.rs`,
 which maps Engine errors to the existing user-facing messages without exposing sensitive data.
+
+### Nonvisual services
+
+Complex services use private responsibility modules behind their existing crate-facing entry
+points: `configuration/` separates values, versioned storage, fresh validation and Engine root
+application; the entry coordinates the save/rename/rollback transaction. `preferences/` separates
+values/defaults from GKeyFile conversion and storage. `setup/` separates drafts/legacy cleanup
+from directory validation; the one-function provider catalog access stays in its entry point.
+`background/` keeps permission request coalescing in the entry and all portal calls, options,
+response decoding and SetStatus transport in `portal.rs`. Application background policy still
+owns notifications, visibility and startup decisions. Transport timeouts and scheduling are unchanged.
+
+`accounts.rs` continues to execute public Engine account operations while application account
+actions coordinate the flow. `local_folder.rs` retains document-portal path decoding/display.
+Setup directory access validation is distinct from path presentation and watchability, so it
+remains separate. No second provider catalog, persisted account representation or Engine facade
+is introduced. Services never construct widgets or depend on `ui/`.
+
+The former `services/synchronization.rs` had only dashboard presentation consumers. Its localized
+state/issue descriptions and all tests now live in `dashboard/presentation/synchronization/`.
+The coherent description implementation stays in `mod.rs` with sibling `tests.rs`; a separate
+`descriptions.rs` would only duplicate an entry point. Imports in the diagnostic page point there.
+All visible texts, Engine interpretations and translations remain unchanged.
