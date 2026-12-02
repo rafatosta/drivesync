@@ -187,6 +187,15 @@ pub(crate) fn check_expected_files(
 
 /// Invariants that must hold once an account has converged and no impediment is expected.
 pub(crate) fn check(h: &Harness, label: &str) -> Vec<Violation> {
+    check_with_observation_boundary(h, label, || {})
+}
+
+// The callback permits deterministic testing of an independent change between observations.
+fn check_with_observation_boundary(
+    h: &Harness,
+    label: &str,
+    between: impl FnOnce(),
+) -> Vec<Violation> {
     let observation_started_at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis())
@@ -345,6 +354,7 @@ pub(crate) fn check(h: &Harness, label: &str) -> Vec<Violation> {
     }
     // The filesystem, provider and Inventory cannot be read atomically together. Re-read the
     // observable snapshots so a mixed-time result cannot pass; keep any violations already seen.
+    between();
     let local_after = acct.local.tree();
     let remote_after = acct.remote.tree(&acct.remote_root);
     let inventory_after = h.inventory(label);
@@ -358,8 +368,8 @@ pub(crate) fn check(h: &Harness, label: &str) -> Vec<Violation> {
         || inventory_after != inventory
         || private_after != private_before
     {
-        out.push(violation(
-            "observation-raced",
+        h.trace.finding(format!("[{label}] temporally incompatible observations; first local={local:?} remote={remote:?} inventory={inventory:?} private={private_before:?}; second local={local_after:?} remote={remote_after:?} inventory={inventory_after:?} private={private_after:?}; first violations retained={out:?}; cross-source conclusions inconclusive"));
+        retain_temporal_evidence(&mut out,
             format!(
                 "started_at_unix_ms={observation_started_at} finished_at_unix_ms={observation_finished_at} local_changed={} remote_changed={} inventory_changed={} private_entries_changed={}",
                 local_after != local,
@@ -367,9 +377,14 @@ pub(crate) fn check(h: &Harness, label: &str) -> Vec<Violation> {
                 inventory_after != inventory,
                 private_after != private_before
             ),
-        ));
+        );
     }
     out
+}
+
+/// A raced collection adds an inconclusive observation without erasing earlier evidence.
+fn retain_temporal_evidence(violations: &mut Vec<Violation>, detail: String) {
+    violations.push(violation("observation-raced", detail));
 }
 
 /// Counts of work already done, to prove later that monitoring produced none.
@@ -494,6 +509,31 @@ mod tests {
             stage_checkpointed: checkpointed,
             effect_verified: true,
         }
+    }
+
+    #[tokio::test]
+    async fn temporal_recollection_detects_change_and_preserves_first_violation() {
+        use crate::connection::harness::{Mode, Scenario, Seed};
+        let h = Scenario::new("diagnostic-race")
+            .account("a", Seed::new())
+            .launch(Mode::Plain)
+            .await;
+        h.converge("a").await;
+        h.stop("a").await;
+        h.local("a").write("changed.txt", b"first");
+        let observations = check_with_observation_boundary(&h, "a", || {
+            h.local("a").remove("changed.txt");
+        });
+        assert!(observations.iter().any(|v| v.invariant == "tree-equality"));
+        assert!(observations
+            .iter()
+            .any(|v| v.invariant == "observation-raced"));
+        assert!(check(&h, "a").is_empty());
+        let findings = h.trace.findings().join("\n");
+        assert!(findings.contains("first local="));
+        assert!(findings.contains("second local=[]"));
+        assert!(findings.contains("tree-equality"));
+        h.finish().await;
     }
 
     #[test]

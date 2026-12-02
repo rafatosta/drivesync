@@ -163,6 +163,7 @@ pub(crate) struct Harness {
     recorders: Vec<tokio::task::JoinHandle<()>>,
     started: Vec<(String, Mode)>,
     passed: bool,
+    reported: std::sync::atomic::AtomicBool,
     deadline: tokio::time::Instant,
     limit: Duration,
     stage: std::sync::Mutex<String>,
@@ -212,6 +213,11 @@ pub(crate) async fn run_isolated_trash_test(
     let filter = test_name
         .strip_prefix(concat!(env!("CARGO_CRATE_NAME"), "::"))
         .unwrap_or(test_name);
+    child_diagnostic(
+        &environment,
+        test_name,
+        "child initialization; completion not yet observed",
+    );
     let mut child = Command::new(std::env::current_exe().expect("test executable path"))
         .arg("--exact")
         .arg(filter)
@@ -221,17 +227,35 @@ pub(crate) async fn run_isolated_trash_test(
         .env("HOME", &home)
         .stdout(std::process::Stdio::piped())
         .spawn()
-        .expect("isolated trash scenario starts");
+        .unwrap_or_else(|error| {
+            child_diagnostic(
+                &environment,
+                test_name,
+                &format!("Harness infrastructure: child spawn failed: {error}"),
+            );
+            panic!(
+                "isolated scenario spawn failed: {error}; diagnostics: {}",
+                environment.display()
+            );
+        });
     let output = capture_child_output(&mut child);
     let status = supervise_child(&mut child, tokio::time::Instant::now() + SCENARIO_TIMEOUT)
         .await
         .unwrap_or_else(|reason| {
+            child_diagnostic(&environment, test_name, &reason);
             panic!(
                 "isolated scenario {test_name}: {reason}; diagnostics retained at {}",
                 environment.display()
             )
         });
     let output = output.join().expect("test output reader completes");
+    if !status.success() || !output.contains("test result: ok. 1 passed; 0 failed") {
+        child_diagnostic(
+            &environment,
+            test_name,
+            &format!("child status={status}; captured stdout:\n{output}"),
+        );
+    }
     assert_eq!(std::env::var_os("XDG_DATA_HOME"), xdg_before);
     assert_eq!(std::env::var_os("HOME"), home_before);
     if status.success() {
@@ -267,6 +291,11 @@ pub(crate) async fn run_parallel_isolated_trash_tests(test_name: &'static str) {
         let home = environment.join("home");
         std::fs::create_dir_all(&data_home).unwrap();
         std::fs::create_dir_all(&home).unwrap();
+        child_diagnostic(
+            &environment,
+            test_name,
+            "parallel child initialization; completion not yet observed",
+        );
         environments.push(environment);
         children.push(
             Command::new(&executable)
@@ -300,6 +329,9 @@ pub(crate) async fn run_parallel_isolated_trash_tests(test_name: &'static str) {
             }
         }
         if failed || tokio::time::Instant::now() >= deadline {
+            for environment in &environments {
+                child_diagnostic(environment, test_name, "Harness infrastructure: parallel child failed or group deadline expired; children killed and reaped");
+            }
             for (child, _) in &mut children {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -330,6 +362,13 @@ pub(crate) async fn run_parallel_isolated_trash_tests(test_name: &'static str) {
             );
         }
     }
+}
+
+/// The supervisor can fail before any child Harness exists.
+fn child_diagnostic(directory: &std::path::Path, scenario: &str, reason: &str) {
+    let diagnostics = directory.join("diagnostics");
+    let _ = std::fs::create_dir_all(&diagnostics);
+    let _ = std::fs::write(diagnostics.join("report.txt"), format!("scenario={scenario}\nexecution={}\nSupervisor observation at {:?}\n{reason}\nPartial report: child Engine evidence may be unavailable; inspect retained child directories.\n", directory.display(), std::time::SystemTime::now()));
 }
 
 fn assert_child_ran_test(output: &str, test_name: &str) {
@@ -392,15 +431,31 @@ impl Harness {
         );
         let directory = base().join(format!("{name}-{unique}"));
         std::fs::create_dir_all(&directory).unwrap();
+        let bootstrap = directory.join("diagnostics");
+        let _ = std::fs::create_dir_all(&bootstrap);
+        let _ = std::fs::write(bootstrap.join("report.txt"), format!("scenario={name} execution={unique} stage=initialization limit={limit:?} started={:?}\nPartial initialization diagnostic; Engine and accounts not yet available. See original panic for failure.\n", std::time::SystemTime::now()));
         let sim = DriveSim::start();
         let vault = Arc::new(FakeVault::default());
         let trace = Arc::new(report::Trace::default());
-        let engine = tokio::time::timeout_at(deadline, Self::open_engine(&directory, &sim, &vault))
-            .await
-            .unwrap_or_else(|_| {
-                panic!("scenario {name} exceeded its global deadline during Engine initialization")
-            })
-            .expect("Engine opens");
+        let engine = match tokio::time::timeout_at(
+            deadline,
+            Self::open_engine(&directory, &sim, &vault),
+        )
+        .await
+        {
+            Ok(Ok(engine)) => engine,
+            failure => {
+                let reason = match failure {
+                    Ok(Err(error)) => format!("Engine initialization failed: {error}"),
+                    _ => "global deadline expired during Engine initialization".into(),
+                };
+                let diagnostics = directory.join("diagnostics");
+                let _ = std::fs::create_dir_all(&diagnostics);
+                let _ = std::fs::write(diagnostics.join("report.txt"), format!("scenario={name} execution={unique} stage=initialization limit={limit:?}\n{reason}\nPartial evidence: Harness not yet constructed"));
+                panic!("{reason}; diagnostics: {}", diagnostics.display());
+            }
+        };
+        let _ = std::fs::remove_dir_all(&bootstrap);
         Self {
             name,
             unique,
@@ -413,6 +468,7 @@ impl Harness {
             recorders: Vec::new(),
             started: Vec::new(),
             passed: false,
+            reported: std::sync::atomic::AtomicBool::new(false),
             deadline,
             limit,
             stage: std::sync::Mutex::new("initialization".into()),
@@ -617,6 +673,12 @@ impl Harness {
                 .iter()
                 .map(|(p, b)| (p.as_str(), b.len()))
                 .collect::<Vec<_>>(),
+        ));
+        self.trace.action(format!(
+            "initial material[{label}]: local={:?}; remote={:?}; remote identities={:?}",
+            local.tree(),
+            remote.tree(&remote_root),
+            remote.index(&remote_root)
         ));
         self.accounts.push(Acct {
             label: label.into(),
@@ -1061,7 +1123,7 @@ impl Harness {
     pub fn verify(&self, label: &str) {
         let violations = self.violations(label);
         if !violations.is_empty() {
-            self.fail(&format!("invariants violated for {label}"));
+            self.fail(&format!("invariants violated for {label}: {violations:?}"));
         }
     }
     pub fn violations(&self, label: &str) -> Vec<Violation> {
@@ -1071,28 +1133,38 @@ impl Harness {
     /// Reads the account's persisted Inventory without going through the production open path,
     /// which prepares the schema with a write transaction and would contend with the Engine.
     pub fn inventory(&self, label: &str) -> Vec<crate::inventory::models::InventorySnapshot> {
+        self.try_inventory(label).unwrap_or_else(|error| {
+            self.fail(&format!("Inventory read failed for {label}: {error}"))
+        })
+    }
+
+    fn try_inventory(
+        &self,
+        label: &str,
+    ) -> Result<Vec<crate::inventory::models::InventorySnapshot>, String> {
         use sha2::{Digest, Sha256};
         let acct = self.acct(label);
         let scope = synchronization::root_id(&acct.request());
         let file = format!("{:x}.sqlite3", Sha256::digest(acct.account.id.0.as_bytes()));
         let path = self.engine.inner.synchronization_directory.join(file);
-        let Ok(connection) = rusqlite::Connection::open_with_flags(
-            &path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        ) else {
-            return Vec::new();
+        let read = || -> Result<_, Box<dyn std::error::Error>> {
+            let connection = rusqlite::Connection::open_with_flags(
+                &path,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )?;
+            connection.busy_timeout(Duration::from_millis(100))?;
+            let mut statement = connection.prepare("SELECT snapshot_json FROM inventory_items WHERE account_id = ?1 AND sync_root_id = ?2 ORDER BY record_id")?;
+            let rows = statement
+                .query_map(rusqlite::params![acct.account.id.0, scope.0], |row| {
+                    row.get::<_, String>(0)
+                })?;
+            let mut snapshots = Vec::new();
+            for row in rows {
+                snapshots.push(serde_json::from_str(&row?)?);
+            }
+            Ok(snapshots)
         };
-        connection.busy_timeout(Duration::from_secs(5)).unwrap();
-        let mut statement = connection
-            .prepare("SELECT snapshot_json FROM inventory_items WHERE account_id = ?1 AND sync_root_id = ?2 ORDER BY record_id")
-            .expect("inventory schema");
-        statement
-            .query_map(rusqlite::params![acct.account.id.0, scope.0], |row| {
-                row.get::<_, String>(0)
-            })
-            .expect("inventory query")
-            .map(|json| serde_json::from_str(&json.expect("row")).expect("snapshot decodes"))
-            .collect()
+        read().map_err(|error| format!("{}: {error}", path.display()))
     }
 
     pub fn status(&self, label: &str) -> Option<crate::SynchronizationStatus> {
@@ -1259,8 +1331,18 @@ impl Harness {
     }
 
     pub fn fail(&self, why: &str) -> ! {
+        let complete = report::persist(self, why);
         self.sim.clear_faults();
-        panic!("{}", report::render(self, why));
+        panic!(
+            "scenario {} failed: {}; full diagnostics: {}",
+            self.name,
+            if complete {
+                why.chars().take(400).collect::<String>()
+            } else {
+                why.to_owned()
+            },
+            self.directory.join("diagnostics").display()
+        );
     }
 
     /// Marks the scenario successful; the report is only produced for failures.
@@ -1296,10 +1378,21 @@ impl Harness {
 
 impl Drop for Harness {
     fn drop(&mut self) {
+        if !self.passed && !self.reported.load(Ordering::Relaxed) {
+            report::persist(
+                self,
+                if std::thread::panicking() {
+                    "scenario panic or direct assertion; original panic remains authoritative"
+                } else {
+                    "scenario abandoned without finish"
+                },
+            );
+        }
+        self.sim.clear_faults();
         for handle in self.recorders.drain(..) {
             handle.abort();
         }
-        if self.passed || !std::thread::panicking() {
+        if self.passed {
             let _ = std::fs::remove_dir_all(&self.directory);
         }
     }

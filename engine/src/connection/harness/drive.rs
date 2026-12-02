@@ -260,6 +260,7 @@ struct Inner {
     rules: Vec<Rule>,
     gates: Vec<Arc<Gate>>,
     log: Vec<Logged>,
+    diagnostics: Vec<Value>,
     unavailable: Vec<String>,
     base: String,
     next_session: u64,
@@ -290,6 +291,7 @@ impl DriveSim {
                 rules: Vec::new(),
                 gates: Vec::new(),
                 log: Vec::new(),
+                diagnostics: Vec::new(),
                 unavailable: Vec::new(),
                 base: base.clone(),
                 next_session: 0,
@@ -396,6 +398,28 @@ impl DriveSim {
         drop(inner);
         self.activity.send_modify(|n| *n += 1);
     }
+    /// Barrier state sampled before failure cleanup releases provider threads.
+    pub fn barriers(&self) -> Vec<(usize, bool)> {
+        self.inner
+            .lock()
+            .unwrap()
+            .gates
+            .iter()
+            .map(|gate| (gate.arrivals(), gate.is_released()))
+            .collect()
+    }
+    pub fn diagnostics(&self) -> Vec<Value> {
+        self.inner.lock().unwrap().diagnostics.clone()
+    }
+    fn diagnostic(&self, request: u64, phase: &str) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.causal_seq += 1;
+        let marker = inner.causal_seq;
+        let at_ms = inner.started.elapsed().as_millis();
+        inner
+            .diagnostics
+            .push(json!({"marker": marker, "request": request, "phase": phase, "at_ms": at_ms}));
+    }
     pub fn log(&self) -> Vec<Logged> {
         self.inner.lock().unwrap().log.clone()
     }
@@ -446,6 +470,7 @@ impl DriveSim {
                 }
                 fault
             });
+            inner.diagnostics.push(json!({"marker": started_causal, "request": started_causal, "phase": "request started", "account": subject, "endpoint": format!("{endpoint:?}"), "method": request.method, "file_id": file_id, "fault": fault.as_ref().map(|f| match f { Fault::Status(_) => "status", Fault::Drop => "drop", Fault::DropAfterApply => "drop-after-apply", Fault::Truncate(_) => "truncate", Fault::Delay(_) => "delay", Fault::Hold(_) => "hold", Fault::HoldAfterApply(_) => "hold-after-apply" })}));
             (fault, started_causal)
         };
         let mut label = None;
@@ -486,8 +511,12 @@ impl DriveSim {
         let (reply, observed_revision) = if let Some(reply) = reply {
             (reply, None)
         } else {
-            self.handle(&request, subject.as_deref(), endpoint)
+            self.handle(&request, subject.as_deref(), endpoint, started_causal)
         };
+        self.diagnostic(
+            started_causal,
+            "request processed; consult mutation journal for actual effects",
+        );
         match after {
             Some(Fault::DropAfterApply) => {
                 self.record(
@@ -520,7 +549,15 @@ impl DriveSim {
                 observed_revision,
             },
         );
-        reply.write(&mut stream, truncate);
+        let written = reply.write(&mut stream, truncate);
+        self.diagnostic(
+            started_causal,
+            if written {
+                "response written to socket; Engine receipt unproven"
+            } else {
+                "response socket write failed; delivery unconfirmed"
+            },
+        );
     }
 
     fn record(&self, request: &Request, result: RequestResult) {
@@ -534,7 +571,7 @@ impl DriveSim {
                 .query
                 .iter()
                 .filter(|(k, _)| k != "fields")
-                .map(|(k, v)| format!("{k}={v}"))
+                .map(|(k, _)| format!("{k}=<omitted>"))
                 .collect();
             format!("{}?{}", request.path, q.join("&"))
         };
@@ -561,6 +598,7 @@ impl DriveSim {
         request: &Request,
         subject: Option<&str>,
         endpoint: Endpoint,
+        started_causal: u64,
     ) -> (Reply, Option<u64>) {
         if endpoint == Endpoint::Token {
             return (token(request), None);
@@ -593,7 +631,12 @@ impl DriveSim {
         let observed_revision = (endpoint == Endpoint::Changes).then_some(drive.seq);
         let reply = route(drive, request, endpoint, &base, session_id);
         let applied = std::mem::take(&mut drive.scratch);
+        let effects: Vec<_> = applied.iter().map(|effect| format!("{effect:?}")).collect();
+        let revision = drive.seq;
         drive.by_api.extend(applied);
+        inner.causal_seq += 1;
+        let marker = inner.causal_seq;
+        inner.diagnostics.push(json!({"marker": marker, "request": started_causal, "phase": "provider effects observed under state lock", "effects": effects, "revision": revision, "observed_feed_revision": observed_revision}));
         (reply, observed_revision)
     }
 }
@@ -1290,7 +1333,7 @@ impl Reply {
             json!({"error": {"code": status, "message": "simulated"}}),
         )
     }
-    fn write(self, stream: &mut TcpStream, truncate: Option<usize>) {
+    fn write(self, stream: &mut TcpStream, truncate: Option<usize>) -> bool {
         let mut head = format!(
             "HTTP/1.1 {} X\r\nConnection: close\r\nContent-Length: {}\r\n",
             self.status,
@@ -1301,9 +1344,12 @@ impl Reply {
         }
         head.push_str("\r\n");
         let body = truncate.map_or(&self.body[..], |n| &self.body[..n.min(self.body.len())]);
-        let _ = stream.write_all(head.as_bytes());
-        let _ = stream.write_all(body);
+        let written = stream
+            .write_all(head.as_bytes())
+            .and_then(|()| stream.write_all(body))
+            .is_ok();
         let _ = stream.shutdown(Shutdown::Both);
+        written
     }
 }
 
@@ -1425,14 +1471,18 @@ impl Remote {
     }
     fn with_marked<T>(&self, f: impl FnOnce(&mut Drive) -> T) -> (T, u64) {
         let mut inner = self.sim.inner.lock().unwrap();
-        let out = {
+        let (out, changed, revision) = {
             let drive = inner.drives.get_mut(&self.subject).expect("account exists");
+            let before = drive.seq;
             let out = f(drive);
             drive.scratch.clear();
-            out
+            (out, before != drive.seq, drive.seq)
         };
         inner.causal_seq += 1;
         let marker = inner.causal_seq;
+        if changed {
+            inner.diagnostics.push(json!({"marker": marker, "phase": "remote mutation committed", "account": self.subject, "revision": revision}));
+        }
         drop(inner);
         self.sim.activity.send_modify(|n| *n += 1);
         (out, marker)

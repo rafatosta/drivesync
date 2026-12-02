@@ -118,8 +118,8 @@ the most recently recorded Harness stage.
 
 Trash child processes are polled with `try_wait`; the supervisor kills and reaps a child at its deadline. Parallel
 children are polled together and all are killed/reaped if one fails or the group deadline expires. On scenario
-failure, injected `Gate`s are released before the diagnostic report is rendered, so provider threads controlled by
-the Harness can unwind. Successful `finish` stops workers under a finite shutdown cap before removing scenario data.
+failure, barrier state and diagnostics are persisted before injected `Gate`s are released, so provider threads controlled by
+the Harness can unwind without erasing the original barrier evidence. Successful `finish` stops workers under a finite shutdown cap before removing scenario data.
 These controls bound Harness-owned waits and subprocesses while preserving the scenario directory and provider log
 on failure.
 
@@ -228,9 +228,9 @@ cargo test -p drivesync-engine --lib --offline harness
 cargo test -p drivesync-engine --lib --offline harness::scenarios::known_issues -- --ignored   # reproduce findings
 ```
 
-A passing run is silent. A failing one prints: scenario script (initial state and actions), engine findings, the
-observed activity with timestamps, final local and remote trees, published status and view, Inventory rows with
-operation states, provider mutations made by the Engine, violated invariants and the provider request log.
+A passing run is silent. A failing one prints a bounded failure message and the diagnostics directory.
+The files retain the scenario script, findings, observed activity, material trees, public views, full Inventory
+snapshots, provider mutations, invariant evidence and request lifecycle records.
 
 ## Writing a scenario
 
@@ -322,3 +322,114 @@ Fix F1/F3 at the audit/view layer (the proof must account for in-flight operatio
 unsynchronized differences); define clearing of pending entries for vanished paths (F4); decide whether tombstoned
 children block folder trash (F2) and how an unprovable lost upload start is resolved (F5); run the scenarios
 repeatedly under CPU load. Autonomous poll scenarios now cover the unaided 15 s monitoring path.
+
+## Failure diagnostics (item 7)
+
+`report.rs` remains the single reporting implementation. A failure writes
+`<scenario-directory>/diagnostics/report.txt` and `timeline.json`. The terminal prints the
+scenario and directory rather than the complete evidence. Execution identity includes the process and
+scenario counter beneath a timestamped process directory, including for parallel scenarios.
+
+The text starts with the original reason, deadline, remaining time, stage and preliminary category.
+It then includes the scenario script and initial material hashes/remote identities, findings, the last
+400 public observations (with an explicit discarded-observation count), and per-account material,
+private staging, public and persisted evidence. Full SHA-256 values are retained. Inventory snapshots
+include baseline identities, revisions, conflicts and every operation's state, recovery journal and
+applied-effect evidence; historical Failed/Confirmed entries are not treated as unresolved work.
+Inventory diagnostics use a read-only SQLite connection with a 100 ms busy timeout. A failed read is
+an explicit collection error, never an empty successful Inventory observation.
+
+The global public view and complete account view include the contract's available sessions, revisions,
+state dimensions, actions, steps, progress, recent outcomes and audit horizon. These are separate
+latest-value observations, not an atomic global/account capture or a lossless subscription history.
+No additional asynchronous audit is requested during failure handling.
+
+`timeline.json` contains the script, bounded Harness observation stream, complete provider request
+records and provider lifecycle markers. Provider markers share the simulator's existing causal domain:
+request entry, processing, socket-write completion/failure and committed remote mutations. A request
+held before processing is still visible, including the selected injected fault. A request held after
+processing has no response-write event until released. Actual effects are evidenced separately by the
+provider mutation journal, remote material and Inventory. A successful socket write is explicitly not
+proof of Engine receipt. Query values are omitted; headers, OAuth payloads, credentials and binary
+contents are not collected. Event order across independent Harness/provider sources is not inferred
+from wall-clock timestamps. Gate arrival/release state is captured before failure cleanup.
+
+Classification is deliberately conservative: invariant violation, timeout, Inventory collection failure
+or undetermined cause. Named invariants and collection errors supply more specific associated evidence.
+Findings are observations for investigation, not automatic attribution to Engine or F1–F5. The known
+issue reproductions remain unchanged: F1/F3 can be compared against actions, status and Inventory;
+F2 against descendant records and trash operations; F4 against published pending paths and material;
+F5 against request phases, mutations and unconfirmed/recovery records. F4 is still probabilistic.
+
+### Temporal evidence
+
+The invariant audit retains its first violations and re-reads local, remote, private and Inventory
+state once. On change it records both samples and retained violations as a finding, and adds
+`observation-raced`. It never loops until a favorable sample. The report independently retains its
+first samples, performs one boundary re-read and records which sources changed. Stability across
+these boundaries is useful evidence, not proof of atomicity or absence of an ABA change. Cross-source
+conclusions during change are explicitly inconclusive; earlier violations are not removed.
+The item 5 caveat is therefore exposed with evidence, rather than resolved by artificial atomicity.
+
+### Preservation and investigation
+
+Explicit `Harness::fail` persists before releasing gates. `Drop` synchronously performs best-effort
+reporting for direct assertions, panics and abandonment without `finish`, before account/provider
+resources are destroyed. It installs no global panic hook and starts no asynchronous shutdown.
+A per-Harness flag prevents recursive or duplicate reporting. A minimal initialization diagnostic is
+written before constructing the simulator/Engine, and removed after successful construction.
+A minimal original-reason report is written before fallible collection; the completed report replaces
+it using a sibling file and rename. A collection panic or I/O error cannot replace the original
+scenario panic. Successful `finish` retains the existing cleanup policy. Unfinished scenarios retain
+all original data; files are not copied into a second diagnostic tree.
+
+1. Open the terminal's `diagnostics` directory and read the original failure and stage first.
+2. Compare material hashes and remote identities with initial setup and scenario assertions.
+3. Match unresolved Inventory operations, recovery paths and effect verification to public actions
+   and the published audit horizon. Keep historical operations separate.
+4. Follow `started_causal` and request identifiers in `timeline.json`; check fault and barrier state,
+   actual mutation evidence and whether any socket response was written.
+5. Check `observation-raced` and boundary differences before drawing cross-source conclusions.
+
+For example, `diagnostic-assertion` records a direct assertion while the Rust test runner retains the
+original assertion message. `diagnostic-barrier` records `[(0, false)]` before release. The
+`diagnostic-unconfirmed` fixture observes a processed upload at a response barrier and verifies its
+Inventory operation and provider fault markers. Diagnostic fixtures catch controlled failures so
+regular tests pass; they remove their own artifacts after inspection.
+
+### Collection limits
+
+Account collection has a two-second admission budget; later accounts are explicitly skipped once it
+expires. This is not preemption of an already running synchronous filesystem/SQLite call. The
+existing lifecycle, condition and child-process deadlines remain unchanged. Abort, SIGKILL, exhausted
+memory, failure before a writable directory exists and poisoned simulator locks cannot guarantee a
+complete report. A direct assertion's original payload remains in test-runner output: `Drop` cannot
+recover it without a global hook. Child supervisors write partial reports before spawning and on spawn, exit-status or deadline failures;
+a forcibly killed child may only leave the initialization or already written report. A removed/replaced
+test executable can still prevent `current_exe()` from being spawned; do not recompile test binaries while
+a suite with child scenarios is running. This is an infrastructure failure, not Engine evidence.
+
+There is no universal expected-state or pseudo-random-seed ledger: scenario assertions and explicit
+`bytes(seed, length)` calls remain the oracle. Initial files now have material hashes, but local edits
+outside Harness methods have no invented causal markers. Text evidence is failure-only; initial
+hash capture and small provider phase records add bounded work on successful runs. Remote reads do not
+produce mutation events; a mutation event requires an actual feed-revision change. Provider history
+is retained for the scenario and is not globally bounded; the text limits its request summary to 60
+entries while JSON retains the full request evidence. Large Inventory/material trees can still make
+files large. These limits are explicit investigation constraints, not approvals of inconclusive runs.
+
+### Item 7 validation
+
+GNOME SDK 50 with its Rust extension: formatting, workspace/all-target Clippy with warnings denied,
+workspace tests, private-item rustdoc, doctests and whitespace checks passed. The final Harness run
+passed 96 tests with five unchanged known-issue reproductions ignored, both serially (262.53 s) and
+with eight test threads (47.49 s). This includes invariants, isolation, deadlines, concurrency and
+public-contract coverage. Eleven reporting fixtures passed in five parallel repetitions, each taking
+0.24–0.25 s; the deterministic temporal boundary fixture also passed. The existing ignored F1 and F3
+assertions were run separately and failed as expected, producing complete retained reports and causal
+JSON. No F1–F5 assertion or production implementation was changed.
+
+These are suite durations, not an isolated overhead benchmark against the parent commit. The change
+adds initial hashes, small provider phase records and failure-only rendering; it adds no Engine polling
+or retry delay. The first overlapping build/serial validation exposed the replaced-executable child
+spawn limitation described above; the final validation ran without concurrent recompilation and passed.
