@@ -18,6 +18,12 @@ msgstr "Início"
 msgid "My accounts"
 msgstr "Minhas contas"
 
+msgid "Folder in Drive"
+msgstr "Pasta no Drive"
+
+msgid "Folder on this computer"
+msgstr "Pasta neste computador"
+
 msgid "No accounts are linked."
 msgstr "Nenhuma conta vinculada."
 
@@ -165,14 +171,6 @@ msgstr "Identidade"
 #: src/features/dashboard/components/account_actions.rs:54
 msgid "Configure account"
 msgstr "Configurar conta"
-
-#: src/features/dashboard/components/account_actions.rs:45
-msgid "Open local folder"
-msgstr "Abrir pasta local"
-
-#: src/features/dashboard/components/account_actions.rs:49
-msgid "Open Google Drive folder"
-msgstr "Abrir pasta no Google Drive"
 
 #: src/features/dashboard/components/account_actions.rs:63
 msgid "Sign Out"

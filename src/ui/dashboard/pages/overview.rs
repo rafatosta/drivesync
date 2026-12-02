@@ -1,6 +1,7 @@
 //! Account dashboard for browsing saved local and remote folder choices.
 use super::sidebar::AccountSidebar;
 use crate::application::Context;
+use crate::ui::components::folder_shortcuts::FolderShortcuts;
 use adw::{gtk, prelude::*};
 use drivesync_engine::{Account, ListAccountsRequest};
 use gettextrs::gettext;
@@ -181,8 +182,12 @@ fn build_with_accounts(
             }
         }
     });
+    let folder_shortcuts = FolderShortcuts::new();
+    let account_page = gtk::Box::new(gtk::Orientation::Vertical, 24);
+    account_page.append(&folder_shortcuts.widget);
+    account_page.append(&synchronization.widget);
     pages.add_named(&home.widget, Some("home"));
-    pages.add_named(&synchronization.widget, Some("account"));
+    pages.add_named(&account_page, Some("account"));
     pages.set_visible_child_name("home");
     let dashboard = adw::Clamp::builder()
         .margin_top(24)
@@ -206,7 +211,9 @@ fn build_with_accounts(
         let navigation = navigation.downgrade();
         let title = title.downgrade();
         let pages = pages.downgrade();
+        let folder_shortcuts = folder_shortcuts.clone();
         move |account: Option<&Account>| {
+            folder_shortcuts.set_account(account);
             if let Some(navigation) = navigation.upgrade() {
                 synchronization.select(&context, &navigation, account);
             }

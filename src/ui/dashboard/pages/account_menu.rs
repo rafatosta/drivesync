@@ -1,4 +1,4 @@
-//! Account-bound folder shortcuts and confirmed session removal.
+//! Account configuration and confirmed session removal.
 use crate::application::{accounts::DisconnectEvent, Context};
 use adw::{gtk, prelude::*};
 use drivesync_engine::Account;
@@ -16,8 +16,6 @@ pub(super) fn build(
     let menu = gio::Menu::new();
     for (label, action) in [
         (gettext("Configure folders"), "configure"),
-        (gettext("Open local folder"), "local"),
-        (gettext("Open Google Drive folder"), "remote"),
         (gettext("Sign Out"), "sign-out"),
     ] {
         menu.append(Some(&label), Some(&format!("account-menu.{action}")));
@@ -49,48 +47,6 @@ pub(super) fn build(
         });
     }
     group.add_action(&configure);
-    for (name, local) in [("local", true), ("remote", false)] {
-        let action = gio::SimpleAction::new(name, None);
-        if !local {
-            action.set_enabled(account.provider.0 == "google");
-        }
-        let id = account.id.clone();
-        let feedback = feedback.clone();
-        let button = button.downgrade();
-        action.connect_activate(move |_, _| {
-            let Some(button) = button.upgrade().filter(|button| button.is_sensitive()) else {
-                return;
-            };
-            let parent = button.root().and_downcast::<gtk::Window>();
-            button.set_sensitive(false);
-            let button = button.downgrade();
-            let id = id.clone();
-            let feedback = feedback.clone();
-            glib::spawn_future_local(async move {
-                let result = async {
-                    let config = crate::services::configuration::load(&id).await
-                        .map_err(|_| gettext("Saved configuration could not be read. Your account has been preserved."))?
-                        .ok_or_else(|| gettext("The configuration is incomplete."))?;
-                    if local {
-                        // Retain the saved portal grant rather than substituting its display path.
-                        gtk::FileLauncher::new(Some(&gio::File::for_uri(&config.local_uri)))
-                            .launch_future(parent.as_ref()).await
-                    } else {
-                        let id = glib::uri_escape_string(&config.remote_id, None::<&str>, false);
-                        gtk::UriLauncher::new(&format!("https://drive.google.com/drive/folders/{id}"))
-                            .launch_future(parent.as_ref()).await
-                    }.map_err(|error| error.to_string())
-                }.await;
-                if let Some(button) = button.upgrade() {
-                    button.set_sensitive(true);
-                }
-                if let Some(feedback) = feedback.upgrade() {
-                    feedback.set_label(&result.err().unwrap_or_default());
-                }
-            });
-        });
-        group.add_action(&action);
-    }
     let action = gio::SimpleAction::new("sign-out", None);
     let weak_button = button.downgrade();
     let context = context.clone();

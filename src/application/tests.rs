@@ -79,7 +79,7 @@ fn account_only_layout_and_initial_name_editor() {
     .downcast::<gtk::MenuButton>()
     .unwrap();
     let model = second_menu.menu_model().unwrap();
-    let actions = ["configure", "local", "remote", "sign-out"];
+    let actions = ["configure", "sign-out"];
     assert_eq!(model.n_items(), actions.len() as i32);
     for (index, action) in actions.iter().enumerate() {
         assert_eq!(
