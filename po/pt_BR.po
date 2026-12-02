@@ -2268,6 +2268,30 @@ msgstr "Atividade em andamento"
 msgid "Synchronization activities"
 msgstr "Atividades de sincronização"
 
+msgid "Synchronization operations"
+msgstr "Operações de sincronização"
+
+msgid "Transfer progress"
+msgstr "Progresso da transferência"
+
+msgid "Verifying integrity"
+msgstr "Verificando integridade"
+
+msgid "Hashing file"
+msgstr "Calculando resumo do arquivo"
+
+msgid "Applying change"
+msgstr "Aplicando alteração"
+
+msgid "Publishing"
+msgstr "Publicando"
+
+msgid "Saving information"
+msgstr "Salvando informações"
+
+msgid "Confirming change"
+msgstr "Confirmando alteração"
+
 msgid "Local files"
 msgstr "Arquivos locais"
 

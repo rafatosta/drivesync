@@ -4,7 +4,7 @@ use crate::{
     ui::dashboard::sync::{
         health::SyncHealthCard,
         health_adapter,
-        public::{AccountStatus, ActivitiesTracker, SyncActivitiesGroup},
+        public::{operations_adapter, ActivitiesTracker, SyncActivitiesGroup, SyncOperationsList},
     },
 };
 use adw::{gtk, prelude::*};
@@ -13,6 +13,10 @@ use std::{
     cell::{Cell, RefCell},
     rc::Rc,
 };
+
+fn update_problem_indicator(button: &gtk::Button, state: &drivesync_engine::sync_view::State) {
+    button.set_visible(state.attention.has_problem());
+}
 
 /// Aborts a detached GLib future when its last UI owner is destroyed, even before realization.
 #[derive(Default)]
@@ -40,7 +44,7 @@ impl Drop for SubscriptionTask {
 pub(super) struct SynchronizationView {
     pub widget: gtk::Box,
     pub problem_indicator: gtk::Button,
-    card: AccountStatus,
+    operations: SyncOperationsList,
     health: SyncHealthCard,
     activities: SyncActivitiesGroup,
     activity_data: Rc<RefCell<ActivitiesTracker>>,
@@ -55,11 +59,21 @@ pub(super) struct SynchronizationView {
 }
 impl SynchronizationView {
     pub fn new(global_activity_data: Rc<RefCell<ActivitiesTracker>>) -> Self {
-        let card = AccountStatus::new();
+        let operations = SyncOperationsList::new();
+        let problem_indicator = gtk::Button::builder()
+            .icon_name("dialog-warning-symbolic")
+            .css_classes(["flat", "warning"])
+            .build();
+        problem_indicator.set_widget_name("dashboard-sync-problems");
+        problem_indicator.set_tooltip_text(Some(&gettextrs::gettext("Attention required")));
+        problem_indicator.update_property(&[gtk::accessible::Property::Label(
+            &gettextrs::gettext("Attention required"),
+        )]);
+        problem_indicator.set_visible(false);
         let health = SyncHealthCard::new();
         let activities = SyncActivitiesGroup::new();
         health.connect_activated({
-            let details = card.details.downgrade();
+            let details = problem_indicator.downgrade();
             move |_| {
                 if let Some(details) = details.upgrade() {
                     details.emit_clicked();
@@ -69,12 +83,12 @@ impl SynchronizationView {
         let widget = gtk::Box::new(gtk::Orientation::Vertical, 24);
         widget.append(&health.widget);
         widget.append(&activities.widget);
-        widget.append(&card.widget);
+        widget.append(&operations.widget);
         widget.set_visible(false);
         Self {
             widget,
-            problem_indicator: card.problem_indicator.clone(),
-            card,
+            problem_indicator,
+            operations,
             health,
             activities,
             activity_data: Rc::default(),
@@ -95,13 +109,14 @@ impl SynchronizationView {
         account: Option<&Account>,
     ) {
         self.problem_indicator.set_visible(false);
+        self.operations.clear();
         self.generation.set(self.generation.get().wrapping_add(1));
         self.history_task.abort();
         self.history.clear();
         self.task.abort();
         self.detail.abort();
         if let Some(id) = self.handler.take() {
-            self.card.details.disconnect(id);
+            self.problem_indicator.disconnect(id);
         }
         let Some((account, engine)) = account.cloned().zip(context.engine.borrow().clone()) else {
             self.widget.set_visible(false);
@@ -139,7 +154,7 @@ impl SynchronizationView {
                 }
             }));
         self.handler
-            .replace(Some(self.card.details.connect_clicked({
+            .replace(Some(self.problem_indicator.connect_clicked({
                 let nav = navigation.downgrade();
                 let engine = engine.clone();
                 let account = account.clone();
@@ -171,7 +186,9 @@ impl SynchronizationView {
                 }
             })));
         let initial = cursor.current();
-        self.card.update(&initial);
+        update_problem_indicator(&self.problem_indicator, &initial.state);
+        self.operations
+            .update(operations_adapter::account(&initial, None));
         self.activity_data.borrow_mut().account(&initial);
         self.activities.update(
             &self
@@ -181,7 +198,8 @@ impl SynchronizationView {
         );
         self.health.update(health_adapter::account(&initial));
         self.widget.set_visible(true);
-        let card = self.card.clone();
+        let problem_indicator = self.problem_indicator.clone();
+        let operations = self.operations.clone();
         let health = self.health.clone();
         let activities = self.activities.clone();
         let activity_data = self.activity_data.clone();
@@ -210,7 +228,8 @@ impl SynchronizationView {
                     cached.replace(entries);
                 }
                 let Some(next) = cursor.changed().await else {
-                    card.problem_indicator.set_visible(false);
+                    problem_indicator.set_visible(false);
+                    operations.clear();
                     if let Some(widget) = widget.upgrade() {
                         widget.set_visible(false);
                     }
@@ -219,7 +238,8 @@ impl SynchronizationView {
                 if generation != generations.get() || widget.upgrade().is_none() {
                     break;
                 }
-                card.update(&next);
+                update_problem_indicator(&problem_indicator, &next.state);
+                operations.update(operations_adapter::account(&next, None));
                 activity_data.borrow_mut().account(&next);
                 activities.update(
                     &activity_data

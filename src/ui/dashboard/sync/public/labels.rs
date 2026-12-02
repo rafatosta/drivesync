@@ -1,20 +1,5 @@
 use drivesync_engine::sync_view::*;
 use gettextrs::gettext;
-pub(super) fn summary(value: Summary) -> String {
-    gettext(match value {
-        Summary::NotStarted => "Synchronization not started",
-        Summary::Starting => "Preparing synchronization",
-        Summary::Synchronizing => "Synchronizing",
-        Summary::Checking => "Checking for changes",
-        Summary::Waiting => "Waiting",
-        Summary::NeedsAttention => "Attention required",
-        Summary::Synchronized => "Synchronized",
-        Summary::Unverified => "Synchronization unverified",
-        Summary::Stopping => "Stopping synchronization",
-        Summary::Stopped => "Synchronization stopped",
-        Summary::Unavailable => "Please wait",
-    })
-}
 pub(super) fn action(value: ActionKind) -> String {
     gettext(match value {
         ActionKind::Prepare => "Preparing synchronization",

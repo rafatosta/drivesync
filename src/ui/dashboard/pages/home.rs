@@ -6,7 +6,7 @@ use crate::{
         account_health::AccountHealthList,
         health::{SyncHealth, SyncHealthCard},
         health_adapter,
-        public::{ActivitiesTracker, SyncActivitiesGroup},
+        public::{operations_adapter, ActivitiesTracker, SyncActivitiesGroup, SyncOperationsList},
     },
 };
 use adw::{gtk, prelude::*};
@@ -33,6 +33,8 @@ pub(super) fn build(
     content.append(&card.widget);
     let activities = Rc::new(SyncActivitiesGroup::new());
     content.append(&activities.widget);
+    let operations = Rc::new(SyncOperationsList::new());
+    content.append(&operations.widget);
     let list = AccountHealthList::new(navigate);
     content.append(&list.widget);
     let roster = Rc::new(RefCell::new(None::<Vec<Account>>));
@@ -42,11 +44,15 @@ pub(super) fn build(
         let roster = roster.clone();
         let latest = latest.clone();
         let update_list = update_list.clone();
+        let operations = operations.clone();
         move |accounts| {
             update_list(health_adapter::accounts(
                 &accounts,
                 latest.borrow().as_deref(),
             ));
+            if let Some(view) = latest.borrow().as_deref() {
+                operations.update(operations_adapter::global(view, &accounts));
+            }
             *roster.borrow_mut() = Some(accounts);
         }
     });
@@ -73,12 +79,17 @@ pub(super) fn build(
         let current = cursor.current();
         card.update(health_adapter::global(&current));
         activities.update(&activity_data.borrow_mut().global(&current));
+        operations.update(operations_adapter::global(
+            &current,
+            roster.borrow().as_deref().unwrap_or(&[]),
+        ));
         *latest.borrow_mut() = Some(current.clone());
         let mut ids: Vec<_> = current.accounts.keys().cloned().collect();
         let update = card.weak_updater();
         let navigation = navigation.downgrade();
         let task = Rc::new(SubscriptionTask::default());
         let weak_activities = Rc::downgrade(&activities);
+        let weak_operations = Rc::downgrade(&operations);
         task.set(gtk::glib::spawn_future_local(async move {
             while let Some(view) = cursor.changed().await {
                 if !update(health_adapter::global(&view)) {
@@ -88,6 +99,12 @@ pub(super) fn build(
                     return;
                 };
                 activities.update(&activity_data.borrow_mut().global(&view));
+                if let Some(operations) = weak_operations.upgrade() {
+                    operations.update(operations_adapter::global(
+                        &view,
+                        roster.borrow().as_deref().unwrap_or(&[]),
+                    ));
+                }
                 let next_ids: Vec<_> = view.accounts.keys().cloned().collect();
                 if ids != next_ids {
                     ids = next_ids;
@@ -109,6 +126,9 @@ pub(super) fn build(
             if let Some(activities) = weak_activities.upgrade() {
                 activities.update(&Default::default());
             }
+            if let Some(operations) = weak_operations.upgrade() {
+                operations.clear();
+            }
             *latest.borrow_mut() = None;
             if let Some(accounts) = roster.borrow().as_ref() {
                 update_list(health_adapter::accounts(accounts, None));
@@ -118,6 +138,7 @@ pub(super) fn build(
         content.connect_visible_notify(move |_| {
             let _ = &task;
             let _ = &activities;
+            let _ = &operations;
         });
     } else {
         card.widget.set_visible(false);
