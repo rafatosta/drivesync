@@ -2265,6 +2265,43 @@ msgstr[1] "{count} itens verificados"
 msgid "Activity in progress"
 msgstr "Atividade em andamento"
 
+msgid "Synchronization activities"
+msgstr "Atividades de sincronização"
+
+msgid "Local files"
+msgstr "Arquivos locais"
+
+msgid "Remote files"
+msgstr "Arquivos remotos"
+
+msgid "Change analysis"
+msgstr "Análise de alterações"
+
+msgid "Information unavailable"
+msgstr "Informação indisponível"
+
+msgid "Waiting for activity information"
+msgstr "Aguardando informações da atividade"
+
+msgid "Activity completed"
+msgstr "Atividade concluída"
+
+msgid "Activity interrupted or blocked"
+msgstr "Atividade interrompida ou impedida"
+
+msgid "Partial: {count}"
+msgstr "Parcial: {count}"
+
+msgid "{count} item visited"
+msgid_plural "{count} items visited"
+msgstr[0] "{count} item visitado"
+msgstr[1] "{count} itens visitados"
+
+msgid "{count} item processed"
+msgid_plural "{count} items processed"
+msgstr[0] "{count} item processado"
+msgstr[1] "{count} itens processados"
+
 msgid "Waiting for activity"
 msgstr "Aguardando atividade"
 

@@ -6,6 +6,7 @@ use crate::{
         account_health::AccountHealthList,
         health::{SyncHealth, SyncHealthCard},
         health_adapter,
+        public::{ActivitiesTracker, SyncActivitiesGroup},
     },
 };
 use adw::{gtk, prelude::*};
@@ -29,6 +30,9 @@ pub(super) fn build(
     let card = SyncHealthCard::new();
     card.update(SyncHealth::NeedsAttention);
     content.append(&card.widget);
+    let activities = Rc::new(SyncActivitiesGroup::new());
+    content.append(&activities.widget);
+    let activity_data = Rc::new(RefCell::new(ActivitiesTracker::default()));
     let list = AccountHealthList::new(navigate);
     content.append(&list.widget);
     let roster = Rc::new(RefCell::new(None::<Vec<Account>>));
@@ -68,16 +72,22 @@ pub(super) fn build(
         let mut cursor = engine.subscribe_synchronization_view();
         let current = cursor.current();
         card.update(health_adapter::global(&current));
+        activities.update(&activity_data.borrow_mut().global(&current));
         *latest.borrow_mut() = Some(current.clone());
         let mut ids: Vec<_> = current.accounts.keys().cloned().collect();
         let update = card.weak_updater();
         let navigation = navigation.downgrade();
         let task = Rc::new(SubscriptionTask::default());
+        let weak_activities = Rc::downgrade(&activities);
         task.set(gtk::glib::spawn_future_local(async move {
             while let Some(view) = cursor.changed().await {
                 if !update(health_adapter::global(&view)) {
                     return;
                 }
+                let Some(activities) = weak_activities.upgrade() else {
+                    return;
+                };
+                activities.update(&activity_data.borrow_mut().global(&view));
                 let next_ids: Vec<_> = view.accounts.keys().cloned().collect();
                 if ids != next_ids {
                     ids = next_ids;
@@ -96,6 +106,9 @@ pub(super) fn build(
                 }
             }
             update(SyncHealth::NeedsAttention);
+            if let Some(activities) = weak_activities.upgrade() {
+                activities.update(&Default::default());
+            }
             *latest.borrow_mut() = None;
             if let Some(accounts) = roster.borrow().as_ref() {
                 update_list(health_adapter::accounts(accounts, None));
@@ -104,6 +117,7 @@ pub(super) fn build(
         // The signal owns the task; the future itself only holds weak widget references.
         content.connect_visible_notify(move |_| {
             let _ = &task;
+            let _ = &activities;
         });
     } else {
         card.widget.set_visible(false);

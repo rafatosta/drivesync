@@ -1,7 +1,11 @@
 //! One account cursor follows the shared page.
 use crate::{
     application::Context,
-    ui::dashboard::sync::{health::SyncHealthCard, health_adapter, public::AccountStatus},
+    ui::dashboard::sync::{
+        health::SyncHealthCard,
+        health_adapter,
+        public::{AccountStatus, ActivitiesTracker, SyncActivitiesGroup},
+    },
 };
 use adw::{gtk, prelude::*};
 use drivesync_engine::Account;
@@ -38,6 +42,8 @@ pub(super) struct SynchronizationView {
     pub problem_indicator: gtk::Button,
     card: AccountStatus,
     health: SyncHealthCard,
+    activities: SyncActivitiesGroup,
+    activity_data: Rc<RefCell<ActivitiesTracker>>,
     pub history: crate::ui::dashboard::sync::recent_activity::RecentActivityList,
     pub history_visible: Rc<Cell<bool>>,
     history_task: Rc<SubscriptionTask>,
@@ -50,6 +56,7 @@ impl SynchronizationView {
     pub fn new() -> Self {
         let card = AccountStatus::new();
         let health = SyncHealthCard::new();
+        let activities = SyncActivitiesGroup::new();
         health.connect_activated({
             let details = card.details.downgrade();
             move |_| {
@@ -60,6 +67,7 @@ impl SynchronizationView {
         });
         let widget = gtk::Box::new(gtk::Orientation::Vertical, 24);
         widget.append(&health.widget);
+        widget.append(&activities.widget);
         widget.append(&card.widget);
         widget.set_visible(false);
         Self {
@@ -67,6 +75,8 @@ impl SynchronizationView {
             problem_indicator: card.problem_indicator.clone(),
             card,
             health,
+            activities,
+            activity_data: Rc::default(),
             history: crate::ui::dashboard::sync::recent_activity::RecentActivityList::new(),
             history_visible: Rc::default(),
             history_task: Rc::default(),
@@ -160,10 +170,14 @@ impl SynchronizationView {
             })));
         let initial = cursor.current();
         self.card.update(&initial);
+        self.activities
+            .update(&self.activity_data.borrow_mut().account(&initial));
         self.health.update(health_adapter::account(&initial));
         self.widget.set_visible(true);
         let card = self.card.clone();
         let health = self.health.clone();
+        let activities = self.activities.clone();
+        let activity_data = self.activity_data.clone();
         let widget = self.widget.downgrade();
         let generations = self.generation.clone();
         self.task.set(gtk::glib::spawn_future_local(async move {
@@ -198,6 +212,7 @@ impl SynchronizationView {
                     break;
                 }
                 card.update(&next);
+                activities.update(&activity_data.borrow_mut().account(&next));
                 health.update(health_adapter::account(&next));
                 view = next;
             }

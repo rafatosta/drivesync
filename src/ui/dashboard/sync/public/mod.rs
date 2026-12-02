@@ -1,9 +1,12 @@
 //! Reusable consumers of immutable public views. GTK ownership stays on the GLib context.
+mod activities;
+mod activities_data;
 mod card;
 mod card_animation;
-mod detectors;
 mod labels;
 mod presentation;
+pub(crate) use activities::SyncActivitiesGroup;
+pub(crate) use activities_data::ActivitiesTracker;
 use adw::{gtk, prelude::*};
 use drivesync_engine::sync_view::*;
 use gettextrs::gettext;
@@ -34,7 +37,6 @@ pub struct AccountStatus {
     progress_content: gtk::Box,
     indeterminate: Rc<card_animation::Animation>,
     account: Rc<RefCell<String>>,
-    detectors: detectors::Detectors,
     pub details: gtk::Button,
     pub problem_indicator: gtk::Button,
 }
@@ -123,8 +125,6 @@ impl AccountStatus {
         body.append(&progress_area);
         card.append(&body);
         widget.append(&card);
-        let detectors = detectors::Detectors::new();
-        widget.append(&detectors.widget);
         let details = gtk::Button::with_label(&gettext("Synchronization problems"));
         details.set_valign(gtk::Align::Center);
         details.set_halign(gtk::Align::Center);
@@ -163,7 +163,6 @@ impl AccountStatus {
             progress_content,
             indeterminate,
             account: Rc::default(),
-            detectors,
             details,
             problem_indicator,
         }
@@ -218,7 +217,6 @@ impl AccountStatus {
     }
     pub fn update(&self, v: &AccountView) {
         *self.account.borrow_mut() = format!("{:?}", v.account);
-        self.detectors.update(v);
         let mut operation = self.operation.borrow_mut();
         let (identity, text) = card::CardText::resolve(v);
         if let Some(id) = identity {

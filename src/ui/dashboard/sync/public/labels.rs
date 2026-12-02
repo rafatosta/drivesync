@@ -36,17 +36,6 @@ pub(super) fn action(value: ActionKind) -> String {
         _ => "Synchronization activity",
     })
 }
-pub(super) fn outcome(value: Outcome) -> String {
-    gettext(match value {
-        Outcome::Completed => "Completed",
-        Outcome::Confirmed => "Confirmed",
-        Outcome::Failed => "Failed",
-        Outcome::Skipped => "Skipped",
-        Outcome::Interrupted => "Interrupted",
-        Outcome::Unconfirmed => "Awaiting confirmation",
-        Outcome::Inconclusive => "Inconclusive",
-    })
-}
 pub(super) fn unit(value: Unit) -> String {
     gettext(match value {
         Unit::Requests => "Requests",
@@ -80,23 +69,5 @@ pub(super) fn unit(value: Unit) -> String {
         Unit::BytesConfirmed => "Confirmed bytes",
         Unit::BytesHashed => "Hashed",
         _ => "Bytes",
-    })
-}
-pub(super) fn wait(value: WaitReason) -> String {
-    gettext(match value {
-        WaitReason::Confirmation(reason) => {
-            return crate::services::synchronization::wait_description(reason)
-        }
-        WaitReason::Resource => "Waiting for resource",
-        WaitReason::Ownership => "Waiting for access to the folder",
-        WaitReason::LocalIo => "Waiting for local storage",
-        WaitReason::Authorization => "Waiting for authorization",
-        WaitReason::Provider => "Waiting for Drive",
-        WaitReason::Response => "Waiting for response",
-        WaitReason::Retry => "Waiting to retry",
-        WaitReason::Continuation => "Waiting for next page",
-        WaitReason::Queue => "Waiting in queue",
-        WaitReason::NextObservation => "Waiting for next observation",
-        WaitReason::Verification => "Waiting for verification",
     })
 }

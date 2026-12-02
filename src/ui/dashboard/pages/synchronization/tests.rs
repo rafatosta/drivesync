@@ -118,23 +118,29 @@ fn public_dashboard_two_profiles() {
         context.engine.replace(Some(engine.clone()));
         let navigation = adw::NavigationView::new();
         let page = SynchronizationView::new();
+        assert_eq!(
+            page.health.widget.next_sibling().unwrap(),
+            page.activities.widget
+        );
+        assert_eq!(
+            page.activities.widget.next_sibling().unwrap(),
+            page.card.widget
+        );
         for _ in 0..32 {
             for account in &accounts {
                 page.select(&context, &navigation, Some(account));
                 assert!(page.widget.is_visible());
-                let expected = engine.account_synchronization_view(&account.id).unwrap();
                 assert_eq!(
                     page.card.summary_text(),
-                    gettextrs::gettext(if expected.state.available {
-                        "Synchronization not started"
-                    } else {
-                        "Please wait"
-                    })
+                    gettextrs::gettext("Synchronization not started")
                 );
             }
         }
         gtk::glib::timeout_future(std::time::Duration::from_millis(30)).await;
-        assert_eq!(page.card.summary_text(), gettextrs::gettext("Please wait"));
+        assert_eq!(
+            page.card.summary_text(),
+            gettextrs::gettext("Synchronization not started")
+        );
         assert_eq!(engine.synchronization_view().accounts.len(), 2);
         let dashboard = super::super::overview::build(&context, &navigation);
         navigation.add(&dashboard);
