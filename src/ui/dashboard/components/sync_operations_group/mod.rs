@@ -75,6 +75,8 @@ impl SyncOperationsGroup {
             current: Rc::default(),
         }
     }
+    /// Display only the first supplied operation; an empty snapshot clears the row.
+    /// The caller owns selection and ordering; matching identities reuse the row.
     pub(in crate::ui::dashboard) fn update(&self, data: Vec<Operation>) {
         let mut current = self.current.borrow_mut();
         present(

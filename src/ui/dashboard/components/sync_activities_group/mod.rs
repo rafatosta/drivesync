@@ -140,6 +140,8 @@ impl SyncActivitiesGroup {
         }
         Self { widget, rows }
     }
+    /// Render local observation, remote observation and analysis in that order.
+    /// Activity completion is not evidence of functional convergence.
     pub(in crate::ui::dashboard) fn update(&self, data: &SyncActivitiesData) {
         for (row, data) in self.rows.iter().zip(data) {
             row.render(*data);

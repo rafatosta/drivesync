@@ -56,6 +56,7 @@ impl SyncStatusCard {
         self.row.set_activatable(actionable);
     }
 
+    /// Notify the owner only for pending or attention-required health states.
     pub(in crate::ui::dashboard) fn connect_activated(
         &self,
         callback: impl Fn(SyncHealth) + 'static,

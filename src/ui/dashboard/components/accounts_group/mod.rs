@@ -71,6 +71,8 @@ impl AccountsGroup {
         }
     }
 
+    /// Apply a complete ordered account roster; absent identities remove their rows.
+    /// Returns false when the target widgets no longer exist.
     pub(in crate::ui::dashboard) fn weak_updater(
         &self,
     ) -> impl Fn(Vec<AccountHealthData>) -> bool + 'static {
