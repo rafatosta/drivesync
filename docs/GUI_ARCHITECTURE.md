@@ -409,7 +409,7 @@ same multiset of function names. All Rust string literals are preserved except t
 `#[path = "activities_data_tests.rs"]` filename, replaced by standard `mod tests`. CSS, image assets,
 translations, Cargo files, Engine, services, application and core have no changes.
 
-### Additional isolated GTK checks and limits
+### Additional isolated GTK checks and limits at the structural baseline (`b9e50b0`)
 
 The SDK's `gtk4-broadwayd` supplied an isolated display. Each fixture ran in its own process and
 fresh `/tmp/drivesync-ui-test-*` XDG profile, without the user's production account/data. Of 16
@@ -437,3 +437,51 @@ Installed Flatpak startup, a real desktop frame clock, screen readers and real-p
 conflict resolution or account setup were not validated. This task did not reinstall the package or
 modify production credentials, account files or synchronized files. Existing opt-in tests requiring
 real isolated account/transfer fixtures remain opt-in and were not executed for this structural work.
+
+
+### GTK follow-up corrections — 2026-12-02
+
+The operation row retained the first nonempty file name indefinitely. It now accepts newer
+nonempty names for the same operation, updating the label, tooltip and accessible progress label;
+an empty snapshot still retains the last known name while awaiting a response. The original group
+fixture and the expanded row fixture cover replacement and subsequent empty-name retention.
+
+The setup fixture previously passed an account to the controller but opened an empty Engine
+store, then asserted that this account survived closing. It now seeds private synthetic account
+metadata before opening each isolated Engine. Completion and additional-account identities have
+separate records and unique provider subjects. The fixture presents the host window, as the normal
+application does, and checks that completion opens the actual Home stack rather than an obsolete
+empty dashboard. Account-survival, explicit disconnection, draft retention, completion and close
+assertions remain active. No setup production flow or Engine code changed.
+
+The account-switch fixture now waits for two actual display frames before selecting the next
+account. libadwaita deliberately skips animations on an unmapped target; selecting immediately
+after `present()` raced mapping. Its original assertions still require fading on both accounts,
+the expected final identity and opacity 1.0. Broadway without a desktop frame clock is unsuitable
+for this test.
+
+Run the synthetic GTK suite with:
+
+```sh
+python3 scripts/tests/check-gtk.py
+```
+
+The runner selects an existing DriveSync installation configured with GNOME SDK 50 (Devel first),
+uses `flatpak run --devel` and the configured Rust SDK extension, builds the current checkout,
+and executes each of the 16 existing synthetic opt-in fixtures in a separate process and fresh
+`/tmp/drivesync-ui-test-*` XDG profile. It requires a Wayland/X11 desktop and never executes the
+installed DriveSync binary. `--app` selects an installation and `--output` selects the log directory.
+It does not install/update packages or access real test-account fixtures. Existing ignored markers
+remain because a desktop is still required.
+
+The installed application supplies the Application identity required by the Flatpak portal for
+Glycin's nested SVG sandbox. Running the SDK as a runtime alone lacks that identity and the portal
+rejects its SVG loader requests. This runner preserves the image-loader sandbox rather than
+disabling it. The 16/16 fixtures pass in the corrected environment without Glycin loader warnings.
+Desktop icon-theme metadata and existing breakpoint minimum-size warnings remain separate from
+those loader failures; no production theme, layout or sandbox permissions were changed.
+
+The mandatory formatting, all-target workspace check, Clippy with denied warnings, workspace
+tests, doctests, application build and private API documentation checks also pass in SDK 50.
+The default suite retains its 846 passing tests and 57 existing opt-in tests. Real-provider transfers,
+OAuth, installed-main-binary startup and screen-reader acceptance are still outside this validation.

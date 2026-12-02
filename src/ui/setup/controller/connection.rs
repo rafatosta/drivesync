@@ -69,7 +69,7 @@ impl Controller {
         drop(state);
         self.render();
     }
-    /// Normal close and app Quit wait for cancellation and secure local logout.
+    /// Normal close and app Quit wait for sign-in cancellation before closing.
     pub(super) fn request_close(self: &Rc<Self>) {
         if self.finishing.get() {
             self.state.borrow_mut().closing = true;
@@ -204,7 +204,7 @@ impl Controller {
             }
         });
     }
-    /// Records even a late durable account before the close path performs logout.
+    /// Records a late durable account before close releases the setup state.
     pub(super) fn finish_connection(
         &self,
         result: drivesync_engine::EngineResult<drivesync_engine::FinishGoogleSignInResult>,

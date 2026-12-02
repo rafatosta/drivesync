@@ -177,6 +177,32 @@ fn account_switch_fades_out_and_in() {
         .downcast::<adw::WindowTitle>()
         .unwrap();
     window.present();
+    // libadwaita skips animations before the target is mapped. Wait for actual
+    // display frames so selection exercises a transition rather than startup.
+    let ready = std::rc::Rc::new(std::cell::Cell::new(0));
+    let frames = ready.clone();
+    let mapped = gtk::glib::MainLoop::new(None, false);
+    let finish = mapped.clone();
+    let tick = window.add_tick_callback(move |_, _| {
+        frames.set(frames.get() + 1);
+        if frames.get() >= 2 {
+            finish.quit();
+            gtk::glib::ControlFlow::Break
+        } else {
+            gtk::glib::ControlFlow::Continue
+        }
+    });
+    let finish = mapped.clone();
+    let deadline =
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_secs(3), move || {
+            finish.quit();
+        });
+    mapped.run();
+    if ready.get() < 2 {
+        tick.remove();
+        panic!("the GTK fixture requires a mapped desktop frame clock");
+    }
+    deadline.remove();
     let settings = gtk::Settings::default().unwrap();
     settings.set_gtk_enable_animations(true);
     let faded_accounts = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));

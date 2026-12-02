@@ -157,7 +157,7 @@ pub(crate) fn exercise(
     dialog.destroy();
 
     let (host, nav, toasts) = new_host();
-    let context = new_context();
+    let context = new_context(&[]);
     let setup = super::show(&context, &nav, &toasts, None);
     assert_eq!(setup, host.clone().upcast::<gtk::Window>());
     assert_eq!(setup, super::show(&context, &nav, &toasts, None));
@@ -192,7 +192,7 @@ pub(crate) fn exercise(
         .uri()
         .to_string();
     let (host, nav, toasts) = new_host();
-    let context = new_context();
+    let context = new_context(std::slice::from_ref(account));
     let setup = super::controller::Controller::with_local_choice(
         &context,
         &nav,
@@ -287,7 +287,7 @@ pub(crate) fn exercise(
 
     // Closing setup also destroys an outstanding modal picker without applying it.
     let (host, nav, toasts) = new_host();
-    let context = new_context();
+    let context = new_context(std::slice::from_ref(account));
     let setup = super::controller::Controller::with_local_choice(
         &context,
         &nav,
@@ -306,7 +306,7 @@ pub(crate) fn exercise(
 
     // Explicit logout returns to the first page in the same window.
     let (host, nav, toasts) = new_host();
-    let context = new_context();
+    let context = new_context(std::slice::from_ref(account));
     let setup = super::show(&context, &nav, &toasts, Some(account.clone()));
     let remove = find(&setup, "setup-disconnect")
         .downcast::<gtk::Button>()
@@ -338,7 +338,7 @@ pub(crate) fn exercise(
 
     // A late saved identity remains registered when setup closes.
     let (host, nav, toasts) = new_host();
-    let context = new_context();
+    let context = new_context(std::slice::from_ref(account));
     gtk::glib::MainContext::default()
         .block_on(crate::services::setup::save_draft(
             &account.id,
@@ -366,7 +366,7 @@ pub(crate) fn exercise(
 
     // Incomplete registrations remain available in the dashboard after restart.
     let (host, nav, toasts) = new_host();
-    let context = new_context();
+    let context = new_context(std::slice::from_ref(account));
     gtk::glib::MainContext::default()
         .block_on(crate::services::setup::save_draft(
             &account.id,
@@ -400,7 +400,12 @@ pub(crate) fn exercise(
 
     // Completion persists choices, mounts the dashboard, and survives a restart.
     let (host, nav, toasts) = new_host();
-    let context = new_context();
+    let mut completed = account.clone();
+    completed.id = drivesync_engine::AccountId("completed-fixture".into());
+    let mut second = completed.clone();
+    second.id = drivesync_engine::AccountId("additional-completed-fixture".into());
+    second.provider_user_id = "additional-completed-subject".into();
+    let context = new_context(&[completed.clone(), second.clone()]);
     let app = window
         .application()
         .and_downcast::<adw::Application>()
@@ -408,8 +413,6 @@ pub(crate) fn exercise(
     host.set_application(Some(&app));
     crate::ui::preferences::install(&app, &nav, &toasts, &context);
     crate::ui::components::connection::install_action(&context, &nav, &toasts);
-    let mut completed = account.clone();
-    completed.id = drivesync_engine::AccountId("completed-fixture".into());
     gtk::glib::MainContext::default()
         .block_on(crate::services::configuration::remove(&completed.id))
         .unwrap();
@@ -469,7 +472,7 @@ pub(crate) fn exercise(
     std::fs::create_dir(&local_path).unwrap();
     finish.emit_clicked();
     wait_until(|| host.widget_name() == "drivesync-dashboard");
-    assert!(find(&setup, "dashboard-content").first_child().is_none());
+    assert_dashboard_home(&setup);
     assert!(!contains(setup.upcast_ref(), "setup-continue"));
     assert_eq!(visible_windows(), 1);
     capture(&setup, "dashboard-completed");
@@ -485,9 +488,9 @@ pub(crate) fn exercise(
         .emit_clicked();
     wait_until(|| {
         nav.visible_page()
-            .is_some_and(|p| p.widget_name() == "drivesync-dashboard")
+            .is_some_and(|p| contains(p.upcast_ref(), "dashboard-content"))
     });
-    assert!(find(&setup, "dashboard-content").first_child().is_none());
+    assert_dashboard_home(&setup);
     nav.activate_action("connection.open", None).unwrap();
     let additional = gtk::Window::list_toplevels()
         .into_iter()
@@ -505,8 +508,6 @@ pub(crate) fn exercise(
     assert!(host.is_visible());
     assert_eq!(host.widget_name(), "drivesync-dashboard");
     assert_eq!(visible_windows(), 1);
-    let mut second = completed.clone();
-    second.id = drivesync_engine::AccountId("additional-completed-fixture".into());
     let additional = super::controller::Controller::with_local_choice(
         &context,
         &nav,
@@ -564,7 +565,7 @@ pub(crate) fn exercise(
     );
     wait_until(|| {
         nav.visible_page()
-            .is_some_and(|p| p.widget_name() == "drivesync-dashboard")
+            .is_some_and(|p| contains(p.upcast_ref(), "dashboard-content"))
     });
     assert!(!contains(host.upcast_ref(), "setup-continue"));
     assert!(gtk::glib::MainContext::default()
@@ -593,9 +594,9 @@ pub(crate) fn exercise(
 
     // Closing during the final commit waits without removing the completed record.
     let (host, nav, toasts) = new_host();
-    let context = new_context();
     let mut closing = account.clone();
     closing.id = drivesync_engine::AccountId("completion-close-fixture".into());
+    let context = new_context(std::slice::from_ref(&closing));
     gtk::glib::MainContext::default()
         .block_on(crate::services::configuration::remove(&closing.id))
         .unwrap();
@@ -633,6 +634,18 @@ pub(crate) fn exercise(
         .unwrap()
         .is_some());
 }
+fn assert_dashboard_home(window: &gtk::Window) {
+    let content = find(window, "dashboard-content")
+        .downcast::<adw::Clamp>()
+        .unwrap();
+    let stack = content.child().unwrap().downcast::<gtk::Stack>().unwrap();
+    assert_eq!(stack.visible_child_name().as_deref(), Some("home"));
+    assert!(contains(
+        stack.visible_child().unwrap().upcast_ref(),
+        "dashboard-home"
+    ));
+}
+
 fn new_host() -> (adw::Window, adw::NavigationView, adw::ToastOverlay) {
     let nav = adw::NavigationView::new();
     nav.add(&adw::NavigationPage::new(
@@ -646,18 +659,38 @@ fn new_host() -> (adw::Window, adw::NavigationView, adw::ToastOverlay) {
         .default_width(680)
         .default_height(620)
         .build();
+    host.present();
     (host, nav, toasts)
 }
-fn new_context() -> Context {
+fn new_context(accounts: &[Account]) -> Context {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let context = Context::default();
+    let directory = gtk::glib::user_data_dir().join(format!(
+        "setup-fixture-{}",
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&directory)
+        .unwrap();
+    let records: serde_json::Map<String, serde_json::Value> = accounts.iter().map(|account| (
+        account.id.0.clone(),
+        serde_json::json!({"account":account,"key":format!("google:{}:fixture", account.id.0)}),
+    )).collect();
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(directory.join("accounts.json"))
+        .unwrap();
+    serde_json::to_writer(file, &serde_json::json!({
+        "version":1,"application":"com.rtosta.DriveSync.SetupFixture","records":records,"intent":null,
+    })).unwrap();
     let engine = gtk::glib::MainContext::default()
         .block_on(drivesync_engine::Engine::open(
             drivesync_engine::EngineConfig {
-                data_directory: gtk::glib::user_data_dir().join(format!(
-                    "setup-fixture-{}",
-                    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-                )),
+                data_directory: directory,
                 application_id: "com.rtosta.DriveSync.SetupFixture".into(),
                 google_oauth_file: None,
             },
