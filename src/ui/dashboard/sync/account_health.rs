@@ -162,14 +162,12 @@ impl AccountHealthRow {
 }
 
 type Rows = Rc<RefCell<HashMap<String, AccountHealthRow>>>;
-type Navigate = Rc<dyn Fn(&str)>;
 
 pub struct AccountHealthList {
     pub widget: gtk::Box,
     list: gtk::ListBox,
     empty: gtk::Label,
     rows: Rows,
-    navigate: Navigate,
 }
 
 impl AccountHealthList {
@@ -183,8 +181,24 @@ impl AccountHealthList {
         widget.append(&title);
         let list = gtk::ListBox::builder()
             .selection_mode(gtk::SelectionMode::None)
+            .activate_on_single_click(true)
             .css_classes(["boxed-list"])
             .build();
+        let rows: Rows = Rc::default();
+        list.connect_row_activated({
+            let rows = Rc::downgrade(&rows);
+            move |_, activated| {
+                let id = rows.upgrade().and_then(|rows| {
+                    rows.borrow()
+                        .iter()
+                        .find(|(_, row)| row.widget == *activated)
+                        .map(|(id, _)| id.clone())
+                });
+                if let Some(id) = id {
+                    navigate(&id);
+                }
+            }
+        });
         list.set_widget_name("account-health-list");
         list.set_visible(false);
         let empty = gtk::Label::builder()
@@ -199,8 +213,7 @@ impl AccountHealthList {
             widget,
             list,
             empty,
-            rows: Rc::default(),
-            navigate: Rc::new(navigate),
+            rows,
         }
     }
 
@@ -218,7 +231,6 @@ impl AccountHealthList {
         let list = self.list.downgrade();
         let empty = self.empty.downgrade();
         let rows = self.rows.clone();
-        let navigate = self.navigate.clone();
         move |snapshot| {
             let (Some(widget), Some(list), Some(empty)) =
                 (widget.upgrade(), list.upgrade(), empty.upgrade())
@@ -230,7 +242,6 @@ impl AccountHealthList {
                 list,
                 empty,
                 rows: rows.clone(),
-                navigate: navigate.clone(),
             }
             .update(snapshot);
             true
@@ -253,8 +264,6 @@ impl AccountHealthList {
             let id = data.id.clone();
             let row = rows.entry(id.clone()).or_insert_with(|| {
                 let row = AccountHealthRow::new(data.clone());
-                let navigate = self.navigate.clone();
-                row.widget.connect_activate(move |_| navigate(&id));
                 self.list.insert(&row.widget, index as i32);
                 row
             });
@@ -364,8 +373,13 @@ mod tests {
                         rows[&data.id].health.label(),
                         gettext(data.health.presentation().0)
                     );
-                    rows[&data.id].widget.emit_by_name::<()>("activate", &[]);
                 }
+            }
+            for index in 0..4 {
+                list.list.emit_by_name::<()>(
+                    "row-activated",
+                    &[&list.list.row_at_index(index).unwrap()],
+                );
             }
             assert_eq!(activated.borrow().as_slice(), ["a", "b", "c", "d"]);
             activated.borrow_mut().clear();
@@ -376,6 +390,12 @@ mod tests {
             assert!(!list.rows.borrow().contains_key("c"));
             list.update(vec![second, first, fourth]);
             assert_eq!(list.rows.borrow()["a"].widget, original);
+            list.list.emit_by_name::<()>("row-activated", &[&original]);
+            assert_eq!(activated.borrow().as_slice(), ["a"]);
+            activated.borrow_mut().clear();
+            assert!(original.activate());
+            assert_eq!(activated.borrow().as_slice(), ["a"]);
+            activated.borrow_mut().clear();
         }
         window.close();
     }

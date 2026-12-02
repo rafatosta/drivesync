@@ -88,7 +88,8 @@ evidence. The visual fixture does not establish screen-reader behavior, installe
 integration or real-provider behavior.
 The ignored `account_health_list_visual_fixture` covers all health states, storage variants,
 stable row identity, reorder, removal, activation and both themes; `home_and_account_navigation`
-also exercises activation through to sidebar selection.
+also exercises the list's row-activated signal through to sidebar selection. These fixtures
+emit activation programmatically and do not replace a real pointer or keyboard interaction test.
 
 In the development Flatpak SDK, the `public_card_visual_fixture` test checks persistent widget ancestry, available symbolic icons, all account summaries, progress modes and allocated card/region heights and positions, including the component below the card. It exports Portuguese transfer examples in light/dark themes at narrow/wide widths and two font sizes. Set `DRIVESYNC_GUI_CAPTURES` to an existing directory and `DRIVESYNC_PREVIEW_LOCALEDIR` to a compiled translation directory to export PNGs. The `public_dashboard_two_profiles` test renders the integrated page with two controlled account records and repeatedly switches scopes. Both are ignored by default and require an isolated GTK display. The `known_checking_without_featured_operation_activates_continuous_centered_card` regression exercises account publications without a featured operation, the centered caption, live frame-clock advancement across repeated updates and the continued checking without proof and the transition to a static confirmed sample. A Broadway run of this animation regression needs a connected browser so the display delivers frames. The optional `public_dashboard_account_selection` test takes an explicitly isolated roster copy under /tmp, verifies the authorized test identity and probes read-only Drive access without restoring workers.
 
