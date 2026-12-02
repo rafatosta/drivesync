@@ -51,7 +51,7 @@ The shared synchronization page owns one account cursor. Selection cancels the p
 
 | Component | Public input and presentation |
 | --- | --- |
-| Folder shortcuts | Two account-bound cards above the health card on the selected-account page. They open the saved local grant or the provider folder URL, present the saved paths, and stay hidden until a completed configuration is available |
+| Folder shortcuts | Two account-bound cards immediately below the health card on the selected-account page. They open the saved local grant or the provider folder URL, present the saved paths, and stay hidden until a completed configuration is available |
 | Sync activities | One reusable group immediately below the health card on Home and the account page. Three persistent rows display local observation, remote observation and analysis, with fixed titles, independent counters and accessible status indicators |
 | Sync operations | One group presenting only the current file effect for the selected account, with a stable row per account and activity identity and progress for the active work. Home includes the account name; the selected-account page does not. An explicit empty state appears when no operation is active |
 | Recent activity sidebar | On Home, active file operations and up to 50 durable confirmed operations from all accounts, naming the source account. On an account page, the same presentation scoped to the selected account with progress, name, operation, size when available and relative time |

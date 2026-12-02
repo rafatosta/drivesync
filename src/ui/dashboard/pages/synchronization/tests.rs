@@ -151,6 +151,10 @@ fn public_dashboard_two_profiles() {
         let page = SynchronizationView::new(Rc::default());
         assert_eq!(
             page.health.widget.next_sibling().unwrap(),
+            page.folder_shortcuts.widget
+        );
+        assert_eq!(
+            page.folder_shortcuts.widget.next_sibling().unwrap(),
             page.activities.widget
         );
         assert_eq!(

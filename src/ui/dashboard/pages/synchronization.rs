@@ -1,11 +1,16 @@
 //! One account cursor follows the shared page.
 use crate::{
     application::Context,
-    ui::dashboard::sync::{
-        health::SyncHealthCard,
-        health_adapter,
-        public::{operations_adapter, ActivitiesTracker, SyncActivitiesGroup, SyncOperationsList},
-        recent_activity::RecentActivityEntry,
+    ui::{
+        components::folder_shortcuts::FolderShortcuts,
+        dashboard::sync::{
+            health::SyncHealthCard,
+            health_adapter,
+            public::{
+                operations_adapter, ActivitiesTracker, SyncActivitiesGroup, SyncOperationsList,
+            },
+            recent_activity::RecentActivityEntry,
+        },
     },
 };
 use adw::{gtk, prelude::*};
@@ -80,6 +85,7 @@ pub(super) struct SynchronizationView {
     pub problem_indicator: gtk::Button,
     operations: SyncOperationsList,
     health: SyncHealthCard,
+    folder_shortcuts: FolderShortcuts,
     activities: SyncActivitiesGroup,
     activity_data: Rc<RefCell<ActivitiesTracker>>,
     global_activity_data: Rc<RefCell<ActivitiesTracker>>,
@@ -108,6 +114,7 @@ impl SynchronizationView {
         )]);
         problem_indicator.set_visible(false);
         let health = SyncHealthCard::new();
+        let folder_shortcuts = FolderShortcuts::new();
         let activities = SyncActivitiesGroup::new();
         health.connect_activated({
             let details = problem_indicator.downgrade();
@@ -119,6 +126,7 @@ impl SynchronizationView {
         });
         let widget = gtk::Box::new(gtk::Orientation::Vertical, 24);
         widget.append(&health.widget);
+        widget.append(&folder_shortcuts.widget);
         widget.append(&activities.widget);
         widget.append(&operations.widget);
         widget.set_visible(false);
@@ -127,6 +135,7 @@ impl SynchronizationView {
             problem_indicator,
             operations,
             health,
+            folder_shortcuts,
             activities,
             activity_data: Rc::default(),
             global_activity_data,
@@ -175,6 +184,7 @@ impl SynchronizationView {
         account: Option<&Account>,
     ) {
         self.stop();
+        self.folder_shortcuts.set_account(account);
         let Some(account) = account.cloned() else {
             self.global.set(true);
             self.widget.set_visible(false);
