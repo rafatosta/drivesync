@@ -2,16 +2,18 @@
 use super::{filesystem::Filesystem, journal::ExecutionJournal, models::*};
 use crate::models::RemoteId;
 use std::{future::Future, pin::Pin};
+/// Result of executing one authorized operation through its persistence boundary.
 pub(crate) type OperationFuture<'a> = Pin<Box<dyn Future<Output = OperationResult> + Send + 'a>>;
 pub(super) type EffectFuture<'a> =
     Pin<Box<dyn Future<Output = Result<AppliedEffect, OperatorError>> + Send + 'a>>;
-/// Executes one authorized operation and persists its real result.
+/// Reconciliation results for durable intents; uncertain effects remain unresolved.
 pub(crate) type RecoveryFuture<'a> =
     Pin<Box<dyn Future<Output = Result<Vec<RecoveryResult>, OperatorError>> + Send + 'a>>;
 /// Projects the item into the existing public recovery status. Operations publishes technical
 /// recovery activity through its scoped inbox; this callback only supplies presentation data.
 pub(crate) type RecoveryObserver<'a> =
     &'a (dyn Fn(crate::synchronization::SynchronizationItem) + Send + Sync);
+/// Executes scoped decisions and reconciles durable intents without blind replay.
 pub(crate) trait Operator: Send + Sync {
     fn record_conflict<'a>(
         &'a self,

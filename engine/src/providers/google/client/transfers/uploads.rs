@@ -29,8 +29,7 @@ impl std::fmt::Debug for GoogleUploadChunk {
             .finish_non_exhaustive()
     }
 }
-/// Only a final server response confirms completion. The public contract keeps
-/// GoogleFile inline; no allocation/indirection is imposed on its consumers.
+/// Only a final server response confirms upload completion; synchronization still requires verified evidence.
 #[derive(Debug)]
 #[allow(clippy::large_enum_variant)]
 pub enum GoogleUploadProgress {
