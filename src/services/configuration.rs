@@ -153,7 +153,7 @@ async fn save_checked_to(
     let accounts = engine
         .list_accounts(ListAccountsRequest { provider: None })
         .await
-        .map_err(|e| crate::core::messages::engine_error(&e))?;
+        .map_err(|e| crate::core::error_messages::engine_error(&e))?;
     let Some(account) = accounts
         .accounts
         .iter()
@@ -167,13 +167,13 @@ async fn save_checked_to(
     engine
         .remote_folder(value.account_id.clone(), value.remote_id.clone())
         .await
-        .map_err(|e| crate::core::messages::engine_error(&e))?;
+        .map_err(|e| crate::core::error_messages::engine_error(&e))?;
     let name = nickname.map(str::trim).filter(|name| !name.is_empty());
     let changed = name.is_some() && name != account.display_name.as_deref();
     if changed {
         super::accounts::rename(engine, value.account_id.clone(), name.map(str::to_owned))
             .await
-            .map_err(|e| crate::core::messages::engine_error(&e))?;
+            .map_err(|e| crate::core::error_messages::engine_error(&e))?;
     }
     if write(target, &value).await.is_err() {
         if changed

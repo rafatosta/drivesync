@@ -62,7 +62,7 @@ pub(crate) fn build(
                     );
                 }
                 Err(error) => {
-                    status.set_label(&crate::core::messages::engine_error(&error));
+                    status.set_label(&crate::core::error_messages::engine_error(&error));
                     retry.set_visible(true);
                 }
             }

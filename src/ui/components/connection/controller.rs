@@ -111,7 +111,8 @@ pub(super) fn bind(
                 presentation.set_waiting(false);
                 if let Err(error) = &result {
                     if !state.cancelled.get() {
-                        presentation.show_feedback(&crate::core::messages::engine_error(error));
+                        presentation
+                            .show_feedback(&crate::core::error_messages::engine_error(error));
                     }
                 }
             }

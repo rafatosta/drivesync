@@ -258,7 +258,7 @@ pub(super) fn editor(
                     Err(e) => {
                         busy.set(false);
                         if let Some(label) = feedback.upgrade() {
-                            label.set_label(&crate::core::messages::engine_error(&e));
+                            label.set_label(&crate::core::error_messages::engine_error(&e));
                         }
                         render();
                     }

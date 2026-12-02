@@ -59,7 +59,7 @@ pub(super) fn nickname_editor(
                 }
                 Err(error) => {
                     row.add_css_class("error");
-                    row.set_tooltip_text(Some(&crate::core::messages::engine_error(&error)));
+                    row.set_tooltip_text(Some(&crate::core::error_messages::engine_error(&error)));
                 }
             }
         });

@@ -191,7 +191,7 @@ fn show_problems(navigation: &adw::NavigationView, engine: &Engine) {
         let result = match result {
             Ok(result) => result,
             Err(error) => {
-                feedback.set_label(&crate::core::messages::engine_error(&error));
+                feedback.set_label(&crate::core::error_messages::engine_error(&error));
                 return;
             }
         };

@@ -232,7 +232,7 @@ impl Controller {
                 state.feedback = gettext("Account connected. Continue to choose folders.");
             }
             Err(error) if state.generation == generation => {
-                state.feedback = crate::core::messages::engine_error(&error)
+                state.feedback = crate::core::error_messages::engine_error(&error)
             }
             Err(_) => state.feedback = gettext("Sign-in cancelled."),
         }

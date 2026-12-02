@@ -485,3 +485,17 @@ The mandatory formatting, all-target workspace check, Clippy with denied warning
 tests, doctests, application build and private API documentation checks also pass in SDK 50.
 The default suite retains its 846 passing tests and 57 existing opt-in tests. Real-provider transfers,
 OAuth, installed-main-binary startup and screen-reader acceptance are still outside this validation.
+
+## Desktop composition and infrastructure
+
+`main.rs` only declares the desktop modules and calls `application::run`.
+`application/mod.rs` declares composition modules and exposes their existing entry points.
+`context.rs` owns the shared GTK handles with unchanged `Rc`, `RefCell` and `Cell` ownership.
+`lifecycle.rs` owns startup, shutdown and `restore_engine`, including the original ordering of
+account loading, desktop attachment, configuration restoration and Engine retention. Account
+actions and navigation remain application coordination; visual navigation stays in the dashboard.
+`diagnostics.rs` owns the explicit Devel-only observation hook. Its environment variables and
+report formats are unchanged; it is distinct from the dashboard diagnostic page.
+
+`core/` stays limited to build information, internationalization and `error_messages.rs`,
+which maps Engine errors to the existing user-facing messages without exposing sensitive data.

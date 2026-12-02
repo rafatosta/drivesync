@@ -1412,11 +1412,11 @@ msgstr "Pare a sincronização antes de alterar suas pastas."
 msgid "Synchronization is unavailable. Prepare the account and try again."
 msgstr "A sincronização está indisponível. Prepare a conta e tente novamente."
 
-#: src/core/messages.rs
+#: src/core/error_messages.rs
 msgid "Finish or cancel the pending sign-in before disconnecting."
 msgstr "Conclua ou cancele a entrada pendente antes de desconectar."
 
-#: src/core/messages.rs
+#: src/core/error_messages.rs
 msgid "Choose a local folder separate from other active accounts."
 msgstr "Escolha uma pasta local separada das outras contas ativas."
 

@@ -376,7 +376,7 @@ fn build_with_accounts(
                     Err(error) => {
                         set_unavailable();
                         if let Some(label) = feedback.upgrade() {
-                            label.set_label(&crate::core::messages::engine_error(&error));
+                            label.set_label(&crate::core::error_messages::engine_error(&error));
                         }
                     }
                 }

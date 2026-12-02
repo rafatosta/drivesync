@@ -41,7 +41,9 @@ pub(crate) fn disconnect(
             let result = crate::services::accounts::disconnect(&engine, id).await;
             completed(match result {
                 Ok(draft_removed) => DisconnectEvent::Disconnected { draft_removed },
-                Err(error) => DisconnectEvent::Failed(crate::core::messages::engine_error(&error)),
+                Err(error) => {
+                    DisconnectEvent::Failed(crate::core::error_messages::engine_error(&error))
+                }
             });
         });
     });
