@@ -60,22 +60,47 @@ async fn remote_creation_and_modification_are_detected_without_refresh() {
     let downloads = h.requests("a", Endpoint::Download);
     let changes = h.requests("a", Endpoint::Changes);
     h.note("remote: create new.txt directly in DriveSim");
-    let created_at = h.sim.elapsed_ms();
-    let new_id = remote.create_file(&h.remote_root("a"), "new.txt", b"created remotely");
-    h.converge_autonomously("a", changes, created_at).await;
+    let (new_id, created_marker) =
+        remote.create_file_marked(&h.remote_root("a"), "new.txt", b"created remotely");
+    h.converge_autonomously("a", changes, created_marker, remote.revision())
+        .await;
     assert_eq!(h.local("a").read("new.txt"), b"created remotely");
     assert_eq!(h.remote_id("a", "new.txt"), new_id);
     assert_eq!(h.inventory("a").len(), h.local("a").tree().len());
     assert_eq!(h.requests("a", Endpoint::Download) - downloads, 1);
     let changes = h.requests("a", Endpoint::Changes);
     h.note("remote: modify new.txt directly in DriveSim");
-    let modified_at = h.sim.elapsed_ms();
-    remote.modify(&new_id, b"modified remotely");
-    h.converge_autonomously("a", changes, modified_at).await;
+    let modified_marker = remote.modify_marked(&new_id, b"modified remotely");
+    h.converge_autonomously("a", changes, modified_marker, remote.revision())
+        .await;
     assert_eq!(h.local("a").read("new.txt"), b"modified remotely");
     assert_eq!(h.remote_id("a", "new.txt"), new_id);
     assert_eq!(h.remote("a").read(&new_id), b"modified remotely");
     assert_eq!(h.requests("a", Endpoint::Download) - downloads, 2);
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn changes_request_started_before_remote_edit_does_not_satisfy_autonomous_wait() {
+    let h = Scenario::new("autonomous-causal-poll")
+        .account("a", Seed::new().remote_file("base.txt", b"v1"))
+        .launch(Mode::Plain)
+        .await;
+    h.converge("a").await;
+    let changes = h.requests("a", Endpoint::Changes);
+    let gate = Gate::new();
+    h.inject("a", Endpoint::Changes, Fault::Hold(gate.clone()), Some(1));
+    h.wait_gate(&gate).await;
+    assert_eq!(gate.arrivals(), 1);
+    assert!(!gate.is_released());
+    let id = h.remote_id("a", "base.txt");
+    let marker = h.remote("a").modify_marked(&id, b"v2");
+    // The one-shot rule has already been consumed; global cleanup must still release the gate.
+    h.sim.clear_faults();
+    assert!(gate.is_released());
+    h.converge_autonomously("a", changes, marker, h.remote("a").revision())
+        .await;
+    assert_eq!(h.local("a").read("base.txt"), b"v2");
     h.finish().await;
 }
 
@@ -97,10 +122,10 @@ async fn remote_rename_and_move_preserve_local_identity_without_content_transfer
     let remote = h.remote("a");
     let changes = h.requests("a", Endpoint::Changes);
     h.note("remote: rename and move the item directly in DriveSim");
-    let changed_at = h.sim.elapsed_ms();
-    remote.rename(&id, "renamed.txt");
-    remote.move_to(&id, &h.remote_root("a"));
-    h.converge_autonomously("a", changes, changed_at).await;
+    remote.rename_marked(&id, "renamed.txt");
+    let changed_marker = remote.move_to_marked(&id, &h.remote_root("a"));
+    h.converge_autonomously("a", changes, changed_marker, remote.revision())
+        .await;
     assert!(!h.local("a").exists("old/item.txt"));
     assert_eq!(h.local("a").read("renamed.txt"), b"payload");
     assert_eq!(h.local("a").inode("renamed.txt"), inode);
@@ -128,13 +153,13 @@ async fn remote_change_burst_converges_to_the_explicit_final_state_autonomously(
     let downloads = h.requests("a", Endpoint::Download);
     let changes = h.requests("a", Endpoint::Changes);
     h.note("remote: burst of successive edits, creation, rename and move");
-    let changed_at = h.sim.elapsed_ms();
-    remote.modify(&hot, b"v1");
-    remote.modify(&hot, b"final");
-    remote.create_file(&h.remote_root("a"), "new.txt", b"new");
-    remote.rename(&item, "moved.txt");
-    remote.move_to(&item, &h.remote_root("a"));
-    h.converge_autonomously("a", changes, changed_at).await;
+    remote.modify_marked(&hot, b"v1");
+    remote.modify_marked(&hot, b"final");
+    remote.create_file_marked(&h.remote_root("a"), "new.txt", b"new");
+    remote.rename_marked(&item, "moved.txt");
+    let changed_marker = remote.move_to_marked(&item, &h.remote_root("a"));
+    h.converge_autonomously("a", changes, changed_marker, remote.revision())
+        .await;
     assert_eq!(h.local("a").read("hot.txt"), b"final");
     assert_eq!(h.local("a").read("new.txt"), b"new");
     assert_eq!(h.local("a").read("moved.txt"), b"move");
@@ -166,9 +191,9 @@ async fn remote_trash_is_detected_autonomously_and_keeps_a_recovery_copy() {
             let id = h.remote_id("a", "gone.bin");
             let changes = h.requests("a", Endpoint::Changes);
             h.note("remote: move gone.bin to DriveSim trash");
-            let changed_at = h.sim.elapsed_ms();
-            h.remote("a").trash(&id);
-            h.converge_autonomously("a", changes, changed_at).await;
+            let changed_marker = h.remote("a").trash_marked(&id);
+            h.converge_autonomously("a", changes, changed_marker, h.remote("a").revision())
+                .await;
             assert!(!h.local("a").exists("gone.bin"));
             assert!(h.in_local_trash("a", "gone.bin", &content));
             assert!(h.remote("a").is_trashed(&id));
@@ -192,14 +217,11 @@ async fn remote_change_during_outage_is_found_after_autonomous_recovery() {
     let remote = h.remote("a");
     let id = h.remote_id("a", "base.txt");
     h.note("remote: modify base.txt while provider requests fail");
-    let changed_at = h.sim.elapsed_ms();
-    remote.modify(&id, b"changed during outage");
-    h.wait_until("a real failed provider attempt", |h| {
-        h.faults_hit("a") > 0 || h.sim.log().iter().any(|r| r.status >= 500)
-    })
-    .await;
+    let changed_marker = remote.modify_marked(&id, b"changed during outage");
+    h.observe_autonomous_failures("a", 1).await;
     h.set_unavailable("a", false);
-    h.converge_autonomously("a", changes, changed_at).await;
+    h.converge_autonomously("a", changes, changed_marker, remote.revision())
+        .await;
     assert_eq!(h.local("a").read("base.txt"), b"changed during outage");
     assert_eq!(h.remote_id("a", "base.txt"), id);
     assert_eq!(h.remote("a").read(&id), b"changed during outage");
@@ -220,10 +242,10 @@ async fn simultaneous_accounts_monitor_remotely_and_recover_independently() {
     let b_id = h.remote_id("b", "b.txt");
     h.set_unavailable("a", true);
     h.note("remote: edit both account worlds; account a remains unavailable");
-    let changed_at = h.sim.elapsed_ms();
-    h.remote("a").modify(&a_id, b"a1");
-    h.remote("b").modify(&b_id, b"b1");
-    h.converge_autonomously("b", b_changes, changed_at).await;
+    let a_marker = h.remote("a").modify_marked(&a_id, b"a1");
+    let b_marker = h.remote("b").modify_marked(&b_id, b"b1");
+    h.converge_autonomously("b", b_changes, b_marker, h.remote("b").revision())
+        .await;
     assert_eq!(h.local("b").read("b.txt"), b"b1");
     assert_eq!(h.local("a").read("a.txt"), b"a0");
     h.wait_until("account a's provider outage", |h| {
@@ -234,7 +256,8 @@ async fn simultaneous_accounts_monitor_remotely_and_recover_independently() {
     })
     .await;
     h.set_unavailable("a", false);
-    h.converge_autonomously("a", a_changes, changed_at).await;
+    h.converge_autonomously("a", a_changes, a_marker, h.remote("a").revision())
+        .await;
     assert_eq!(h.local("a").read("a.txt"), b"a1");
     assert_eq!(h.remote_id("a", "a.txt"), a_id);
     assert_eq!(h.remote_id("b", "b.txt"), b_id);

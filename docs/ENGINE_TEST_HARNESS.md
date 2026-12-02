@@ -74,6 +74,19 @@ storage and SQLite's configured busy timeout. The external child-process paths h
 reap supervision because cancelling a future cannot stop a process. Interleavings are controlled with `Gate`s and
 fault counts, not timing. Debounce and the Engine's schedules are untouched.
 
+`Gate::held` reports when a matching request has reached a barrier; `arrivals` and `is_released` expose its
+arrival count and release state. `Hold` stops a request before provider effects, while `HoldAfterApply` stops
+its response after effects. Active gates are tracked separately from one-shot fault rules, so `clear_faults`
+releases even a gate whose rule has already been consumed; gate waits remain bounded by the scenario's global
+deadline.
+
+`DriveSim` assigns a monotonically increasing causal marker under its state lock when a remote mutation is
+committed and when a provider request enters the simulator. Each completed request retains its start marker;
+successful `/changes` requests also retain the feed revision read while serving the request. Autonomous
+convergence requires a successful request from the same account whose start marker follows the mutation and
+whose observed revision includes the expected change. Millisecond timestamps remain in the log for diagnosis,
+but do not establish causal order. Failed feed requests are counted separately from healthy monitoring cycles.
+
 `Harness::refresh` calls the Engine's own `request_refresh`, the notification it issues after confirmed effects.
 Without it a remote-originated change waits for the provider's real 15 s poll. Existing scenarios may use
 `converge`, `converge_data`, `settle` and `observe_cycles` when they validate other behavior; `observe_cycles`
@@ -193,13 +206,18 @@ Use `prepare()` plus `start()` to inject faults before work begins, `inject`/`Ga
   running real detector makes `/changes` requests after remote edits, and check expected local content/path,
   identity, Inventory consistency and convergence. Remote trash uses the isolated child process and existing
   recoverable trash policy. Other existing scenarios may still use `refresh()` to focus on their own behavior.
-* The autonomous wait treats a later successful `/changes` request as the polling boundary and then awaits the
-  full convergence predicate under the shared ten-minute deadline; it does not demand a fixed poll count or
+* The autonomous wait treats a successful `/changes` request started after the marked remote mutation and
+  observing its expected feed revision as the polling boundary, then awaits the full convergence predicate
+  under the shared ten-minute deadline; it does not demand a fixed poll count or
   intermediate states. Poll/retry intervals remain the Engine's 15 s. Per-test timing is available with
   `cargo test -- --report-time` on nightly Rust; this Harness does not persist timing summaries. In the current
   GNOME 50 SDK run, the 15-test monitoring module took 30.54 s with default parallel execution and 168.62 s with
   `--test-threads=1`. This includes existing refresh-driven scenarios and is not a per-scenario breakdown.
   Provider request logs and failure reports retain request timestamps and statuses.
+* The known F4 case remains a probabilistic reproduction. This task's changes add causal markers and barriers
+  usable for controlled schedules, but do not alter Engine pending-state behavior; a deterministic F4 schedule
+  has not yet been established without changing that production behavior. The existing ignored reproduction is
+  preserved, and F4 remains an Engine issue for the stability audit.
 * In an outage the simulator records failed requests; after restoring availability, the test waits for the next
   autonomous poll and then verifies accumulated remote state. It does not restart the Engine or issue refresh.
   The multi-account scenario checks one unavailable account while the other detects and applies its own edit.

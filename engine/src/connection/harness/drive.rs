@@ -109,6 +109,10 @@ impl Request {
 #[derive(Debug, Clone)]
 pub(crate) struct Logged {
     pub seq: u64,
+    /// Causal marker assigned when the request entered the simulator.
+    pub started_causal: u64,
+    /// Provider change-feed revision observed by a successful changes request.
+    pub observed_revision: Option<u64>,
     pub at_ms: u128,
     pub subject: Option<String>,
     pub endpoint: Endpoint,
@@ -150,6 +154,12 @@ impl Gate {
     pub fn release(&self) {
         self.state.lock().unwrap().1 = true;
         self.open.notify_all();
+    }
+    pub fn arrivals(&self) -> usize {
+        self.state.lock().unwrap().0
+    }
+    pub fn is_released(&self) -> bool {
+        self.state.lock().unwrap().1
     }
 }
 
@@ -238,10 +248,12 @@ pub(crate) enum Mutation {
 struct Inner {
     drives: BTreeMap<String, Drive>,
     rules: Vec<Rule>,
+    gates: Vec<Arc<Gate>>,
     log: Vec<Logged>,
     unavailable: Vec<String>,
     base: String,
     next_session: u64,
+    causal_seq: u64,
     started: std::time::Instant,
 }
 
@@ -266,10 +278,12 @@ impl DriveSim {
             inner: Arc::new(Mutex::new(Inner {
                 drives: BTreeMap::new(),
                 rules: Vec::new(),
+                gates: Vec::new(),
                 log: Vec::new(),
                 unavailable: Vec::new(),
                 base: base.clone(),
                 next_session: 0,
+                causal_seq: 0,
                 started: std::time::Instant::now(),
             })),
             activity: Arc::new(activity),
@@ -336,7 +350,12 @@ impl DriveSim {
         fault: Fault,
         times: Option<usize>,
     ) {
-        self.inner.lock().unwrap().rules.push(Rule {
+        let mut inner = self.inner.lock().unwrap();
+        match &fault {
+            Fault::Hold(gate) | Fault::HoldAfterApply(gate) => inner.gates.push(gate.clone()),
+            _ => {}
+        }
+        inner.rules.push(Rule {
             subject: subject.map(str::to_owned),
             endpoint,
             file_id: file_id.map(str::to_owned),
@@ -345,12 +364,16 @@ impl DriveSim {
         });
     }
     pub fn clear_faults(&self) {
-        let rules = std::mem::take(&mut self.inner.lock().unwrap().rules);
-        for rule in rules {
-            match rule.fault {
-                Fault::Hold(gate) | Fault::HoldAfterApply(gate) => gate.release(),
-                _ => {}
-            }
+        let (rules, gates) = {
+            let mut inner = self.inner.lock().unwrap();
+            (
+                std::mem::take(&mut inner.rules),
+                std::mem::take(&mut inner.gates),
+            )
+        };
+        drop(rules);
+        for gate in gates {
+            gate.release();
         }
     }
     /// Makes every API request of the account fail with HTTP 503 until restored.
@@ -365,9 +388,6 @@ impl DriveSim {
     }
     pub fn log(&self) -> Vec<Logged> {
         self.inner.lock().unwrap().log.clone()
-    }
-    pub fn elapsed_ms(&self) -> u128 {
-        self.inner.lock().unwrap().started.elapsed().as_millis()
     }
     pub fn count(&self, subject: &str, endpoint: Endpoint) -> usize {
         self.inner
@@ -394,8 +414,10 @@ impl DriveSim {
         let endpoint = request.endpoint();
         let subject = request.subject();
         let file_id = request.file_id();
-        let fault = {
+        let (fault, started_causal) = {
             let mut inner = self.inner.lock().unwrap();
+            inner.causal_seq += 1;
+            let started_causal = inner.causal_seq;
             let subject_ref = subject.as_deref();
             let position = inner.rules.iter().position(|r| {
                 r.subject.as_deref().is_none_or(|s| Some(s) == subject_ref)
@@ -404,7 +426,7 @@ impl DriveSim {
                         .as_deref()
                         .is_none_or(|f| Some(f) == file_id.as_deref())
             });
-            position.map(|i| {
+            let fault = position.map(|i| {
                 let fault = inner.rules[i].fault.clone();
                 if let Some(n) = &mut inner.rules[i].remaining {
                     *n -= 1;
@@ -413,7 +435,8 @@ impl DriveSim {
                     }
                 }
                 fault
-            })
+            });
+            (fault, started_causal)
         };
         let mut label = None;
         let mut truncate = None;
@@ -428,7 +451,16 @@ impl DriveSim {
                 ));
             }
             Some(Fault::Drop) => {
-                self.record(&request, subject, endpoint, file_id, 0, Some("drop"));
+                self.record(
+                    &request,
+                    subject,
+                    endpoint,
+                    file_id,
+                    0,
+                    Some("drop"),
+                    started_causal,
+                    None,
+                );
                 let _ = stream.shutdown(Shutdown::Both);
                 return;
             }
@@ -439,7 +471,11 @@ impl DriveSim {
             Some(Fault::HoldAfterApply(gate)) => after = Some(Fault::HoldAfterApply(gate)),
             None => {}
         }
-        let reply = reply.unwrap_or_else(|| self.handle(&request, subject.as_deref(), endpoint));
+        let (reply, observed_revision) = if let Some(reply) = reply {
+            (reply, None)
+        } else {
+            self.handle(&request, subject.as_deref(), endpoint)
+        };
         match after {
             Some(Fault::DropAfterApply) => {
                 self.record(
@@ -449,6 +485,8 @@ impl DriveSim {
                     file_id,
                     0,
                     Some("drop-after-apply"),
+                    started_causal,
+                    observed_revision,
                 );
                 let _ = stream.shutdown(Shutdown::Both);
                 return;
@@ -463,6 +501,8 @@ impl DriveSim {
             file_id,
             reply.status,
             label.or(truncate.map(|_| "truncate")),
+            started_causal,
+            observed_revision,
         );
         reply.write(&mut stream, truncate);
     }
@@ -475,8 +515,11 @@ impl DriveSim {
         file_id: Option<String>,
         status: u16,
         fault: Option<&'static str>,
+        started_causal: u64,
+        observed_revision: Option<u64>,
     ) {
         let mut inner = self.inner.lock().unwrap();
+        inner.causal_seq += 1;
         let seq = inner.log.len() as u64;
         let target = if request.query.is_empty() {
             request.path.clone()
@@ -492,6 +535,8 @@ impl DriveSim {
         let at_ms = inner.started.elapsed().as_millis();
         inner.log.push(Logged {
             seq,
+            started_causal,
+            observed_revision,
             at_ms,
             subject,
             endpoint,
@@ -505,22 +550,30 @@ impl DriveSim {
         self.activity.send_modify(|n| *n += 1);
     }
 
-    fn handle(&self, request: &Request, subject: Option<&str>, endpoint: Endpoint) -> Reply {
+    fn handle(
+        &self,
+        request: &Request,
+        subject: Option<&str>,
+        endpoint: Endpoint,
+    ) -> (Reply, Option<u64>) {
         if endpoint == Endpoint::Token {
-            return token(request);
+            return (token(request), None);
         }
         let Some(subject) = subject else {
-            return Reply::error(401);
+            return (Reply::error(401), None);
         };
         let mut guard = self.inner.lock().unwrap();
         let inner = &mut *guard;
         if inner.unavailable.iter().any(|s| s == subject) {
-            return Reply::error(503);
+            return (Reply::error(503), None);
         }
         if endpoint == Endpoint::UserInfo {
-            return Reply::json(
-                200,
-                json!({"sub": subject, "email": format!("{subject}@example.invalid"), "name": subject}),
+            return (
+                Reply::json(
+                    200,
+                    json!({"sub": subject, "email": format!("{subject}@example.invalid"), "name": subject}),
+                ),
+                None,
             );
         }
         let base = inner.base.clone();
@@ -529,12 +582,13 @@ impl DriveSim {
             inner.next_session
         };
         let Some(drive) = inner.drives.get_mut(subject) else {
-            return Reply::error(401);
+            return (Reply::error(401), None);
         };
+        let observed_revision = (endpoint == Endpoint::Changes).then_some(drive.seq);
         let reply = route(drive, request, endpoint, &base, session_id);
         let applied = std::mem::take(&mut drive.scratch);
         drive.by_api.extend(applied);
-        reply
+        (reply, observed_revision)
     }
 }
 
@@ -1350,14 +1404,32 @@ pub(crate) struct Entry {
 }
 
 impl Remote {
+    pub fn revision(&self) -> u64 {
+        self.sim
+            .inner
+            .lock()
+            .unwrap()
+            .drives
+            .get(&self.subject)
+            .expect("account exists")
+            .seq
+    }
     fn with<T>(&self, f: impl FnOnce(&mut Drive) -> T) -> T {
+        self.with_marked(f).0
+    }
+    fn with_marked<T>(&self, f: impl FnOnce(&mut Drive) -> T) -> (T, u64) {
         let mut inner = self.sim.inner.lock().unwrap();
-        let drive = inner.drives.get_mut(&self.subject).expect("account exists");
-        let out = f(drive);
-        drive.scratch.clear();
+        let out = {
+            let drive = inner.drives.get_mut(&self.subject).expect("account exists");
+            let out = f(drive);
+            drive.scratch.clear();
+            out
+        };
+        inner.causal_seq += 1;
+        let marker = inner.causal_seq;
         drop(inner);
         self.sim.activity.send_modify(|n| *n += 1);
-        out
+        (out, marker)
     }
     pub fn create_folder(&self, parent: &str, name: &str) -> String {
         self.with(|d| {
@@ -1373,7 +1445,10 @@ impl Remote {
         })
     }
     pub fn create_file(&self, parent: &str, name: &str, content: &[u8]) -> String {
-        self.with(|d| {
+        self.create_file_marked(parent, name, content).0
+    }
+    pub fn create_file_marked(&self, parent: &str, name: &str, content: &[u8]) -> (String, u64) {
+        self.with_marked(|d| {
             let id = d.fresh_id();
             d.insert(
                 id.clone(),
@@ -1388,8 +1463,15 @@ impl Remote {
     pub fn modify(&self, id: &str, content: &[u8]) {
         self.with(|d| d.set_content(id, content.to_vec()))
     }
+    pub fn modify_marked(&self, id: &str, content: &[u8]) -> u64 {
+        self.with_marked(|d| d.set_content(id, content.to_vec())).1
+    }
     pub fn rename(&self, id: &str, name: &str) {
         self.with(|d| d.update(id, &json!({"name": name}), false, &[], &[]))
+    }
+    pub fn rename_marked(&self, id: &str, name: &str) -> u64 {
+        self.with_marked(|d| d.update(id, &json!({"name": name}), false, &[], &[]))
+            .1
     }
     pub fn move_to(&self, id: &str, parent: &str) {
         self.with(|d| {
@@ -1397,8 +1479,19 @@ impl Remote {
             d.update(id, &json!({}), false, &[parent.into()], &old)
         })
     }
+    pub fn move_to_marked(&self, id: &str, parent: &str) -> u64 {
+        self.with_marked(|d| {
+            let old = d.nodes[id].parents.clone();
+            d.update(id, &json!({}), false, &[parent.into()], &old)
+        })
+        .1
+    }
     pub fn trash(&self, id: &str) {
         self.with(|d| d.update(id, &json!({"trashed": true}), false, &[], &[]))
+    }
+    pub fn trash_marked(&self, id: &str) -> u64 {
+        self.with_marked(|d| d.update(id, &json!({"trashed": true}), false, &[], &[]))
+            .1
     }
     pub fn set_read_only(&self, id: &str) {
         self.with(|d| {

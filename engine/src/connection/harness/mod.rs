@@ -1018,13 +1018,15 @@ impl Harness {
     }
 
     /// Waits for a provider poll and full convergence without requesting an Engine refresh.
-    /// The caller should capture the request count before making a remote change; the subsequent
-    /// successful changes-feed request must also be timestamped after that remote change.
+    /// The caller captures the completed request count before the mutation and supplies its
+    /// causal marker and resulting feed revision. A successful poll must start afterward and
+    /// observe at least that revision.
     pub async fn converge_autonomously(
         &self,
         label: &str,
         changes_before: usize,
-        remote_change_at_ms: u128,
+        remote_change_marker: u64,
+        expected_revision: u64,
     ) {
         let label = label.to_owned();
         self.wait_until(
@@ -1035,7 +1037,10 @@ impl Harness {
                         request.subject.as_deref() == Some(&h.acct(&label).subject)
                             && request.endpoint == Endpoint::Changes
                             && (200..300).contains(&request.status)
-                            && request.at_ms >= remote_change_at_ms
+                            && request.started_causal > remote_change_marker
+                            && request
+                                .observed_revision
+                                .is_some_and(|revision| revision >= expected_revision)
                     })
             },
         )
@@ -1197,9 +1202,61 @@ impl Harness {
             "observing {count} autonomous monitoring cycles for {label}"
         ));
         for _ in 0..count {
-            let seen = self.requests(label, Endpoint::Changes);
+            let subject = self.acct(label).subject.clone();
+            let seen = self
+                .sim
+                .log()
+                .iter()
+                .filter(|r| {
+                    r.subject.as_deref() == Some(&subject)
+                        && r.endpoint == Endpoint::Changes
+                        && (200..300).contains(&r.status)
+                })
+                .count();
             self.wait_until("an autonomous monitoring poll", |h| {
-                h.requests(label, Endpoint::Changes) > seen
+                h.sim
+                    .log()
+                    .iter()
+                    .filter(|r| {
+                        r.subject.as_deref() == Some(&subject)
+                            && r.endpoint == Endpoint::Changes
+                            && (200..300).contains(&r.status)
+                    })
+                    .count()
+                    > seen
+            })
+            .await;
+        }
+    }
+
+    /// Observes failed autonomous changes-feed attempts without treating them as healthy cycles.
+    pub async fn observe_autonomous_failures(&self, label: &str, count: usize) {
+        self.stage(format!(
+            "observing {count} failed autonomous monitoring attempts for {label}"
+        ));
+        let subject = self.acct(label).subject.clone();
+        for _ in 0..count {
+            let seen = self
+                .sim
+                .log()
+                .iter()
+                .filter(|r| {
+                    r.subject.as_deref() == Some(&subject)
+                        && r.endpoint == Endpoint::Changes
+                        && !(200..300).contains(&r.status)
+                })
+                .count();
+            self.wait_until("a failed autonomous changes-feed attempt", |h| {
+                h.sim
+                    .log()
+                    .iter()
+                    .filter(|r| {
+                        r.subject.as_deref() == Some(&subject)
+                            && r.endpoint == Endpoint::Changes
+                            && !(200..300).contains(&r.status)
+                    })
+                    .count()
+                    > seen
             })
             .await;
         }
