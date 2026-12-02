@@ -4,8 +4,9 @@ The sidebar, account menu, window title and shared account navigation remain the
 
 ## Data flow
 
-The dashboard opens on Home. Its left sidebar retains account selection and adds Home,
-Add Account and Preferences shortcuts. Home and the selected-account dashboard share the
+The dashboard opens on Home. Its left sidebar retains Home and account selection. Add Account
+remains available in the header, and both Add Account and Preferences remain in the application
+menu. Home and the selected-account dashboard share the
 existing responsive split view and independent, persisted recent-activity sidebar. Activity
 history remains account-scoped; Home asks the user to select an account rather than presenting
 it as global history. Home reserves a vertical composition for future operation and account

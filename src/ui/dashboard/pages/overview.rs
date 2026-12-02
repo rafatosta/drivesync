@@ -58,16 +58,6 @@ fn build_with_accounts(
     body.append(&home_list);
     body.append(&sidebar.heading);
     body.append(&sidebar.list);
-    let shortcuts = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    let add = gtk::Button::with_label(&gettext("Add Account"));
-    add.set_action_name(Some("connection.open"));
-    add.add_css_class("flat");
-    let settings = gtk::Button::with_label(&gettext("Preferences"));
-    settings.set_action_name(Some("app.preferences"));
-    settings.add_css_class("flat");
-    shortcuts.append(&add);
-    shortcuts.append(&settings);
-    body.append(&shortcuts);
     body.append(&feedback);
     toolbar.set_content(Some(
         &gtk::ScrolledWindow::builder()
@@ -469,6 +459,22 @@ mod activity_tests {
             .unwrap()
             .downcast::<adw::WindowTitle>()
             .unwrap();
+        let body = accounts.parent().unwrap();
+        let mut names = Vec::new();
+        let mut child = body.first_child();
+        while let Some(widget) = child {
+            names.push(widget.widget_name().to_string());
+            child = widget.next_sibling();
+        }
+        assert_eq!(
+            names,
+            [
+                "dashboard-home-navigation",
+                "dashboard-accounts-heading",
+                "dashboard-accounts",
+                "dashboard-accounts-feedback"
+            ]
+        );
         assert!(accounts.selected_row().is_none());
         assert!(home.selected_row().is_some());
         accounts.select_row(accounts.row_at_index(0).as_ref());
