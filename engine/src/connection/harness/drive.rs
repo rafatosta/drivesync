@@ -123,6 +123,16 @@ pub(crate) struct Logged {
     pub fault: Option<&'static str>,
 }
 
+struct RequestResult {
+    subject: Option<String>,
+    endpoint: Endpoint,
+    file_id: Option<String>,
+    status: u16,
+    fault: Option<&'static str>,
+    started_causal: u64,
+    observed_revision: Option<u64>,
+}
+
 /// Blocks a matching request until the test releases it, so the scenario controls interleavings.
 #[derive(Default)]
 pub(crate) struct Gate {
@@ -453,13 +463,15 @@ impl DriveSim {
             Some(Fault::Drop) => {
                 self.record(
                     &request,
-                    subject,
-                    endpoint,
-                    file_id,
-                    0,
-                    Some("drop"),
-                    started_causal,
-                    None,
+                    RequestResult {
+                        subject,
+                        endpoint,
+                        file_id,
+                        status: 0,
+                        fault: Some("drop"),
+                        started_causal,
+                        observed_revision: None,
+                    },
                 );
                 let _ = stream.shutdown(Shutdown::Both);
                 return;
@@ -480,13 +492,15 @@ impl DriveSim {
             Some(Fault::DropAfterApply) => {
                 self.record(
                     &request,
-                    subject,
-                    endpoint,
-                    file_id,
-                    0,
-                    Some("drop-after-apply"),
-                    started_causal,
-                    observed_revision,
+                    RequestResult {
+                        subject,
+                        endpoint,
+                        file_id,
+                        status: 0,
+                        fault: Some("drop-after-apply"),
+                        started_causal,
+                        observed_revision,
+                    },
                 );
                 let _ = stream.shutdown(Shutdown::Both);
                 return;
@@ -496,28 +510,20 @@ impl DriveSim {
         }
         self.record(
             &request,
-            subject,
-            endpoint,
-            file_id,
-            reply.status,
-            label.or(truncate.map(|_| "truncate")),
-            started_causal,
-            observed_revision,
+            RequestResult {
+                subject,
+                endpoint,
+                file_id,
+                status: reply.status,
+                fault: label.or(truncate.map(|_| "truncate")),
+                started_causal,
+                observed_revision,
+            },
         );
         reply.write(&mut stream, truncate);
     }
 
-    fn record(
-        &self,
-        request: &Request,
-        subject: Option<String>,
-        endpoint: Endpoint,
-        file_id: Option<String>,
-        status: u16,
-        fault: Option<&'static str>,
-        started_causal: u64,
-        observed_revision: Option<u64>,
-    ) {
+    fn record(&self, request: &Request, result: RequestResult) {
         let mut inner = self.inner.lock().unwrap();
         inner.causal_seq += 1;
         let seq = inner.log.len() as u64;
@@ -535,16 +541,16 @@ impl DriveSim {
         let at_ms = inner.started.elapsed().as_millis();
         inner.log.push(Logged {
             seq,
-            started_causal,
-            observed_revision,
+            started_causal: result.started_causal,
+            observed_revision: result.observed_revision,
             at_ms,
-            subject,
-            endpoint,
+            subject: result.subject,
+            endpoint: result.endpoint,
             method: request.method.clone(),
             target,
-            file_id,
-            status,
-            fault,
+            file_id: result.file_id,
+            status: result.status,
+            fault: result.fault,
         });
         drop(inner);
         self.activity.send_modify(|n| *n += 1);

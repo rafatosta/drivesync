@@ -85,7 +85,8 @@ committed and when a provider request enters the simulator. Each completed reque
 successful `/changes` requests also retain the feed revision read while serving the request. Autonomous
 convergence requires a successful request from the same account whose start marker follows the mutation and
 whose observed revision includes the expected change. Millisecond timestamps remain in the log for diagnosis,
-but do not establish causal order. Failed feed requests are counted separately from healthy monitoring cycles.
+but do not establish causal order. Failed provider requests are counted separately from healthy monitoring
+cycles, which require successful `/changes` responses.
 
 `Harness::refresh` calls the Engine's own `request_refresh`, the notification it issues after confirmed effects.
 Without it a remote-originated change waits for the provider's real 15 s poll. Existing scenarios may use
@@ -215,9 +216,12 @@ Use `prepare()` plus `start()` to inject faults before work begins, `inject`/`Ga
   `--test-threads=1`. This includes existing refresh-driven scenarios and is not a per-scenario breakdown.
   Provider request logs and failure reports retain request timestamps and statuses.
 * The known F4 case remains a probabilistic reproduction. This task's changes add causal markers and barriers
-  usable for controlled schedules, but do not alter Engine pending-state behavior; a deterministic F4 schedule
-  has not yet been established without changing that production behavior. The existing ignored reproduction is
-  preserved, and F4 remains an Engine issue for the stability audit.
+  usable for controlled schedules, but do not alter Engine pending-state behavior. The normal conflict suite now
+  holds a response containing the old remote snapshot while a local addition is observed, then renames the remote
+  parent before releasing that response; it checks the local and remote contents, item identity and Inventory
+  consistency for that explicit interleaving. It does not establish that every stale-pending interleaving has been
+  covered. The ignored repeated F4 reproduction remains available, and F4 remains an Engine issue for the
+  stability audit.
 * In an outage the simulator records failed requests; after restoring availability, the test waits for the next
   autonomous poll and then verifies accumulated remote state. It does not restart the Engine or issue refresh.
   The multi-account scenario checks one unavailable account while the other detects and applies its own edit.

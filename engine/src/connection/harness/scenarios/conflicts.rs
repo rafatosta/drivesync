@@ -255,6 +255,52 @@ async fn remote_directory_rename_and_local_addition_inside_merge() {
 }
 
 #[tokio::test]
+async fn held_old_remote_snapshot_interleaves_with_local_addition_and_remote_rename() {
+    let h = Scenario::new("held-old-snapshot-rename-add")
+        .account("a", Seed::new().local_file("A/one.txt", b"1"))
+        .launch(Mode::Plain)
+        .await;
+    h.converge("a").await;
+    let directory_id = h.remote_id("a", "A");
+    let file_id = h.remote_id("a", "A/one.txt");
+
+    let gate = Gate::new();
+    h.inject(
+        "a",
+        Endpoint::Changes,
+        Fault::HoldAfterApply(gate.clone()),
+        Some(1),
+    );
+    h.wait_gate(&gate).await;
+    assert_eq!(gate.arrivals(), 1);
+    assert!(!gate.is_released());
+
+    h.note("local: add A/two.txt while the old changes response is held");
+    h.local("a").write("A/two.txt", b"2");
+    h.wait_until("A/two.txt to become pending", |h| {
+        h.status("a")
+            .and_then(|status| status.pending)
+            .and_then(|pending| pending.item.local_path)
+            .is_some_and(|path| path.ends_with("A/two.txt"))
+    })
+    .await;
+
+    h.note("remote: rename A to B before releasing the old changes response");
+    h.remote("a").rename(&directory_id, "B");
+    gate.release();
+    assert!(gate.is_released());
+
+    h.converge_data("a").await;
+    h.observe_cycles("a", 2).await;
+    assert_eq!(h.local("a").read("B/one.txt"), b"1");
+    assert_eq!(h.local("a").read("B/two.txt"), b"2");
+    assert_eq!(h.remote_id("a", "B/one.txt"), file_id);
+    assert_eq!(h.remote("a").read(&h.remote_id("a", "B/two.txt")), b"2");
+    assert_eq!(h.inventory("a").len(), h.local("a").tree().len());
+    h.finish().await;
+}
+
+#[tokio::test]
 async fn a_directory_moved_to_different_parents_on_each_side_is_held_back() {
     let h = Scenario::new("dir-moves")
         .account(

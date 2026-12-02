@@ -140,7 +140,7 @@ async fn published_convergence_is_withdrawn_during_an_unresolved_conflict() {
 
 /// F4: a local file added inside a directory that the remote renames concurrently can leave a
 /// published pending item for the pre-rename path forever, although the data converged. The race
-/// is rare, so the scenario is repeated until it appears.
+/// is rare, so this reproduction repeats the uncontrolled interleaving until it appears.
 #[tokio::test]
 #[ignore = "known Engine issue F4: stale pending item for a pre-rename path blocks the convergence proof"]
 async fn a_concurrent_rename_and_addition_leaves_no_stale_pending_item() {

@@ -1229,7 +1229,7 @@ impl Harness {
         }
     }
 
-    /// Observes failed autonomous changes-feed attempts without treating them as healthy cycles.
+    /// Observes failed autonomous provider requests without treating them as healthy cycles.
     pub async fn observe_autonomous_failures(&self, label: &str, count: usize) {
         self.stage(format!(
             "observing {count} failed autonomous monitoring attempts for {label}"
@@ -1241,19 +1241,15 @@ impl Harness {
                 .log()
                 .iter()
                 .filter(|r| {
-                    r.subject.as_deref() == Some(&subject)
-                        && r.endpoint == Endpoint::Changes
-                        && !(200..300).contains(&r.status)
+                    r.subject.as_deref() == Some(&subject) && !(200..300).contains(&r.status)
                 })
                 .count();
-            self.wait_until("a failed autonomous changes-feed attempt", |h| {
+            self.wait_until("a failed autonomous provider request", |h| {
                 h.sim
                     .log()
                     .iter()
                     .filter(|r| {
-                        r.subject.as_deref() == Some(&subject)
-                            && r.endpoint == Endpoint::Changes
-                            && !(200..300).contains(&r.status)
+                        r.subject.as_deref() == Some(&subject) && !(200..300).contains(&r.status)
                     })
                     .count()
                     > seen
