@@ -38,6 +38,7 @@ struct AccountActivities {
     data: SyncActivitiesData,
     last_sample: [Option<Instant>; 3],
     ids: [Option<ActivityKey>; 3],
+    last_analyses: u64,
 }
 
 struct Sample<'a> {
@@ -143,7 +144,12 @@ impl AccountActivities {
                     s.kind == step_kind && activity_step(kind, Some(action.kind), &s.progress)
                 }) {
                     samples.push(Sample {
-                        id: step.id.activity,
+                        // Recent results retain the top-level source action, not its child steps.
+                        id: if action.kind == kind {
+                            action.id
+                        } else {
+                            step.id.activity
+                        },
                         state: step.state,
                         updated: step.updated,
                         progress: vec![&step.progress],
@@ -167,6 +173,9 @@ impl AccountActivities {
                 .into_iter()
                 .max_by_key(|s| (s.state == ActivityState::Running, s.updated));
             let data = &mut self.data[index];
+            let was_interrupted = data.status == ActivityStatus::Interrupted;
+            let has_sample = sample.is_some();
+            let mut has_result = false;
             if let Some(sample) = sample {
                 self.last_sample[index] = Some(sample.updated);
                 self.ids[index] = Some(sample.id);
@@ -181,6 +190,7 @@ impl AccountActivities {
                         && self.last_sample[index].is_none_or(|last| r.finished >= last)
                 })
             }) {
+                has_result = true;
                 data.status = status(ActivityState::Finished(result.outcome), data.status);
             } else if matches!(
                 data.status,
@@ -192,6 +202,15 @@ impl AccountActivities {
             // Root analyses are already consolidated; never add action or step counts to them.
             if kind == ActionKind::Analyze {
                 if let Some(value) = root.and_then(|root| count(kind, &[&root.progress])) {
+                    // This root counter contains completed Analyzer decisions, not starts.
+                    if value.value > self.last_analyses
+                        && !has_sample
+                        && !has_result
+                        && !was_interrupted
+                    {
+                        data.status = ActivityStatus::Idle;
+                    }
+                    self.last_analyses = value.value;
                     data.count = Some(value);
                 }
             }

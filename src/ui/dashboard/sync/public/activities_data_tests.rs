@@ -204,6 +204,21 @@ fn statuses_require_completion_and_routine_wait_is_not_an_error() {
 }
 
 #[test]
+fn completed_analysis_counter_establishes_success_without_an_active_sample() {
+    let mut tracker = ActivitiesTracker::default();
+    let mut view = account("first", Some(10));
+    assert_eq!(tracker.account(&view)[2].status, ActivityStatus::Idle);
+    tracker.accounts.get_mut(&view.account).unwrap().data[2].status = ActivityStatus::Interrupted;
+    assert_eq!(tracker.account(&view)[2].status, ActivityStatus::Unknown);
+    assert_eq!(tracker.account(&view)[2].status, ActivityStatus::Unknown);
+    Arc::make_mut(view.root.as_mut().unwrap())
+        .progress
+        .quantities[0]
+        .processed = 11;
+    assert_eq!(tracker.account(&view)[2].status, ActivityStatus::Idle);
+}
+
+#[test]
 fn retention_is_scoped_and_transfers_do_not_imply_discovery() {
     let mut tracker = ActivitiesTracker::default();
     let mut first = account("first", Some(10));
@@ -246,7 +261,7 @@ fn global_aggregation_handles_partial_units_removal_and_isolation() {
     let data = global.global(&view);
     assert_eq!(data[2].count.unwrap().value, 30);
     assert!(!data[2].partial);
-    assert_eq!(data[2].status, ActivityStatus::Unknown);
+    assert_eq!(data[2].status, ActivityStatus::Idle);
     global.accounts.get_mut(&a.account).unwrap().data[0] =
         measured(Unit::EntriesVisited, 7, ActivityStatus::Idle);
     global.accounts.get_mut(&b.account).unwrap().data[0] =

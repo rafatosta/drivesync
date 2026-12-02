@@ -80,7 +80,7 @@ impl ActivityRow {
         }
         let (icon, label, style) = match data.status {
             ActivityStatus::Unknown => (
-                "content-loading-symbolic",
+                "emoji-recent-symbolic",
                 gettext("Waiting for activity information"),
                 "dim-label",
             ),
@@ -160,6 +160,12 @@ mod tests {
             gettextrs::bindtextdomain("drivesync", dir).unwrap();
         }
         let group = SyncActivitiesGroup::new();
+        for row in &group.rows {
+            assert_eq!(
+                row.image.icon_name().as_deref(),
+                Some("emoji-recent-symbolic")
+            );
+        }
         let window = gtk::Window::builder()
             .child(&group.widget)
             .default_width(620)
@@ -179,7 +185,7 @@ mod tests {
             "computer-symbolic",
             "weather-overcast-symbolic",
             "edit-find-symbolic",
-            "content-loading-symbolic",
+            "emoji-recent-symbolic",
             "object-select-symbolic",
             "dialog-warning-symbolic",
         ] {
