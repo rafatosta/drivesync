@@ -5,6 +5,7 @@ mod conflicts;
 mod initial;
 mod known_issues;
 mod monitoring;
+mod public_contract;
 mod recovery;
 
 /// Deterministic pseudo-random content, distinct per `seed`, so a mix-up of files is detectable.

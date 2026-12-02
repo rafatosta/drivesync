@@ -25,12 +25,46 @@ drives complete synchronization over a stateful remote and the real filesystem.
 | `Harness`, `Scenario`, `Seed` | `mod.rs` | Builds Engine instances, signs accounts in through the real OAuth flow, seeds state, starts/stops/restarts/crashes the Engine, waits on conditions. |
 | Trace and report | `report.rs` | Records the public status stream and the public activity view; renders the failure report. |
 | Invariants | `invariants.rs` | Reusable checks over local tree, remote state and persisted Inventory. |
-| Scenarios | `scenarios/` | `initial`, `bidirectional`, `monitoring`, `conflicts`, `recovery`, `accounts`, `known_issues`. |
+| Scenarios | `scenarios/` | `initial`, `bidirectional`, `monitoring`, `conflicts`, `recovery`, `accounts`, `public_contract`, `known_issues`. |
 
 Reused as is: `Engine::open_with_client` and `with_base_urls`/`with_oauth_base` (test endpoints), the Accounts
 OAuth/sign-in flow, `FakeVault` from `accounts::tests` (now `pub(crate)` and shareable across Engine instances so
 restarts keep credentials; the only change outside the harness), the Engine's public lifecycle, status
 subscription and `sync_view` contracts, and the Inventory SQLite database written by the Engine.
+
+## Public contract scenarios
+
+`scenarios/public_contract.rs` exercises the consumer-facing `synchronization_view()`,
+`subscribe_synchronization_view()`, `account_synchronization_view()`,
+`subscribe_account_synchronization_view()` and `synchronization_audit()` APIs against the real Engine. It uses
+the public `EngineView`, `AccountView`, `RootView`, state dimensions, `Action`, `Step`, `Progress`, `Quantity`,
+`Coverage` and `SynchronizationAudit` types; it does not reproduce projection or aggregation logic.
+
+The suite checks an empty Engine and a configured but unstarted account, then follows account and global
+subscriptions from before worker startup through convergence, stop and a new worker session. It checks that the
+initial sample is delivered, that the account cursor survives worker replacement, and that the published root,
+account and action scopes agree. The audit scenario compares the public audit's captured counts and zero unresolved
+effects/conflicts against the actual local tree, remote bytes and persisted Inventory. A gated upload scenario
+checks public action ownership, action kind, transfer stage and the consistency of any bounded progress quantity.
+The barrier establishes the operation interleaving; a condition wait establishes that its public publication has
+arrived. Existing `accounts.rs`, `monitoring.rs`, `recovery.rs`, `conflicts.rs` and `known_issues.rs` scenarios
+continue to cover aggregation, autonomous polls, failures, recovery, conflicts and F1–F5 without changing Engine
+production behavior.
+
+These tests respect the API's latest-value semantics: subscriptions begin at the current sample and may coalesce
+intermediate publications. Revision values are compared only within the relevant account stream/session, and the
+tests do not treat a subscription as an event log. The public audit attests its captured source horizon and effect
+epoch; it cannot promise that files remain unchanged after capture. The harness's three-way checks likewise are
+not atomic across local files, provider state and Inventory; `check` re-reads to classify races and retains any
+violations observed in the initial sample.
+
+The operation-view scenario verifies a controlled upload specifically. Downloads, directory creation, rename,
+move and trash operations are already exercised by behavior scenarios, but do not yet each have a dedicated
+public-view assertion at every stage. Public quantity validation is currently bounded to a held upload and does
+not exhaust every producer's metric units, unknown totals or retry transitions. F1 remains the known reproducible
+case where the public view can report confirmed convergence during an in-flight upload; the ignored assertion
+under `known_issues.rs` remains the regression reproduction. These are coverage limits for the stability audit,
+not claims that every requested operation/progress permutation has been proven.
 
 ## Isolation
 
