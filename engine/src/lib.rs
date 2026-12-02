@@ -1,4 +1,5 @@
-//! DriveSync engine library for account connections and provider access.
+//! Account-scoped cloud synchronization, including observation, analysis, execution and persistence.
+//! Applications consume public account and synchronization contracts without accessing private workers.
 
 pub mod accounts;
 pub mod conflicts;
