@@ -18,6 +18,16 @@ fn update_problem_indicator(button: &gtk::Button, state: &drivesync_engine::sync
     button.set_visible(state.attention.has_problem());
 }
 
+fn active_operations(
+    operations: &[operations_adapter::Operation],
+) -> Vec<operations_adapter::Operation> {
+    operations
+        .iter()
+        .filter(|operation| operation.data.active)
+        .cloned()
+        .collect()
+}
+
 /// Aborts a detached GLib future when its last UI owner is destroyed, even before realization.
 #[derive(Default)]
 pub(super) struct SubscriptionTask(RefCell<Option<gtk::glib::JoinHandle<()>>>);
@@ -128,9 +138,14 @@ impl SynchronizationView {
         };
         let generation = self.generation.get();
         let history = self.history.clone();
+        let task_history = self.history.clone();
         let visible = self.history_visible.clone();
+        let history_visible = visible.clone();
+        let task_visible = visible.clone();
         let cached = Rc::new(RefCell::new(None::<Vec<drivesync_engine::RecentActivity>>));
         let history_cache = cached.clone();
+        let active = Rc::new(RefCell::new(Vec::<operations_adapter::Operation>::new()));
+        let history_active = active.clone();
         let generations = self.generation.clone();
         let weak = self.widget.downgrade();
         self.history_task
@@ -141,10 +156,14 @@ impl SynchronizationView {
                         break;
                     }
                     let now = gtk::glib::real_time() / 1000;
-                    if visible.get() {
-                        let state = (history_cache.borrow().clone(), now / 60_000);
+                    if history_visible.get() {
+                        let state = (
+                            history_cache.borrow().clone(),
+                            history_active.borrow().clone(),
+                            now / 60_000,
+                        );
                         if rendered.as_ref() != Some(&state) {
-                            history.show(state.0.as_deref(), now);
+                            history.show(state.0.as_deref(), &state.1, now);
                             rendered = Some(state);
                         }
                     } else {
@@ -187,8 +206,16 @@ impl SynchronizationView {
             })));
         let initial = cursor.current();
         update_problem_indicator(&self.problem_indicator, &initial.state);
-        self.operations
-            .update(operations_adapter::account(&initial, None));
+        let initial_operations = operations_adapter::account(&initial, None);
+        active
+            .borrow_mut()
+            .clone_from(&active_operations(&initial_operations));
+        self.operations.update(initial_operations);
+        if visible.get() {
+            let now = gtk::glib::real_time() / 1000;
+            self.history
+                .show(cached.borrow().as_deref(), &active.borrow(), now);
+        }
         self.activity_data.borrow_mut().account(&initial);
         self.activities.update(
             &self
@@ -230,6 +257,11 @@ impl SynchronizationView {
                 let Some(next) = cursor.changed().await else {
                     problem_indicator.set_visible(false);
                     operations.clear();
+                    active.borrow_mut().clear();
+                    if task_visible.get() {
+                        let now = gtk::glib::real_time() / 1000;
+                        task_history.show(cached.borrow().as_deref(), &active.borrow(), now);
+                    }
                     if let Some(widget) = widget.upgrade() {
                         widget.set_visible(false);
                     }
@@ -239,7 +271,15 @@ impl SynchronizationView {
                     break;
                 }
                 update_problem_indicator(&problem_indicator, &next.state);
-                operations.update(operations_adapter::account(&next, None));
+                let next_operations = operations_adapter::account(&next, None);
+                active
+                    .borrow_mut()
+                    .clone_from(&active_operations(&next_operations));
+                operations.update(next_operations);
+                if task_visible.get() {
+                    let now = gtk::glib::real_time() / 1000;
+                    task_history.show(cached.borrow().as_deref(), &active.borrow(), now);
+                }
                 activity_data.borrow_mut().account(&next);
                 activities.update(
                     &activity_data

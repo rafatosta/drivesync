@@ -1,15 +1,30 @@
-//! Read-only presentation of the selected account's confirmed operations.
+//! Read-only presentation of the selected account's active and confirmed operations.
+use super::public::{operations_adapter, SyncOperationRow};
 use adw::{gtk, prelude::*};
 use drivesync_engine::{RecentActivity, RecentActivityKind};
 use gettextrs::{gettext, ngettext};
 use std::{cell::RefCell, rc::Rc};
+
+enum Row {
+    Operation(operations_adapter::OperationId, SyncOperationRow),
+    Activity(RecentActivity, adw::ActionRow),
+}
+
+impl Row {
+    fn widget(&self) -> &gtk::ListBoxRow {
+        match self {
+            Self::Operation(_, row) => &row.widget,
+            Self::Activity(_, row) => row.upcast_ref(),
+        }
+    }
+}
 
 #[derive(Clone)]
 pub(in crate::ui::dashboard) struct RecentActivityList {
     pub widget: adw::PreferencesGroup,
     list: gtk::ListBox,
     state: gtk::Label,
-    rows: Rc<RefCell<Vec<(RecentActivity, adw::ActionRow)>>>,
+    rows: Rc<RefCell<Vec<Row>>>,
 }
 
 impl RecentActivityList {
@@ -56,32 +71,45 @@ impl RecentActivityList {
         }
     }
 
-    pub fn show(&self, activities: Option<&[RecentActivity]>, now_ms: i64) {
+    pub fn show(
+        &self,
+        activities: Option<&[RecentActivity]>,
+        operations: &[operations_adapter::Operation],
+        now_ms: i64,
+    ) {
         let mut rows = self.rows.borrow_mut();
         let mut previous = std::mem::take(&mut *rows);
-        for (index, activity) in activities.into_iter().flatten().enumerate() {
+        let mut current =
+            Vec::with_capacity(operations.len() + activities.map_or(0, <[RecentActivity]>::len));
+        for operation in operations {
             let row =
-                if let Some(position) = previous.iter().position(|(entry, _)| entry == activity) {
-                    previous.remove(position).1
-                } else {
-                    activity_row(activity, now_ms)
-                };
+                take_operation(&mut previous, &operation.id).unwrap_or_else(SyncOperationRow::new);
+            row.update(&operation.data);
+            current.push(Row::Operation(operation.id.clone(), row));
+        }
+        for activity in activities.into_iter().flatten() {
+            let row = take_activity(&mut previous, activity)
+                .unwrap_or_else(|| activity_row(activity, now_ms));
             let subtitle = activity_row_subtitle(activity, now_ms);
             if row.subtitle().as_deref() != Some(subtitle.as_str()) {
                 row.set_subtitle(&subtitle);
             }
-            if row.index() != index as i32 || row.parent().is_none() {
-                if row.parent().is_some() {
-                    self.list.remove(&row);
+            current.push(Row::Activity(activity.clone(), row));
+        }
+        for (index, row) in current.iter().enumerate() {
+            let widget = row.widget();
+            if widget.index() != index as i32 || widget.parent().is_none() {
+                if widget.parent().is_some() {
+                    self.list.remove(widget);
                 }
-                self.list.insert(&row, index as i32);
+                self.list.insert(widget, index as i32);
             }
-            rows.push((activity.clone(), row));
         }
-        for (_, row) in previous {
-            self.list.remove(&row);
+        for row in previous {
+            self.list.remove(row.widget());
         }
-        let empty = self.list.first_child().is_none();
+        let empty = current.is_empty();
+        *rows = current;
         self.list.set_visible(!empty);
         self.state.set_visible(empty);
         if empty {
@@ -92,6 +120,29 @@ impl RecentActivityList {
             }));
         }
         self.widget.set_visible(true);
+    }
+}
+
+fn take_operation(
+    rows: &mut Vec<Row>,
+    id: &operations_adapter::OperationId,
+) -> Option<SyncOperationRow> {
+    let position = rows
+        .iter()
+        .position(|row| matches!(row, Row::Operation(other, _) if other == id))?;
+    match rows.remove(position) {
+        Row::Operation(_, row) => Some(row),
+        Row::Activity(..) => None,
+    }
+}
+
+fn take_activity(rows: &mut Vec<Row>, activity: &RecentActivity) -> Option<adw::ActionRow> {
+    let position = rows
+        .iter()
+        .position(|row| matches!(row, Row::Activity(entry, _) if entry == activity))?;
+    match rows.remove(position) {
+        Row::Activity(_, row) => Some(row),
+        Row::Operation(..) => None,
     }
 }
 
@@ -169,7 +220,7 @@ mod tests {
             size: Some(0),
             confirmed_at: drivesync_engine::Timestamp { unix_millis: 0 },
         };
-        history.show(Some(std::slice::from_ref(&entry)), 120_000);
+        history.show(Some(std::slice::from_ref(&entry)), &[], 120_000);
         let row = history
             .list
             .first_child()
@@ -177,13 +228,13 @@ mod tests {
             .unwrap();
         assert_eq!(row.title(), "<draft>&.docx");
         assert_eq!(row.subtitle().unwrap(), "Uploaded • 2 minutes ago");
-        history.show(Some(std::slice::from_ref(&entry)), 180_000);
+        history.show(Some(std::slice::from_ref(&entry)), &[], 180_000);
         assert_eq!(history.list.first_child().unwrap(), row);
         assert_eq!(row.subtitle().unwrap(), "Uploaded • 3 minutes ago");
         history.clear();
         assert!(!history.widget.is_visible());
         assert!(history.list.first_child().is_none());
-        history.show(Some(&[]), 120_000);
+        history.show(Some(&[]), &[], 120_000);
         assert!(history.widget.is_visible());
         assert!(history.state.is_visible());
         assert!(!history.list.is_visible());

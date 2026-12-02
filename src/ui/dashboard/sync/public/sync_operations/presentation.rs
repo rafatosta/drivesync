@@ -10,6 +10,7 @@ use std::collections::HashSet;
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct OperationId(pub AccountId, pub ActivityKey);
 
+#[derive(Clone, PartialEq)]
 pub(crate) struct OperationData {
     pub item: String,
     pub description: String,
@@ -24,6 +25,7 @@ pub(crate) struct OperationData {
     pub active: bool,
 }
 
+#[derive(Clone, PartialEq)]
 pub(crate) struct Operation {
     pub id: OperationId,
     pub data: OperationData,

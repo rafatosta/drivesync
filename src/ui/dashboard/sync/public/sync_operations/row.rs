@@ -88,7 +88,7 @@ impl Drop for Pulse {
     }
 }
 
-pub(super) struct SyncOperationRow {
+pub(in crate::ui::dashboard) struct SyncOperationRow {
     pub widget: gtk::ListBoxRow,
     icon: gtk::Image,
     item: gtk::Label,

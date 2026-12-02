@@ -8,6 +8,7 @@ mod sync_operations;
 pub(crate) use activities::SyncActivitiesGroup;
 pub(crate) use activities_data::ActivitiesTracker;
 pub(crate) use sync_operations::presentation as operations_adapter;
+pub(in crate::ui::dashboard) use sync_operations::SyncOperationRow;
 pub(crate) use sync_operations::SyncOperationsList;
 
 use adw::prelude::*;

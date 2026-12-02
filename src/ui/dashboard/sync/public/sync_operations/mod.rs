@@ -5,7 +5,7 @@ mod row;
 use adw::{gtk, prelude::*};
 use gettextrs::gettext;
 use presentation::{Operation, OperationData, OperationId};
-use row::SyncOperationRow;
+pub(in crate::ui::dashboard) use row::SyncOperationRow;
 use std::hash::Hash;
 use std::{
     cell::RefCell,
