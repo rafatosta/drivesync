@@ -1,8 +1,6 @@
 //! Public data types of the Google provider (identifiers, session, files).
 //!
-//! Only the types required by the implemented groups exist so far. Field
-//! names follow `docs/engine/providers/google/INTERFACES.md`, verified against
-//! the official Drive v3 Discovery document.
+//! Wire field names follow the Google Drive v3 protocol.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

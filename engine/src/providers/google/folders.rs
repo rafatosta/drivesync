@@ -44,6 +44,7 @@ pub(crate) async fn root(
         .map_err(provider_error)?;
     folder(file, None)
 }
+/// Return one validated child-folder page; reject incomplete searches and empty cursors.
 pub(crate) async fn list(
     client: GoogleDriveClient,
     session: GoogleSession,

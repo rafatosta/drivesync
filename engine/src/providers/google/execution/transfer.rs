@@ -1,4 +1,4 @@
-//! Byte accounting for the existing resumable upload and verified download loops.
+//! Resumable upload and verified download execution with explicit byte accounting.
 use super::*;
 use std::io::{Read, Write};
 
