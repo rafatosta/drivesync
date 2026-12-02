@@ -173,7 +173,7 @@ impl SyncOperationRow {
     pub(in crate::ui::dashboard) fn update(&self, data: &OperationData) {
         self.icon.set_icon_name(Some(data.icon));
         let mut item = self.retained_item.borrow_mut();
-        if item.is_empty() && !data.item.is_empty() {
+        if !data.item.is_empty() {
             item.clone_from(&data.item);
         }
         let has_item = !item.is_empty();
@@ -285,6 +285,13 @@ mod tests {
         assert!(row.pulse.tick.borrow().is_none());
         settings.set_gtk_enable_animations(true);
         assert!(row.pulse.tick.borrow().is_some());
+        data.item = "renamed during synchronization.mp4".into();
+        row.update(&data);
+        assert_eq!(row.item_text(), data.item);
+        assert_eq!(row.item.tooltip_text().as_deref(), Some(data.item.as_str()));
+        data.item.clear();
+        row.update(&data);
+        assert_eq!(row.item_text(), "renamed during synchronization.mp4");
         window.set_visible(false);
         assert!(row.pulse.tick.borrow().is_none());
         window.close();
