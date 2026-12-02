@@ -46,27 +46,36 @@ async fn same_file_modified_on_both_sides_keeps_both_versions() {
 
 #[tokio::test]
 async fn local_trash_versus_remote_modification_keeps_the_remote_edit() {
-    let h = Scenario::new("trash-vs-modify")
-        .account("a", Seed::new().local_file("f.txt", b"base"))
-        .launch(Mode::TrashPropagation)
-        .await;
-    h.converge("a").await;
-    let id = h.remote_id("a", "f.txt");
-    h.note("local trashes f.txt while the remote edits it");
-    h.local("a").trash("f.txt");
-    h.remote("a").modify(&id, b"remote edit");
-    assert_held(&h).await;
-    assert!(
-        !h.remote("a").is_trashed(&id),
-        "the edited remote file must not be trashed"
-    );
-    assert_eq!(h.remote("a").read(&id), b"remote edit");
-    assert!(
-        h.in_local_trash(b"base"),
-        "the local copy stays recoverable"
-    );
-    assert_eq!(h.unresolved_conflicts("a"), ["f.txt"]);
-    h.finish().await;
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::local_trash_versus_remote_modification_keeps_the_remote_edit"
+        ),
+        async {
+            let h = Scenario::new("trash-vs-modify")
+                .account("a", Seed::new().local_file("f.txt", b"base"))
+                .launch(Mode::TrashPropagation)
+                .await;
+            h.converge("a").await;
+            let id = h.remote_id("a", "f.txt");
+            h.note("local trashes f.txt while the remote edits it");
+            h.local("a").trash("f.txt");
+            h.remote("a").modify(&id, b"remote edit");
+            assert_held(&h).await;
+            assert!(
+                !h.remote("a").is_trashed(&id),
+                "the edited remote file must not be trashed"
+            );
+            assert_eq!(h.remote("a").read(&id), b"remote edit");
+            assert!(
+                h.in_local_trash("a", "f.txt", b"base"),
+                "the local copy stays recoverable"
+            );
+            assert_eq!(h.unresolved_conflicts("a"), ["f.txt"]);
+            h.finish().await;
+        },
+    )
+    .await;
 }
 
 #[tokio::test]

@@ -20,43 +20,58 @@ async fn established(seed: Seed, mode: Mode) -> Harness {
 /// This test records the behavior that exists today: held back, nothing lost, not "converged".
 #[tokio::test]
 async fn emptied_directory_trash_is_held_back_by_child_tombstones() {
-    let h = established(
-        Seed::new().local_file("d/x.txt", b"x"),
-        Mode::TrashPropagation,
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::emptied_directory_trash_is_held_back_by_child_tombstones"
+        ),
+        async {
+            let h = established(
+                Seed::new().local_file("d/x.txt", b"x"),
+                Mode::TrashPropagation,
+            )
+            .await;
+            h.note("local: trash d/x.txt, wait; then trash the now empty d");
+            h.local("a").trash("d/x.txt");
+            h.converge("a").await;
+            h.local("a").trash("d");
+            h.wait_until("the Engine surfaces the held-back directory", |h| {
+                h.view_pending("a") > 0
+            })
+            .await;
+            assert!(
+                !h.remote("a").is_trashed(&h.remote_id("a", "d")),
+                "the directory must not be trashed remotely"
+            );
+            assert!(!h.converged("a"));
+            h.finish().await;
+        },
     )
     .await;
-    h.note("local: trash d/x.txt, wait; then trash the now empty d");
-    h.local("a").trash("d/x.txt");
-    h.converge("a").await;
-    h.local("a").trash("d");
-    h.wait_until("the Engine surfaces the held-back directory", |h| {
-        h.view_pending("a") > 0
-    })
-    .await;
-    assert!(
-        !h.remote("a").is_trashed(&h.remote_id("a", "d")),
-        "the directory must not be trashed remotely"
-    );
-    assert!(!h.converged("a"));
-    h.finish().await;
 }
 
 /// Desired behavior for F2; fails today.
 #[tokio::test]
 #[ignore = "known Engine issue F2: directory trash is deferred forever once children were synchronized"]
 async fn emptied_directory_trash_should_converge() {
-    let h = established(
-        Seed::new().local_file("d/x.txt", b"x"),
-        Mode::TrashPropagation,
+    super::super::run_isolated_trash_test(
+        concat!(module_path!(), "::emptied_directory_trash_should_converge"),
+        async {
+            let h = established(
+                Seed::new().local_file("d/x.txt", b"x"),
+                Mode::TrashPropagation,
+            )
+            .await;
+            let id = h.remote_id("a", "d");
+            h.local("a").trash("d/x.txt");
+            h.converge("a").await;
+            h.local("a").trash("d");
+            h.converge("a").await;
+            assert!(h.remote("a").is_trashed(&id));
+            h.finish().await;
+        },
     )
     .await;
-    let id = h.remote_id("a", "d");
-    h.local("a").trash("d/x.txt");
-    h.converge("a").await;
-    h.local("a").trash("d");
-    h.converge("a").await;
-    assert!(h.remote("a").is_trashed(&id));
-    h.finish().await;
 }
 
 /// F1: the published view says Confirmed/Synchronized while an operation is deterministically in

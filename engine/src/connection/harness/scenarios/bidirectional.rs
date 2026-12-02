@@ -135,29 +135,38 @@ async fn remote_move_preserves_local_identity() {
 
 #[tokio::test]
 async fn local_deletion_trashes_the_remote_item_recoverably() {
-    let content = bytes(11, 5000);
-    let h = established(
-        Seed::new()
-            .local_file("gone.bin", &content)
-            .local_file("kept.txt", b"kept"),
-        Mode::TrashPropagation,
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::local_deletion_trashes_the_remote_item_recoverably"
+        ),
+        async {
+            let content = bytes(11, 5000);
+            let h = established(
+                Seed::new()
+                    .local_file("gone.bin", &content)
+                    .local_file("kept.txt", b"kept"),
+                Mode::TrashPropagation,
+            )
+            .await;
+            let id = h.remote_id("a", "gone.bin");
+            h.note("local: move gone.bin to the desktop trash");
+            h.local("a").trash("gone.bin");
+            h.converge("a").await;
+            assert!(
+                h.remote("a").is_trashed(&id),
+                "deletion must be a recoverable trash"
+            );
+            assert_eq!(
+                h.remote("a").read(&id),
+                content,
+                "trashed content is retained"
+            );
+            assert!(h.remote_has("a", "kept.txt"));
+            h.finish().await;
+        },
     )
     .await;
-    let id = h.remote_id("a", "gone.bin");
-    h.note("local: move gone.bin to the desktop trash");
-    h.local("a").trash("gone.bin");
-    h.converge("a").await;
-    assert!(
-        h.remote("a").is_trashed(&id),
-        "deletion must be a recoverable trash"
-    );
-    assert_eq!(
-        h.remote("a").read(&id),
-        content,
-        "trashed content is retained"
-    );
-    assert!(h.remote_has("a", "kept.txt"));
-    h.finish().await;
 }
 
 #[tokio::test]
@@ -189,104 +198,139 @@ async fn permanent_local_deletion_is_never_propagated() {
 
 #[tokio::test]
 async fn remote_trash_moves_the_local_file_to_recoverable_trash() {
-    let content = bytes(12, 4000);
-    let h = established(
-        Seed::new()
-            .remote_file("gone.bin", &content)
-            .remote_file("kept.txt", b"kept"),
-        Mode::TrashPropagation,
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::remote_trash_moves_the_local_file_to_recoverable_trash"
+        ),
+        async {
+            let content = bytes(12, 4000);
+            let h = established(
+                Seed::new()
+                    .remote_file("gone.bin", &content)
+                    .remote_file("kept.txt", b"kept"),
+                Mode::TrashPropagation,
+            )
+            .await;
+            h.note("remote: trash gone.bin");
+            h.remote("a").trash(&h.remote_id("a", "gone.bin"));
+            h.converge("a").await;
+            assert!(!h.local("a").exists("gone.bin"));
+            assert!(
+                h.in_local_trash("a", "gone.bin", &content),
+                "the local copy must be recoverable"
+            );
+            assert_eq!(h.local("a").read("kept.txt"), b"kept");
+            h.finish().await;
+        },
     )
     .await;
-    h.note("remote: trash gone.bin");
-    h.remote("a").trash(&h.remote_id("a", "gone.bin"));
-    h.converge("a").await;
-    assert!(!h.local("a").exists("gone.bin"));
-    assert!(
-        h.in_local_trash(&content),
-        "the local copy must be recoverable"
-    );
-    assert_eq!(h.local("a").read("kept.txt"), b"kept");
-    h.finish().await;
 }
 
 #[tokio::test]
 async fn trashing_an_empty_directory_propagates() {
-    let h = established(
-        Seed::new().local_dir("empty").local_file("kept.txt", b"k"),
-        Mode::TrashPropagation,
+    super::super::run_isolated_trash_test(
+        concat!(module_path!(), "::trashing_an_empty_directory_propagates"),
+        async {
+            let h = established(
+                Seed::new().local_dir("empty").local_file("kept.txt", b"k"),
+                Mode::TrashPropagation,
+            )
+            .await;
+            let id = h.remote_id("a", "empty");
+            h.note("local: trash the empty directory");
+            h.local("a").trash("empty");
+            h.converge("a").await;
+            assert!(h.remote("a").is_trashed(&id));
+            h.finish().await;
+        },
     )
     .await;
-    let id = h.remote_id("a", "empty");
-    h.note("local: trash the empty directory");
-    h.local("a").trash("empty");
-    h.converge("a").await;
-    assert!(h.remote("a").is_trashed(&id));
-    h.finish().await;
 }
 
 /// Current behavior: a directory trashed with its content, as file managers do, cannot be
 /// verified because the children's parents vanish too. The Engine must hold back without loss.
 #[tokio::test]
 async fn trashing_a_whole_directory_at_once_is_held_back_without_loss() {
-    let h = established(
-        Seed::new()
-            .local_file("d/x.txt", b"x")
-            .local_file("d/e/y.txt", b"y"),
-        Mode::TrashPropagation,
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::trashing_a_whole_directory_at_once_is_held_back_without_loss"
+        ),
+        async {
+            let h = established(
+                Seed::new()
+                    .local_file("d/x.txt", b"x")
+                    .local_file("d/e/y.txt", b"y"),
+                Mode::TrashPropagation,
+            )
+            .await;
+            h.note("local: trash directory d with its content in one move");
+            h.local("a").trash("d");
+            h.wait_until("the Engine surfaces the held-back deletion", |h| {
+                h.view_pending("a") > 0
+            })
+            .await;
+            assert_eq!(
+                h.remote("a").tree(&h.remote_root("a")).len(),
+                4,
+                "nothing may be trashed remotely"
+            );
+            assert!(h.remote("a").trashed().is_empty());
+            assert!(
+                !h.converged("a"),
+                "an unresolved deletion must not be reported as convergence"
+            );
+            h.finish().await;
+        },
     )
     .await;
-    h.note("local: trash directory d with its content in one move");
-    h.local("a").trash("d");
-    h.wait_until("the Engine surfaces the held-back deletion", |h| {
-        h.view_pending("a") > 0
-    })
-    .await;
-    assert_eq!(
-        h.remote("a").tree(&h.remote_root("a")).len(),
-        4,
-        "nothing may be trashed remotely"
-    );
-    assert!(h.remote("a").trashed().is_empty());
-    assert!(
-        !h.converged("a"),
-        "an unresolved deletion must not be reported as convergence"
-    );
-    h.finish().await;
 }
 
 #[tokio::test]
 async fn simultaneous_changes_to_independent_files_all_propagate() {
-    let h = established(
-        Seed::new()
-            .local_file("l-edit.txt", b"l0")
-            .local_file("r-edit.txt", b"r0")
-            .local_file("l-rename.txt", b"lr")
-            .local_file("r-rename.txt", b"rr")
-            .local_file("l-delete.txt", b"ld")
-            .local_file("r-delete.txt", b"rd"),
-        Mode::TrashPropagation,
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::simultaneous_changes_to_independent_files_all_propagate"
+        ),
+        async {
+            let h = established(
+                Seed::new()
+                    .local_file("l-edit.txt", b"l0")
+                    .local_file("r-edit.txt", b"r0")
+                    .local_file("l-rename.txt", b"lr")
+                    .local_file("r-rename.txt", b"rr")
+                    .local_file("l-delete.txt", b"ld")
+                    .local_file("r-delete.txt", b"rd"),
+                Mode::TrashPropagation,
+            )
+            .await;
+            let remote = h.remote("a");
+            h.note(
+                "concurrently: local edit/rename/delete/create and remote edit/rename/trash/create",
+            );
+            h.local("a").write("l-edit.txt", b"l1 edited");
+            h.local("a").rename("l-rename.txt", "l-renamed.txt");
+            h.local("a").trash("l-delete.txt");
+            h.local("a").write("l-new.txt", b"new local");
+            remote.modify(&h.remote_id("a", "r-edit.txt"), b"r1 edited");
+            remote.rename(&h.remote_id("a", "r-rename.txt"), "r-renamed.txt");
+            remote.trash(&h.remote_id("a", "r-delete.txt"));
+            remote.create_file(&h.remote_root("a"), "r-new.txt", b"new remote");
+            h.converge("a").await;
+            for (path, content) in [
+                ("l-edit.txt", &b"l1 edited"[..]),
+                ("r-edit.txt", b"r1 edited"),
+                ("l-new.txt", b"new local"),
+                ("r-new.txt", b"new remote"),
+            ] {
+                assert_eq!(h.local("a").read(path), content, "{path}");
+            }
+            assert!(h.local("a").exists("l-renamed.txt") && h.local("a").exists("r-renamed.txt"));
+            assert!(!h.local("a").exists("l-delete.txt") && !h.local("a").exists("r-delete.txt"));
+            h.finish().await;
+        },
     )
     .await;
-    let remote = h.remote("a");
-    h.note("concurrently: local edit/rename/delete/create and remote edit/rename/trash/create");
-    h.local("a").write("l-edit.txt", b"l1 edited");
-    h.local("a").rename("l-rename.txt", "l-renamed.txt");
-    h.local("a").trash("l-delete.txt");
-    h.local("a").write("l-new.txt", b"new local");
-    remote.modify(&h.remote_id("a", "r-edit.txt"), b"r1 edited");
-    remote.rename(&h.remote_id("a", "r-rename.txt"), "r-renamed.txt");
-    remote.trash(&h.remote_id("a", "r-delete.txt"));
-    remote.create_file(&h.remote_root("a"), "r-new.txt", b"new remote");
-    h.converge("a").await;
-    for (path, content) in [
-        ("l-edit.txt", &b"l1 edited"[..]),
-        ("r-edit.txt", b"r1 edited"),
-        ("l-new.txt", b"new local"),
-        ("r-new.txt", b"new remote"),
-    ] {
-        assert_eq!(h.local("a").read(path), content, "{path}");
-    }
-    assert!(h.local("a").exists("l-renamed.txt") && h.local("a").exists("r-renamed.txt"));
-    assert!(!h.local("a").exists("l-delete.txt") && !h.local("a").exists("r-delete.txt"));
-    h.finish().await;
 }

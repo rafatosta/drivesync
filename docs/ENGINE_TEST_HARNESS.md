@@ -34,11 +34,16 @@ subscription and `sync_view` contracts, and the Inventory SQLite database writte
 
 ## Isolation
 
-* Everything lives under `$TMPDIR/drivesync-harness-<pid>-<nanos>/`; each scenario has its own data, roots and
-  Inventory directory. Passing scenarios delete theirs; failing ones keep them.
+* Each scenario creates a unique temporary directory under `$TMPDIR/drivesync-harness-<pid>-<nanos>/`; account data,
+  local roots, Inventory, simulated OAuth configuration and trace state are scoped beneath that scenario directory.
+  Passing scenarios remove their directory; failures retain it for the report and diagnosis.
+* Scenarios that exercise filesystem trash run in a dedicated child test process. The parent passes explicit,
+  scenario-unique `XDG_DATA_HOME` and `HOME` values to that child before it starts. The process executing the rest of
+  the workspace tests never changes either variable. The child uses the real Engine trash operation and real
+  freedesktop `Trash/files` and `Trash/info` directories; no trash behavior is mocked.
+* The child trash fixture is removed after a successful scenario and preserved after failure. Independent child
+  processes have independent trash roots, including when identical filenames are trashed concurrently.
 * No keyring: the vault is in memory. No external host: the Google client points at the loopback simulator.
-* Local trash resolves through `XDG_DATA_HOME`; the harness sets it once per process to a directory inside its own
-  base. This is a process-global variable set before any Engine starts.
 * The writer lease is a host-wide exclusion by provider subject, so every scenario uses a unique subject.
 * The Inventory is read through a read-only SQLite connection, because the production open path prepares the schema
   with a write transaction and would contend with the Engine.
@@ -108,8 +113,6 @@ Use `prepare()` plus `start()` to inject faults before work begins, `inject`/`Ga
   permanent deletion (the Engine's own API for it is disabled).
 * Remote changes rely on `refresh` for speed; the unaided 15 s poll is not exercised by most scenarios.
 * Crash simulation drops the Engine without stopping workers; it does not kill a process or tear disk writes.
-* Process-wide `XDG_DATA_HOME` is set once; other tests reading the environment concurrently are unaffected in
-  practice but share the process.
 * Counts of Engine actions come from the public activity view, which coalesces; they are used only for absence checks.
 * Passing here does not prove behavior against the real provider or the installed package.
 

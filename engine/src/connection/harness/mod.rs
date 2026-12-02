@@ -24,7 +24,10 @@ pub(crate) use drive::{Endpoint, Fault, Gate};
 pub(crate) use invariants::Violation;
 pub(crate) use local::Local;
 use std::{
+    future::Future,
+    os::unix::ffi::OsStrExt,
     path::PathBuf,
+    process::Command,
     sync::atomic::{AtomicU64, Ordering},
     time::Duration,
 };
@@ -143,20 +146,9 @@ pub(crate) struct Harness {
     passed: bool,
 }
 
-fn isolate_environment() {
-    static ONCE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-    ONCE.get_or_init(|| {
-        // Recoverable local trash resolves through XDG_DATA_HOME; keep it away from the user's data.
-        let data = base().join("xdg-data");
-        std::fs::create_dir_all(&data).unwrap();
-        std::env::set_var("XDG_DATA_HOME", &data);
-        data
-    });
-}
 fn base() -> PathBuf {
     static BASE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     BASE.get_or_init(|| {
-        // PIDs repeat across sandboxes, so a timestamp keeps runs from sharing leftovers.
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -168,15 +160,117 @@ fn base() -> PathBuf {
     })
     .clone()
 }
-/// Where recoverable local trash lands for every harness in this process.
+
+/// Runs a filesystem-trash scenario in a dedicated test process with private XDG and HOME paths.
+pub(crate) async fn run_isolated_trash_test(
+    test_name: &'static str,
+    scenario: impl Future<Output = ()>,
+) {
+    const CHILD: &str = "DRIVESYNC_HARNESS_TRASH_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        scenario.await;
+        return;
+    }
+
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let environment = std::env::temp_dir().join(format!(
+        "drivesync-harness-trash-{}-{nanos}",
+        std::process::id()
+    ));
+    let data_home = environment.join("data");
+    let home = environment.join("home");
+    std::fs::create_dir_all(&data_home).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+
+    let xdg_before = std::env::var_os("XDG_DATA_HOME");
+    let home_before = std::env::var_os("HOME");
+    let filter = test_name
+        .strip_prefix(concat!(env!("CARGO_CRATE_NAME"), "::"))
+        .unwrap_or(test_name);
+    let status = Command::new(std::env::current_exe().expect("test executable path"))
+        .arg("--exact")
+        .arg(filter)
+        .env(CHILD, "1")
+        .env("XDG_DATA_HOME", &data_home)
+        .env("HOME", &home)
+        .status()
+        .expect("isolated trash scenario starts");
+    assert_eq!(std::env::var_os("XDG_DATA_HOME"), xdg_before);
+    assert_eq!(std::env::var_os("HOME"), home_before);
+    if status.success() {
+        std::fs::remove_dir_all(environment).expect("successful scenario environment is removed");
+    } else {
+        panic!(
+            "isolated scenario {test_name} failed; diagnostics retained at {}",
+            environment.display()
+        );
+    }
+}
+
+/// Starts two identical trash scenarios at once, each with independent filesystem state.
+pub(crate) async fn run_parallel_isolated_trash_tests(test_name: &'static str) {
+    const CHILD: &str = "DRIVESYNC_HARNESS_TRASH_CHILD";
+    let filter = test_name
+        .strip_prefix(concat!(env!("CARGO_CRATE_NAME"), "::"))
+        .unwrap_or(test_name);
+    let executable = std::env::current_exe().expect("test executable path");
+    let mut environments = Vec::new();
+    let mut children = Vec::new();
+    for index in 0..2 {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let environment = std::env::temp_dir().join(format!(
+            "drivesync-harness-trash-{}-{nanos}-{index}",
+            std::process::id()
+        ));
+        let data_home = environment.join("data");
+        let home = environment.join("home");
+        std::fs::create_dir_all(&data_home).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        environments.push(environment);
+        children.push(
+            Command::new(&executable)
+                .arg("--exact")
+                .arg(filter)
+                .env(CHILD, "1")
+                .env("XDG_DATA_HOME", data_home)
+                .env("HOME", home)
+                .spawn()
+                .expect("parallel trash scenario starts"),
+        );
+    }
+    let waits = children.into_iter().map(|mut child| {
+        tokio::task::spawn_blocking(move || child.wait().expect("parallel child exits"))
+    });
+    for (wait, environment) in waits.zip(environments) {
+        let status = wait.await.expect("parallel child wait task completes");
+        if status.success() {
+            std::fs::remove_dir_all(environment).expect("successful trash fixture is removed");
+        } else {
+            panic!(
+                "parallel trash child failed; diagnostics retained at {}",
+                environment.display()
+            );
+        }
+    }
+}
+
+/// Where recoverable local trash lands in this isolated scenario process.
 pub(crate) fn trash_files() -> PathBuf {
-    base().join("xdg-data/Trash/files")
+    std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .expect("trash scenarios provide an isolated XDG_DATA_HOME")
+        .join("Trash/files")
 }
 
 impl Harness {
     async fn new(name: &'static str) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        isolate_environment();
         let unique = format!(
             "{}-{}",
             std::process::id(),
@@ -272,14 +366,47 @@ impl Harness {
             .iter()
             .any(|(p, _)| p == path)
     }
-    /// Whether recoverable local trash holds a file with exactly this content.
-    pub fn in_local_trash(&self, content: &[u8]) -> bool {
-        std::fs::read_dir(trash_files())
-            .map(|dir| {
-                dir.filter_map(Result::ok)
-                    .any(|e| std::fs::read(e.path()).is_ok_and(|b| b == content))
+    /// Whether trash retains exactly this content and a receipt for its original local path.
+    pub fn in_local_trash(&self, label: &str, source: &str, content: &[u8]) -> bool {
+        let files_path = trash_files();
+        let info_path = files_path.parent().unwrap().join("info");
+        let Ok(files) = std::fs::read_dir(&files_path) else {
+            return false;
+        };
+        let files: Vec<_> = files.filter_map(Result::ok).collect();
+        let Ok(infos) = std::fs::read_dir(&info_path) else {
+            return false;
+        };
+        let infos: Vec<_> = infos.filter_map(Result::ok).collect();
+        if files.len() != 1 || infos.len() != 1 {
+            return false;
+        }
+        let entry = &files[0];
+        let info = match infos[0].file_name().into_string() {
+            Ok(name) if name == format!("{}.trashinfo", entry.file_name().to_string_lossy()) => {
+                infos[0].path()
+            }
+            _ => return false,
+        };
+        let original = self.acct(label).local.path(source);
+        let encoded: String = original
+            .as_os_str()
+            .as_bytes()
+            .iter()
+            .map(|byte| {
+                if byte.is_ascii_alphanumeric() || b"/-_.~".contains(byte) {
+                    (*byte as char).to_string()
+                } else {
+                    format!("%{byte:02X}")
+                }
             })
-            .unwrap_or(false)
+            .collect();
+        std::fs::read(entry.path()).is_ok_and(|bytes| bytes == content)
+            && std::fs::read_to_string(info).is_ok_and(|receipt| {
+                receipt
+                    .lines()
+                    .any(|line| line == format!("Path={encoded}"))
+            })
     }
     pub fn note(&self, what: impl Into<String>) {
         self.trace.action(what.into());
