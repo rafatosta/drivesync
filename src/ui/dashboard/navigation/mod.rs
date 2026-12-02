@@ -108,13 +108,7 @@ fn build_with_accounts(
     header.pack_start(&toggle);
     let shortcuts = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     shortcuts.append(&crate::ui::components::main_menu::add_account_button());
-    shortcuts.append(
-        &gtk::Button::builder()
-            .icon_name("preferences-system-symbolic")
-            .tooltip_text(gettext("Preferences"))
-            .action_name("app.preferences")
-            .build(),
-    );
+    shortcuts.append(&crate::ui::components::main_menu::button());
     split
         .bind_property("show-sidebar", &shortcuts, "visible")
         .invert_boolean()
