@@ -19,5 +19,4 @@ Architecture describes stable responsibilities and principles. Rustdoc and sourc
 
 Google Drive is the supported provider. Additional providers require explicit evidence, identity, revision, representation and recovery semantics; unsupported providers must not fall back to Google.
 
-## Planning
-- [Configuration proposal](engine/configuration/README.md) — not an implemented contract.
+Future work belongs in GitHub issues. The former configuration proposal is retained in Git history.
