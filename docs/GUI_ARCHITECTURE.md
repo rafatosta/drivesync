@@ -522,3 +522,14 @@ state/issue descriptions and all tests now live in `dashboard/presentation/synch
 The coherent description implementation stays in `mod.rs` with sibling `tests.rs`; a separate
 `descriptions.rs` would only duplicate an entry point. Imports in the diagnostic page point there.
 All visible texts, Engine interpretations and translations remain unchanged.
+
+### Desktop integration ownership
+
+The desktop service owns one global Engine subscription. Its private `lifecycle.rs` owns
+startup/registration/teardown, `subscription.rs` owns the cursor and snapshot update flow,
+and `metadata.rs` owns the original bounded account queries and their sequence guards.
+The entry retains the slot, shared state and privacy API. Contract, D-Bus transport, XML,
+projection and publication implementations stay unchanged. See [Desktop integration](DESKTOP_INTEGRATION.md).
+Tests share fixtures in `tests/mod.rs` and group contract, projection, publication and
+integration cases in private children. No module outside this service gains access to its
+metadata state or tasks.

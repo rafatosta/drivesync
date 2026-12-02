@@ -10,6 +10,22 @@ It subscribes once to `Engine::subscribe_synchronization_view()`, projects the l
 immutable sample and publishes semantic changes. It does not start workers, request audits,
 query providers or read Inventory.
 
+## Internal module ownership
+
+`services/desktop_integration/mod.rs` owns the application slot, shared state and privacy
+entry point. Private `lifecycle.rs` starts the service, reconciles registration and cancels
+its tasks on drop. `subscription.rs` receives the single global Engine cursor and projects
+semantic updates; `metadata.rs` retains the existing bounded/coalesced account queries,
+sequence guards and explicit roster refresh. Moving these implementations does not add
+queries, subscriptions, retries or publications.
+
+`contract.rs`, `interface.xml`, `dbus.rs`, `projection.rs` and `publisher.rs` retain the
+existing wire contract, registration, mapping and semantic revision rules unchanged.
+Tests are grouped under `tests/` by contract, projection, publisher and integration;
+`tests/mod.rs` owns shared fixtures once. Existing isolated-bus tests should run in
+separate processes: sequential libtest cases still use different threads, and GLib
+thread-bound deferred cleanup can abort a combined run, including on the original checkout.
+
 ## Bus contract
 
 | Item | Value |
