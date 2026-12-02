@@ -43,13 +43,35 @@ the public `EngineView`, `AccountView`, `RootView`, state dimensions, `Action`, 
 The suite checks an empty Engine and a configured but unstarted account, then follows account and global
 subscriptions from before worker startup through convergence, stop and a new worker session. It checks that the
 initial sample is delivered, that the account cursor survives worker replacement, and that the published root,
-account and action scopes agree. The audit scenario compares the public audit's captured counts and zero unresolved
-effects/conflicts against the actual local tree, remote bytes and persisted Inventory. A gated upload scenario
-checks public action ownership, action kind, transfer stage and the consistency of any bounded progress quantity.
-The barrier establishes the operation interleaving; a condition wait establishes that its public publication has
-arrived. Existing `accounts.rs`, `monitoring.rs`, `recovery.rs`, `conflicts.rs` and `known_issues.rs` scenarios
-continue to cover aggregation, autonomous polls, failures, recovery, conflicts and F1–F5 without changing Engine
-production behavior.
+account and action scopes agree. A fan-out scenario uses two global and two account consumers together, drops an
+additional consumer, performs synchronization without external subscribers, then checks the latest value seen by
+surviving consumers and a newly created subscription. This tests independent latest-value cursors, not delivery of
+every intermediate revision.
+
+The audit scenarios compare captured public counts with local content, DriveSim bytes and persisted Inventory.
+During provider outage, the API returns a complete audit of its already captured horizon and the published proof
+remains current; after recovery, a fresh complete audit is checked. During a gated applied-but-unconfirmed upload,
+the operation is verified in Inventory and in DriveSim, and the API returns an incomplete audit (`initial_complete`
+and `coverage_complete` are false); after recovery, a complete audit is checked. Monitoring's
+autonomous quiet-poll scenario asserts functional convergence separately from idle/waiting operational state, a
+confirmed current audit horizon, unchanged Inventory/material and no material provider mutations. Monitoring requests, operational
+activity and file consistency are checked as separate facts.
+
+Controlled upload and download barriers check action ownership (account/root) and in-flight state. The held upload
+exposes a transfer stage with submitted bytes and a known matching total; each quantity is checked against its
+unit and total, and processed bytes cannot exceed total. The download request barrier occurs before response
+headers, while the public transfer span begins only as streamed body chunks arrive. It therefore exposes the
+`PrepareTransfer` stage with indeterminate progress at the barrier, not the transfer's received-byte counter. The
+Harness currently has no body-chunk barrier, so that metric cannot be deterministically sampled without changing
+the simulator. After release, exact downloaded bytes and Inventory are checked. Other quantities are validated
+whenever supplied, without inventing values for stages whose contract does not provide a measurement. Action
+identity is checked against its account/root and its own steps, while step identity is not required to survive a
+stage transition. Process-local action identifiers are not asserted across worker sessions or restarts.
+
+Existing `accounts.rs`, `monitoring.rs`, `recovery.rs`, `conflicts.rs` and `known_issues.rs` scenarios continue to
+cover account isolation, autonomous polls, failures, recovery, conflicts and F1–F5 without changing Engine
+production behavior. The unconfirmed-effect audit reuses the same applied-response barrier pattern as recovery
+scenarios; no known issue reproduction was changed.
 
 These tests respect the API's latest-value semantics: subscriptions begin at the current sample and may coalesce
 intermediate publications. Revision values are compared only within the relevant account stream/session, and the
@@ -58,13 +80,12 @@ epoch; it cannot promise that files remain unchanged after capture. The harness'
 not atomic across local files, provider state and Inventory; `check` re-reads to classify races and retains any
 violations observed in the initial sample.
 
-The operation-view scenario verifies a controlled upload specifically. Downloads, directory creation, rename,
-move and trash operations are already exercised by behavior scenarios, but do not yet each have a dedicated
-public-view assertion at every stage. Public quantity validation is currently bounded to a held upload and does
-not exhaust every producer's metric units, unknown totals or retry transitions. F1 remains the known reproducible
-case where the public view can report confirmed convergence during an in-flight upload; the ignored assertion
-under `known_issues.rs` remains the regression reproduction. These are coverage limits for the stability audit,
-not claims that every requested operation/progress permutation has been proven.
+The operation-view coverage is intentionally bounded to the upload transfer and download pre-transfer stages. It
+does not exhaust all metric producers, unknown totals or retry transitions. Action identity is verified within the observed action
+and its scoped steps; persistence across sessions is not part of the public guarantee. F1 remains the known
+reproducible case where the public view can report confirmed convergence during an in-flight upload; the ignored
+assertion under `known_issues.rs` remains the regression reproduction. These are coverage limits for the stability
+audit, not claims that every operation/progress permutation has been proven.
 
 ## Isolation
 

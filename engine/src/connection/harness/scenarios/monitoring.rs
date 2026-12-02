@@ -2,6 +2,7 @@
 use super::{super::*, bytes};
 use crate::connection::harness::invariants::Work;
 use crate::sync_view::ActionKind;
+use crate::sync_view::{Convergence, Functional, Operational};
 use drive::Mutation;
 
 const QUIET_CYCLES: usize = 4;
@@ -37,6 +38,22 @@ async fn converged_state_stays_quiet_across_autonomous_provider_polls() {
         .launch(Mode::Plain)
         .await;
     h.converge("a").await;
+    let id = h.acct("a").account.id.clone();
+    let settled = h.engine.account_synchronization_view(&id).unwrap();
+    let root = settled
+        .root
+        .as_ref()
+        .expect("running account publishes root");
+    assert_eq!(root.state.functional, Functional::Converged);
+    assert!(matches!(
+        root.state.operational,
+        Operational::Idle | Operational::Waiting
+    ));
+    assert_eq!(root.state.convergence, Convergence::Confirmed);
+    assert!(root
+        .audit
+        .as_ref()
+        .is_some_and(|audit| audit.current && audit.complete));
     let before_work = Work::capture(&h, "a");
     let before_inventory = h.inventory("a");
     let before_downloads = h.requests("a", Endpoint::Download);
@@ -46,6 +63,21 @@ async fn converged_state_stays_quiet_across_autonomous_provider_polls() {
     assert_eq!(h.inventory("a"), before_inventory);
     assert_eq!(h.requests("a", Endpoint::Download), before_downloads);
     assert!(h.api_mutations("a").is_empty());
+    let after = h.engine.account_synchronization_view(&id).unwrap();
+    let after_root = after
+        .root
+        .as_ref()
+        .expect("root remains published after polls");
+    assert_eq!(after_root.state.functional, Functional::Converged);
+    assert!(matches!(
+        after_root.state.operational,
+        Operational::Idle | Operational::Waiting
+    ));
+    assert_eq!(after_root.state.convergence, Convergence::Confirmed);
+    assert!(after_root
+        .audit
+        .as_ref()
+        .is_some_and(|audit| audit.current && audit.complete));
     h.finish().await;
 }
 
