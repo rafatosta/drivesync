@@ -44,9 +44,7 @@ Aplicam-se a todos os agentes de IA que modificam este repositório.
 - Não replicar árvores de diretórios, assinaturas, algoritmos, estruturas de dados ou inventários de componentes em Markdown.
 - Não transferir documentação redundante para rustdoc. Preferir código autoexplicativo e testes executáveis.
 - Registrar histórico, motivação, refatorações e resultados de validação nos commits ou PRs.
-- É proibido criar ou manter no repositório documentação de funcionalidades futuras, propostas de implementação, especificações antecipadas, roadmaps técnicos ou planos TDD de código ainda não implementado.
-- Se houver solicitação para inserir esse tipo de documentação no repositório, não criar nem alterar arquivos para esse fim. Informar: “Recomenda-se registrar essa documentação em uma issue do GitHub ou em um espaço externo de planejamento, não no repositório.” Não publicar em outro local sem autorização.
-- Documentar a arquitetura vigente e seus contratos efetivamente estabelecidos; não confundir diretrizes arquiteturais permanentes com planejamento de implementação futura.
+- Documentar apenas a arquitetura vigente e contratos estabelecidos. Não criar nem manter planos de implementação futura no repositório, mesmo quando solicitados. Recomendar issues ou espaços externos de planejamento, sem publicar sem autorização.
 - Não produzir relatórios permanentes de implementação ou validação sem solicitação explícita.
 - Ler somente a documentação pertinente à tarefa. Não exigir alterações em Markdown para concluir uma tarefa.
 - Preservar contratos externos e garantias de segurança; consultar referências de rustdoc apenas diante de dúvidas concretas.
