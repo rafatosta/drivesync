@@ -31,6 +31,222 @@ async fn converged_state_stays_quiet_across_monitoring_cycles() {
 }
 
 #[tokio::test]
+async fn converged_state_stays_quiet_across_autonomous_provider_polls() {
+    let h = Scenario::new("autonomous-quiet")
+        .account("a", Seed::new().remote_file("kept.txt", b"stable"))
+        .launch(Mode::Plain)
+        .await;
+    h.converge("a").await;
+    let before_work = Work::capture(&h, "a");
+    let before_inventory = h.inventory("a");
+    let before_downloads = h.requests("a", Endpoint::Download);
+    h.observe_autonomous_cycles("a", 2).await;
+    h.verify("a");
+    assert_eq!(Work::capture(&h, "a"), before_work);
+    assert_eq!(h.inventory("a"), before_inventory);
+    assert_eq!(h.requests("a", Endpoint::Download), before_downloads);
+    assert!(h.api_mutations("a").is_empty());
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn remote_creation_and_modification_are_detected_without_refresh() {
+    let h = Scenario::new("autonomous-create-modify")
+        .account("a", Seed::new().remote_file("base.txt", b"v1"))
+        .launch(Mode::Plain)
+        .await;
+    h.converge("a").await;
+    let remote = h.remote("a");
+    let downloads = h.requests("a", Endpoint::Download);
+    let changes = h.requests("a", Endpoint::Changes);
+    h.note("remote: create new.txt directly in DriveSim");
+    let created_at = h.sim.elapsed_ms();
+    let new_id = remote.create_file(&h.remote_root("a"), "new.txt", b"created remotely");
+    h.converge_autonomously("a", changes, created_at).await;
+    assert_eq!(h.local("a").read("new.txt"), b"created remotely");
+    assert_eq!(h.remote_id("a", "new.txt"), new_id);
+    assert_eq!(h.inventory("a").len(), h.local("a").tree().len());
+    assert_eq!(h.requests("a", Endpoint::Download) - downloads, 1);
+    let changes = h.requests("a", Endpoint::Changes);
+    h.note("remote: modify new.txt directly in DriveSim");
+    let modified_at = h.sim.elapsed_ms();
+    remote.modify(&new_id, b"modified remotely");
+    h.converge_autonomously("a", changes, modified_at).await;
+    assert_eq!(h.local("a").read("new.txt"), b"modified remotely");
+    assert_eq!(h.remote_id("a", "new.txt"), new_id);
+    assert_eq!(h.remote("a").read(&new_id), b"modified remotely");
+    assert_eq!(h.requests("a", Endpoint::Download) - downloads, 2);
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn remote_rename_and_move_preserve_local_identity_without_content_transfer() {
+    let h = Scenario::new("autonomous-rename-move")
+        .account(
+            "a",
+            Seed::new()
+                .remote_dir("old")
+                .remote_file("old/item.txt", b"payload"),
+        )
+        .launch(Mode::Plain)
+        .await;
+    h.converge("a").await;
+    let id = h.remote_id("a", "old/item.txt");
+    let inode = h.local("a").inode("old/item.txt");
+    let downloads = h.requests("a", Endpoint::Download);
+    let remote = h.remote("a");
+    let changes = h.requests("a", Endpoint::Changes);
+    h.note("remote: rename and move the item directly in DriveSim");
+    let changed_at = h.sim.elapsed_ms();
+    remote.rename(&id, "renamed.txt");
+    remote.move_to(&id, &h.remote_root("a"));
+    h.converge_autonomously("a", changes, changed_at).await;
+    assert!(!h.local("a").exists("old/item.txt"));
+    assert_eq!(h.local("a").read("renamed.txt"), b"payload");
+    assert_eq!(h.local("a").inode("renamed.txt"), inode);
+    assert_eq!(h.remote_id("a", "renamed.txt"), id);
+    assert_eq!(h.requests("a", Endpoint::Download), downloads);
+    assert_eq!(h.inventory("a").len(), h.local("a").tree().len());
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn remote_change_burst_converges_to_the_explicit_final_state_autonomously() {
+    let h = Scenario::new("autonomous-remote-burst")
+        .account(
+            "a",
+            Seed::new()
+                .remote_file("hot.txt", b"v0")
+                .remote_file("move/item.txt", b"move"),
+        )
+        .launch(Mode::Plain)
+        .await;
+    h.converge("a").await;
+    let remote = h.remote("a");
+    let hot = h.remote_id("a", "hot.txt");
+    let item = h.remote_id("a", "move/item.txt");
+    let downloads = h.requests("a", Endpoint::Download);
+    let changes = h.requests("a", Endpoint::Changes);
+    h.note("remote: burst of successive edits, creation, rename and move");
+    let changed_at = h.sim.elapsed_ms();
+    remote.modify(&hot, b"v1");
+    remote.modify(&hot, b"final");
+    remote.create_file(&h.remote_root("a"), "new.txt", b"new");
+    remote.rename(&item, "moved.txt");
+    remote.move_to(&item, &h.remote_root("a"));
+    h.converge_autonomously("a", changes, changed_at).await;
+    assert_eq!(h.local("a").read("hot.txt"), b"final");
+    assert_eq!(h.local("a").read("new.txt"), b"new");
+    assert_eq!(h.local("a").read("moved.txt"), b"move");
+    assert_eq!(h.remote_id("a", "moved.txt"), item);
+    assert_eq!(h.requests("a", Endpoint::Download) - downloads, 2);
+    assert_eq!(h.inventory("a").len(), h.local("a").tree().len());
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn remote_trash_is_detected_autonomously_and_keeps_a_recovery_copy() {
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::remote_trash_is_detected_autonomously_and_keeps_a_recovery_copy"
+        ),
+        async {
+            let content = bytes(31, 8_000);
+            let h = Scenario::new("autonomous-remote-trash")
+                .account(
+                    "a",
+                    Seed::new()
+                        .remote_file("gone.bin", &content)
+                        .remote_file("kept.txt", b"kept"),
+                )
+                .launch(Mode::TrashPropagation)
+                .await;
+            h.converge("a").await;
+            let id = h.remote_id("a", "gone.bin");
+            let changes = h.requests("a", Endpoint::Changes);
+            h.note("remote: move gone.bin to DriveSim trash");
+            let changed_at = h.sim.elapsed_ms();
+            h.remote("a").trash(&id);
+            h.converge_autonomously("a", changes, changed_at).await;
+            assert!(!h.local("a").exists("gone.bin"));
+            assert!(h.in_local_trash("a", "gone.bin", &content));
+            assert!(h.remote("a").is_trashed(&id));
+            assert_eq!(h.remote("a").read(&id), content);
+            assert_eq!(h.local("a").read("kept.txt"), b"kept");
+            h.finish().await;
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn remote_change_during_outage_is_found_after_autonomous_recovery() {
+    let h = Scenario::new("autonomous-outage-recovery")
+        .account("a", Seed::new().remote_file("base.txt", b"base"))
+        .launch(Mode::Plain)
+        .await;
+    h.converge("a").await;
+    let changes = h.requests("a", Endpoint::Changes);
+    h.set_unavailable("a", true);
+    let remote = h.remote("a");
+    let id = h.remote_id("a", "base.txt");
+    h.note("remote: modify base.txt while provider requests fail");
+    let changed_at = h.sim.elapsed_ms();
+    remote.modify(&id, b"changed during outage");
+    h.wait_until("a real failed provider attempt", |h| {
+        h.faults_hit("a") > 0 || h.sim.log().iter().any(|r| r.status >= 500)
+    })
+    .await;
+    h.set_unavailable("a", false);
+    h.converge_autonomously("a", changes, changed_at).await;
+    assert_eq!(h.local("a").read("base.txt"), b"changed during outage");
+    assert_eq!(h.remote_id("a", "base.txt"), id);
+    assert_eq!(h.remote("a").read(&id), b"changed during outage");
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn simultaneous_accounts_monitor_remotely_and_recover_independently() {
+    let h = Scenario::new("autonomous-multi-account")
+        .account("a", Seed::new().remote_file("a.txt", b"a0"))
+        .account("b", Seed::new().remote_file("b.txt", b"b0"))
+        .launch(Mode::Plain)
+        .await;
+    h.converge_all().await;
+    let a_changes = h.requests("a", Endpoint::Changes);
+    let b_changes = h.requests("b", Endpoint::Changes);
+    let a_id = h.remote_id("a", "a.txt");
+    let b_id = h.remote_id("b", "b.txt");
+    h.set_unavailable("a", true);
+    h.note("remote: edit both account worlds; account a remains unavailable");
+    let changed_at = h.sim.elapsed_ms();
+    h.remote("a").modify(&a_id, b"a1");
+    h.remote("b").modify(&b_id, b"b1");
+    h.converge_autonomously("b", b_changes, changed_at).await;
+    assert_eq!(h.local("b").read("b.txt"), b"b1");
+    assert_eq!(h.local("a").read("a.txt"), b"a0");
+    h.wait_until("account a's provider outage", |h| {
+        h.sim
+            .log()
+            .iter()
+            .any(|r| r.subject.as_deref() == Some(&h.acct("a").subject) && r.status >= 500)
+    })
+    .await;
+    h.set_unavailable("a", false);
+    h.converge_autonomously("a", a_changes, changed_at).await;
+    assert_eq!(h.local("a").read("a.txt"), b"a1");
+    assert_eq!(h.remote_id("a", "a.txt"), a_id);
+    assert_eq!(h.remote_id("b", "b.txt"), b_id);
+    assert_ne!(h.local("a").root, h.local("b").root);
+    assert_eq!(h.inventory("a").len(), h.local("a").tree().len());
+    assert_eq!(h.inventory("b").len(), h.local("b").tree().len());
+    h.verify("a");
+    h.verify("b");
+    h.finish().await;
+}
+
+#[tokio::test]
 async fn a_change_after_convergence_is_detected_and_converges_again() {
     let h = Scenario::new("after-convergence")
         .account("a", Seed::new().remote_file("base.txt", b"base"))

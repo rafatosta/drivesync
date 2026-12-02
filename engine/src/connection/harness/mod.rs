@@ -1016,6 +1016,36 @@ impl Harness {
         })
         .await;
     }
+
+    /// Waits for a provider poll and full convergence without requesting an Engine refresh.
+    /// The caller should capture the request count before making a remote change; the subsequent
+    /// successful changes-feed request must also be timestamped after that remote change.
+    pub async fn converge_autonomously(
+        &self,
+        label: &str,
+        changes_before: usize,
+        remote_change_at_ms: u128,
+    ) {
+        let label = label.to_owned();
+        self.wait_until(
+            &format!("successful autonomous changes poll after remote edit for {label}"),
+            |h| {
+                h.requests(&label, Endpoint::Changes) > changes_before
+                    && h.sim.log().iter().any(|request| {
+                        request.subject.as_deref() == Some(&h.acct(&label).subject)
+                            && request.endpoint == Endpoint::Changes
+                            && (200..300).contains(&request.status)
+                            && request.at_ms >= remote_change_at_ms
+                    })
+            },
+        )
+        .await;
+        self.wait_until(&format!("autonomous convergence of account {label}"), |h| {
+            h.converged(&label)
+        })
+        .await;
+        self.verify(&label);
+    }
     pub async fn converge_all(&self) {
         for label in self.labels() {
             self.converge(&label).await;
@@ -1158,6 +1188,20 @@ impl Harness {
             self.refresh(label).await;
             self.wait_until("a monitoring cycle", |h| progress(h) > seen)
                 .await;
+        }
+    }
+
+    /// Observes real provider polling cycles without nudging the Engine.
+    pub async fn observe_autonomous_cycles(&self, label: &str, count: usize) {
+        self.stage(format!(
+            "observing {count} autonomous monitoring cycles for {label}"
+        ));
+        for _ in 0..count {
+            let seen = self.requests(label, Endpoint::Changes);
+            self.wait_until("an autonomous monitoring poll", |h| {
+                h.requests(label, Endpoint::Changes) > seen
+            })
+            .await;
         }
     }
 

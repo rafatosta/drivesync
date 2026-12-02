@@ -75,9 +75,11 @@ reap supervision because cancelling a future cannot stop a process. Interleaving
 fault counts, not timing. Debounce and the Engine's schedules are untouched.
 
 `Harness::refresh` calls the Engine's own `request_refresh`, the notification it issues after confirmed effects.
-Without it a remote-originated change waits for the provider's 15 s poll. `observe_cycles` waits for provider-visible
-monitoring cycles (a changes poll, or a refused request during an outage). `settle` waits until a full cycle changes
-neither trees, Inventory nor status.
+Without it a remote-originated change waits for the provider's real 15 s poll. Existing scenarios may use
+`converge`, `converge_data`, `settle` and `observe_cycles` when they validate other behavior; `observe_cycles`
+requests refreshes and is not evidence of autonomous monitoring. The dedicated monitoring cases use
+`converge_autonomously` and `observe_autonomous_cycles`, which only wait for provider-visible `/changes` requests
+and never notify the Engine. Provider outage recovery also retries on the Engine's unchanged 15 s schedule.
 
 Convergence (`Harness::converged`) is the conjunction of: equal local and remote trees (content hashes), no
 unfinished operation in the Inventory, an idle worker, and the Engine's own published proof. The published proof is
@@ -186,10 +188,28 @@ Use `prepare()` plus `start()` to inject faults before work begins, `inject`/`Ga
 * The simulator models Drive semantics the Engine uses today; unsupported requests answer 404/400. It has no
   Workspace types, shortcuts, shared drives, quotas or permission model beyond a per-item read-only flag, and no
   permanent deletion (the Engine's own API for it is disabled).
-* Remote changes rely on `refresh` for speed; the unaided 15 s poll is not exercised by most scenarios.
+* New autonomous cases cover remote creation, modification, rename/move, trash, a burst of changes, quiet
+  monitoring, recovery after an outage and two independently monitored accounts. These cases prove that the
+  running real detector makes `/changes` requests after remote edits, and check expected local content/path,
+  identity, Inventory consistency and convergence. Remote trash uses the isolated child process and existing
+  recoverable trash policy. Other existing scenarios may still use `refresh()` to focus on their own behavior.
+* The autonomous wait treats a later successful `/changes` request as the polling boundary and then awaits the
+  full convergence predicate under the shared ten-minute deadline; it does not demand a fixed poll count or
+  intermediate states. Poll/retry intervals remain the Engine's 15 s. Per-test timing is available with
+  `cargo test -- --report-time` on nightly Rust; this Harness does not persist timing summaries. In the current
+  GNOME 50 SDK run, the 15-test monitoring module took 30.54 s with default parallel execution and 168.62 s with
+  `--test-threads=1`. This includes existing refresh-driven scenarios and is not a per-scenario breakdown.
+  Provider request logs and failure reports retain request timestamps and statuses.
+* In an outage the simulator records failed requests; after restoring availability, the test waits for the next
+  autonomous poll and then verifies accumulated remote state. It does not restart the Engine or issue refresh.
+  The multi-account scenario checks one unavailable account while the other detects and applies its own edit.
+* The scenarios do not claim that a poll alone proves which response contained a change: the expected remote
+  item, stable identity, final bytes, Inventory association, material effects and convergence are checked together.
+  Intermediate activity views can coalesce. No production Engine behavior was changed.
 * Crash simulation drops the Engine without stopping workers; it does not kill a process or tear disk writes.
 * Counts of Engine actions come from the public activity view, which coalesces; they are used only for absence checks.
-* Passing here does not prove behavior against the real provider or the installed package.
+* Passing here does not prove behavior against the real provider or the installed package. The autonomous
+  scenarios use real-time provider intervals, so their run time is longer than refresh-driven scenarios.
 
 ## Findings in the Engine (not fixed here)
 
@@ -224,4 +244,4 @@ recoverable; lost responses, crashes and restarts neither duplicate nor corrupt.
 Fix F1/F3 at the audit/view layer (the proof must account for in-flight operations, recorded conflicts and
 unsynchronized differences); define clearing of pending entries for vanished paths (F4); decide whether tombstoned
 children block folder trash (F2) and how an unprovable lost upload start is resolved (F5); run the scenarios
-repeatedly under CPU load; add a scenario for the unaided 15 s poll.
+repeatedly under CPU load. Autonomous poll scenarios now cover the unaided 15 s monitoring path.

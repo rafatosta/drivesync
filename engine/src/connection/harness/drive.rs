@@ -366,6 +366,9 @@ impl DriveSim {
     pub fn log(&self) -> Vec<Logged> {
         self.inner.lock().unwrap().log.clone()
     }
+    pub fn elapsed_ms(&self) -> u128 {
+        self.inner.lock().unwrap().started.elapsed().as_millis()
+    }
     pub fn count(&self, subject: &str, endpoint: Endpoint) -> usize {
         self.inner
             .lock()
