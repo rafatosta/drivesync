@@ -69,7 +69,9 @@ The sidebar, account menu, window title and shared account navigation remain the
 ## Data flow
 
 The dashboard opens on Home. Its left sidebar retains Home and account selection. Add Account
-remains available in the header, and both Add Account and Preferences remain in the application
+remains available in the sidebar header. When the left sidebar is hidden, Add Account and
+Preferences shortcuts appear beside its toggle in the content header; they hide when the sidebar
+is shown. Both Add Account and Preferences remain in the application
 menu. Home and the selected-account dashboard share the
 existing responsive split view and independent, persisted recent-activity sidebar. On Home the
 sidebar presents active operations and durable confirmed activity from every known account,

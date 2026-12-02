@@ -106,6 +106,21 @@ fn build_with_accounts(
         .sync_create()
         .build();
     header.pack_start(&toggle);
+    let shortcuts = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    shortcuts.append(&crate::ui::components::main_menu::add_account_button());
+    shortcuts.append(
+        &gtk::Button::builder()
+            .icon_name("preferences-system-symbolic")
+            .tooltip_text(gettext("Preferences"))
+            .action_name("app.preferences")
+            .build(),
+    );
+    split
+        .bind_property("show-sidebar", &shortcuts, "visible")
+        .invert_boolean()
+        .sync_create()
+        .build();
+    header.pack_start(&shortcuts);
     content.add_top_bar(&header);
     let activity_data = Rc::new(RefCell::new(
         crate::ui::dashboard::presentation::activities::ActivitiesTracker::default(),
