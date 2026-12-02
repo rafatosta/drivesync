@@ -10,22 +10,6 @@ It subscribes once to `Engine::subscribe_synchronization_view()`, projects the l
 immutable sample and publishes semantic changes. It does not start workers, request audits,
 query providers or read Inventory.
 
-## Internal module ownership
-
-`services/desktop_integration/mod.rs` owns the application slot, shared state and privacy
-entry point. Private `lifecycle.rs` starts the service, reconciles registration and cancels
-its tasks on drop. `subscription.rs` receives the single global Engine cursor and projects
-semantic updates; `metadata.rs` retains the existing bounded/coalesced account queries,
-sequence guards and explicit roster refresh. Moving these implementations does not add
-queries, subscriptions, retries or publications.
-
-`contract.rs`, `interface.xml`, `dbus.rs`, `projection.rs` and `publisher.rs` retain the
-existing wire contract, registration, mapping and semantic revision rules unchanged.
-Tests are grouped under `tests/` by contract, projection, publisher and integration;
-`tests/mod.rs` owns shared fixtures once. Existing isolated-bus tests should run in
-separate processes: sequential libtest cases still use different threads, and GLib
-thread-bound deferred cleanup can abort a combined run, including on the original checkout.
-
 ## Bus contract
 
 | Item | Value |
@@ -278,85 +262,9 @@ provider responses, internal errors or SQL. `provider` is the provider kind (for
 
 ## Publication and lifecycle
 
-One process-wide adapter is created after `Engine::open` and `list_accounts` during startup.
-It lives in the application `Context`, so closing a window does not stop it. The service
-follows the process lifetime and is released during application shutdown.
+The service follows the application process, not the window. Semantic changes advance the publication revision. Consumers may briefly observe an earlier sample during startup; publication is not an atomic cross-process snapshot guarantee.
 
-The adapter:
-
-1. subscribes to the global Engine view before its first asynchronous step;
-2. establishes a private session-bus connection;
-3. reconciles the newest Engine view into the snapshot before exporting the object;
-4. exports the object and requests the profile name with `DO_NOT_QUEUE`, never
-   replacing another owner;
-5. reconciles again after name acquisition and publishes the updated initial snapshot;
-6. continues consuming the same global subscription, comparing semantic content and
-   incrementing the publication revision only when that content changes.
-
-The pre-export reconciliation includes changes received while connecting. Name acquisition
-is asynchronous: a consumer can briefly observe the pre-acquisition sample if the Engine
-changes during `RequestName`, before the post-acquisition continuation runs. This is not
-an atomic cross-process snapshot guarantee. Both reconciliations use the current privacy
-choice and reject older Engine revisions; no Engine lock is taken.
-
-Roster changes allow a local account-list refresh. Account renames that do not alter the
-Engine view are followed by an explicit metadata refresh from the current UI flows.
-Functional state is published immediately, without waiting for optional labels/providers.
-The automatic policy is event-driven and bounded:
-
-- Only one automatic task runs at a time; it performs at most two queries.
-- An error or a response adding no metadata for a currently present account stops the task.
-- Even a partial response does not retry merely because metadata is still missing.
-- One complementary query is allowed only if the first response adds metadata and the
-  roster changed while it was pending. Further changes during the complement are consumed
-  without extending the task.
-- The examined roster is remembered, including the current roster when a task stops.
-  Publications changing only progress, state, counters or revisions cannot retry it.
-  A subsequent account-set change permits a new attempt when metadata is missing.
-- Explicit refresh requests remain available independently of the automatic gate.
-
-There is no polling, timer or automatic backoff. Sequence tokens discard replies older
-than an applied result or authoritative update. Every accepted response is filtered through
-the current Engine roster and projected with current privacy, so removed accounts cannot
-be restored by delayed metadata. Shutdown aborts the automatic task and rejects late replies.
-
-### Resource lifecycle and name ownership
-
-Registering the object and requesting the name are two steps of one initialization. Until
-the bus gives a definitive `RequestName` reply, a guard owns the exported object and any
-name the bus might have granted. If initialization fails, times out, is cancelled, the
-bus refuses the name, or the task is dropped before the reply is processed, the guard
-unregisters the object and — only when ownership was still uncertain — asynchronously
-releases the name. A definitive refusal (the name is already owned) never triggers a
-release request, since this connection never held it. Ownership and the exported object
-are transferred to the running `DbusService` only once acquisition is confirmed.
-
-### Privacy, name loss and shutdown
-
-Updating the in-memory snapshot, applying the privacy preference, and the object's
-availability on the bus are independent concerns. Disabling **Share Synchronization
-Details** immediately removes labels and file names from the in-memory snapshot and, when
-the service currently owns its name, publishes the change; it never depends on bus
-ownership to take effect. Losing the well-known name is treated as a loss of availability:
-the object is unregistered and its signal subscription is cancelled immediately, so no
-client reached through the previous well-known name — or through this connection's own
-unique name — can still read the old snapshot. A production connection is private to this
-adapter, so losing the name also closes the connection; a connection supplied by a test
-harness only has its object and name released, which never disturbs another owner.
-
-Shutdown — whether from a losing the name, application quit, or an explicit stop — never
-performs a blocking D-Bus call on the calling thread. The object and its signal
-subscription are released synchronously and locally; releasing the acquired name (or
-closing a private connection) is requested without waiting for a reply, using GIO's
-non-blocking APIs. Cleanup is idempotent: repeating it after the resources are already
-gone is a no-op. A subscription to the Engine's global view is cancelled by dropping its
-cursor; no background task survives the adapter.
-
-A second DriveSync process cannot take the name. If the name is already owned, the adapter
-logs and leaves the existing owner in place. If the session bus is unavailable at startup,
-the adapter logs and returns without affecting synchronization or the GUI. If the name is
-lost later, it stops emitting and does not attempt aggressive recovery. The interface
-becomes available again only after a restart.
+Privacy changes apply immediately, including when the bus name is unavailable. Removed accounts cannot reappear through delayed metadata. The service never replaces another owner. Name loss removes access to the object and stops publication; availability resumes after restart. Shutdown releases resources without blocking the caller.
 
 ## Flatpak
 
@@ -494,22 +402,6 @@ gdbus monitor --session --dest com.rtosta.DriveSync.Desktop
 
 Replace the bus name with `com.rtosta.DriveSync.Devel.Desktop` for the Devel profile.
 
-## Validation
-
-Deterministic tests cover the XML contract, GVariant model, privacy stripping, semantic
-revisioning, classification mappings, unit mappings and item-name sanitization. An ignored
-integration test creates an isolated `GTestDBus` bus, registers the object, calls
-`Properties.Get` and `Properties.GetAll`, reads `Introspect`, emits a changed snapshot and
-observes `PropertiesChanged`:
-
-```sh
-cargo test --offline --bin drivesync \
-  serves_properties_and_publishes_changes_on_an_isolated_bus -- --ignored
-```
-
-The isolated test does not prove installed Flatpak permissions, a live GNOME extension or
-real-provider synchronization.
-
 ## Limitations
 
 - The API exists only while DriveSync is running. There is no autostart or activation.
@@ -521,8 +413,5 @@ real-provider synchronization.
 - `provider` is always visible. It identifies the provider kind, not the account.
 - The snapshot is not paginated. A very large number of concurrent actions is bounded only
   by the Engine and D-Bus message limits.
-- Account rename refreshes depend on the current UI mutation paths. A future mutation path
-  must call the same metadata refresh.
 - Name loss or a missing session bus at startup is not retried until the next process start.
-- No installed Flatpak, live GNOME Shell extension or real-account acceptance has been
-  performed for this interface.
+- Isolated bus tests do not establish installed Flatpak or live desktop acceptance.

@@ -19,4 +19,4 @@ Architecture describes stable responsibilities and principles. Rustdoc and sourc
 
 Google Drive is the supported provider. Additional providers require explicit evidence, identity, revision, representation and recovery semantics; unsupported providers must not fall back to Google.
 
-Future work belongs in GitHub issues. The former configuration proposal is retained in Git history.
+Future work belongs in GitHub issues.

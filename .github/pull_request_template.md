@@ -1,23 +1,7 @@
-## Escopo
-Algoritmo/ID e módulo afetado:
+## Changes
 
-## Fundamentação
-Referência técnica + restrição aplicável:
-Política do DriveSync:
-Hipóteses ainda não verificadas:
+Describe the purpose, scope and relevant contract or safety changes.
 
-## Contrato
-Entradas/saídas modificadas:
-Pré/pós-condições e invariantes:
-Mudanças em outros módulos (justificar):
+## Validation
 
-## Verificação
-- [ ] Revisão da especificação e dos oráculos de teste
-- [ ] Diff pequeno, sem escopo adicional
-- [ ] `cargo fmt --check`
-- [ ] `cargo clippy --all-targets -- -D warnings`
-- [ ] `cargo test` (informar escopo e saída)
-- [ ] Testes de falha/recuperação relevantes
-- [ ] Testes com dados pessoais NÃO executados
-
-Resultados reproduzíveis, limitações e pendências:
+Report checks actually run in the required Flatpak SDK, results, limitations and relevant recovery tests. Do not include private account data.

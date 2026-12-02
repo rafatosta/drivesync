@@ -124,10 +124,6 @@ Technical documentation:
 - [Synchronization dashboard](docs/GUI_ARCHITECTURE.md)
 - [Validation and known limitations](docs/VALIDATION.md)
 
-## What's next
-
-Planned directions include additional cloud providers (such as OneDrive and Dropbox), on-demand file materialization and additional options for handling provider-native documents. These are not advertised as available features. Continued real-account validation and safety improvements remain priorities.
-
 ## Support development
 
 DriveSync is free and open source, developed and maintained in my spare time. If you find the project useful, you can support its development using the same donation channels as ZapZap:

@@ -9,11 +9,9 @@
 - Recovery must not blindly replay uncertain effects. Preserve both copies and durable evidence.
 - GUI tests must cover account switching, stale callbacks, independent observation and verification, unknown progress, conflict choices and stopped workers. Idle is not a convergence audit.
 
-## Known acceptance limits (historical baseline 07471f0)
+## Acceptance requirements
 
-- Default Flatpak trash transport can refuse cross-mount moves. Same-mount sibling trash was exercised; the reserved in-root alternative was not accepted with a real account.
-- Portal FUSE write roots, simultaneous real-account synchronization and screen-reader validation remain acceptance gaps.
-- Historical installed tests used isolated scopes and do not establish unrestricted release readiness. Latest telemetry commit did not revalidate installed Flatpak or live Drive.
+- Verify recoverable trash across mounts, portal FUSE write roots, simultaneous real-account synchronization and screen-reader accessibility before claiming acceptance.
 - Distinguish controlled tests, real-provider tests, installed application tests and manual visual acceptance.
 
 ## Commands
