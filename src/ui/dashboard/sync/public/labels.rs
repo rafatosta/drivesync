@@ -21,17 +21,6 @@ pub(super) fn action(value: ActionKind) -> String {
         _ => "Synchronization activity",
     })
 }
-pub(super) fn outcome(value: Outcome) -> String {
-    gettext(match value {
-        Outcome::Completed => "Completed",
-        Outcome::Confirmed => "Confirmed",
-        Outcome::Failed => "Failed",
-        Outcome::Skipped => "Skipped",
-        Outcome::Interrupted => "Interrupted",
-        Outcome::Unconfirmed => "Unconfirmed",
-        Outcome::Inconclusive => "Inconclusive",
-    })
-}
 pub(super) fn unit(value: Unit) -> String {
     gettext(match value {
         Unit::Requests => "Requests",

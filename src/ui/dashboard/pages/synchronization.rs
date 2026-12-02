@@ -18,16 +18,6 @@ fn update_problem_indicator(button: &gtk::Button, state: &drivesync_engine::sync
     button.set_visible(state.attention.has_problem());
 }
 
-fn active_operations(
-    operations: &[operations_adapter::Operation],
-) -> Vec<operations_adapter::Operation> {
-    operations
-        .iter()
-        .filter(|operation| operation.data.active)
-        .cloned()
-        .collect()
-}
-
 /// Aborts a detached GLib future when its last UI owner is destroyed, even before realization.
 #[derive(Default)]
 pub(super) struct SubscriptionTask(RefCell<Option<gtk::glib::JoinHandle<()>>>);
@@ -207,9 +197,7 @@ impl SynchronizationView {
         let initial = cursor.current();
         update_problem_indicator(&self.problem_indicator, &initial.state);
         let initial_operations = operations_adapter::account(&initial, None);
-        active
-            .borrow_mut()
-            .clone_from(&active_operations(&initial_operations));
+        active.borrow_mut().clone_from(&initial_operations);
         self.operations.update(initial_operations);
         if visible.get() {
             let now = gtk::glib::real_time() / 1000;
@@ -272,9 +260,7 @@ impl SynchronizationView {
                 }
                 update_problem_indicator(&problem_indicator, &next.state);
                 let next_operations = operations_adapter::account(&next, None);
-                active
-                    .borrow_mut()
-                    .clone_from(&active_operations(&next_operations));
+                active.borrow_mut().clone_from(&next_operations);
                 operations.update(next_operations);
                 if task_visible.get() {
                     let now = gtk::glib::real_time() / 1000;

@@ -21,8 +21,6 @@ pub(crate) struct OperationData {
     pub transfer_active: bool,
     pub speed: String,
     pub detail: String,
-    /// Current work shows progress; a published result only shows its outcome.
-    pub active: bool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -181,29 +179,6 @@ fn from_action(action: &Action, account_name: Option<&str>) -> Operation {
                 || gettext("Collecting information"),
                 |step| stage(step.kind),
             ),
-            active: true,
-        },
-    }
-}
-
-fn from_result(
-    account: &AccountId,
-    result: &ActionResult,
-    account_name: Option<&str>,
-) -> Operation {
-    Operation {
-        id: OperationId(account.clone(), result.id),
-        data: OperationData {
-            item: name(result.item.as_ref()),
-            description: description(result.kind, account_name),
-            icon: icon(result.kind),
-            fraction: None,
-            measurement: String::new(),
-            percent: String::new(),
-            transfer_active: false,
-            speed: String::new(),
-            detail: labels::outcome(result.outcome),
-            active: false,
         },
     }
 }
@@ -218,10 +193,9 @@ pub(crate) fn account(view: &AccountView, account_name: Option<&str>) -> Vec<Ope
         return Vec::new();
     };
     let mut seen = HashSet::new();
-    let mut operations: Vec<_> = root
-        .actions
+    root.featured
         .iter()
-        .chain(root.featured.iter())
+        .chain(root.actions.iter())
         .filter(|action| {
             action.account == view.account
                 && action.root == root.root
@@ -234,15 +208,7 @@ pub(crate) fn account(view: &AccountView, account_name: Option<&str>) -> Vec<Ope
                 && seen.insert(action.id)
         })
         .map(|action| from_action(action, account_name))
-        .collect();
-    // The Engine already bounds and deduplicates results; active work keeps precedence.
-    operations.extend(
-        root.recent
-            .iter()
-            .filter(|result| is_operation(result.kind) && seen.insert(result.id))
-            .map(|result| from_result(&view.account, result, account_name)),
-    );
-    operations
+        .collect()
 }
 
 pub(crate) fn global(view: &EngineView, roster: &[Account]) -> Vec<Operation> {
@@ -285,7 +251,7 @@ mod tests {
     }
 
     #[test]
-    fn only_file_effects_are_relevant_and_terminal_results_are_not_work() {
+    fn only_running_file_effects_are_relevant() {
         for kind in [
             ActionKind::Download,
             ActionKind::Upload,

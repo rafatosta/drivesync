@@ -51,20 +51,22 @@ The shared synchronization page owns one account cursor. Selection cancels the p
 | Component | Public input and presentation |
 | --- | --- |
 | Sync activities | One reusable group immediately below the health card on Home and the account page. Three persistent rows display local observation, remote observation and analysis, with fixed titles, independent counters and accessible status indicators |
-| Sync operations | One on-demand group of current and recent file effects, with one stable row per account and activity identity. Active rows show progress; recent rows show the published outcome. Home includes the account name; the selected-account page does not |
+| Sync operations | One group presenting only the current file effect for the selected account, with a stable row per account and activity identity and progress for the active work. Home includes the account name; the selected-account page does not. An explicit empty state appears when no operation is active |
 | Recent activity sidebar | Active file operations for the selected account with progress, followed by up to 50 durable confirmed operations with name, operation, size when available and relative time |
 
 The presenter lives in `src/ui/dashboard/sync/public`. The pages adapt their existing Engine
-subscriptions to operation data; the list does not query the Engine. The activity sidebar reuses
-the same operation rows for active work, so progress, row identity and animation stay consistent
-between the page list and the sidebar. It reconciles rows by account
-and opaque activity key, inserts new rows in data order and retains the relative order and widgets
-of existing ones. A missing action removes its row without implying success. Only file-effect actions are
-shown; related steps contribute to their parent, not independent rows. Recent results published by
-the Engine remain visible with their outcome and never imply success beyond it. The group hides only
-when neither active nor recent file effects exist. The account roster supplies Home labels without
-provider queries, falling back to the account ID while the roster is unavailable. The account page
-clears its list on selection changes and subscription closure.
+subscriptions to operation data; the list does not query the Engine. The adapter orders the
+Engine's featured action first, followed by the remaining active file effects. The operations
+group presents only the first result, so one current operation is shown instead of a list. The
+activity sidebar reuses every active row, so progress, row identity and animation stay consistent
+between the page and the sidebar. Rows are reconciled by account and opaque activity key and
+retain their widget while the same operation remains current. A missing action removes its row
+without implying success. Only file-effect actions are shown; related steps contribute to their
+parent, not independent rows. Published recent results are not presented in the operations group;
+durable confirmed history remains in the activity sidebar. The group stays visible with an empty
+state when no operation is active, and the account page clears its row on selection changes and
+subscription closure. The account roster supplies Home labels without provider queries, falling
+back to the account ID while the roster is unavailable.
 
 Only compatible live transfer bytes and a positive, valid total define a fraction; the percentage
 describes transfer, not the whole operation. Missing totals and non-transfer stages use native

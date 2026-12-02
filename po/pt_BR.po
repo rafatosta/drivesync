@@ -2274,6 +2274,9 @@ msgstr "Atividades de sincronização"
 msgid "Synchronization operations"
 msgstr "Operações de sincronização"
 
+msgid "No operations at the moment."
+msgstr "Nenhuma operação no momento."
+
 msgid "Transfer progress"
 msgstr "Progresso da transferência"
 

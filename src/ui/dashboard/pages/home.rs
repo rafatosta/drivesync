@@ -142,6 +142,7 @@ pub(super) fn build(
         });
     } else {
         card.widget.set_visible(false);
+        operations.widget.set_visible(false);
         content.append(&gtk::Label::new(Some(&gettext(
             "Synchronization status is unavailable.",
         ))));

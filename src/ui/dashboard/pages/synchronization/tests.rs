@@ -161,11 +161,11 @@ fn public_dashboard_two_profiles() {
             for account in &accounts {
                 page.select(&context, &navigation, Some(account));
                 assert!(page.widget.is_visible());
-                assert!(!page.operations.widget.is_visible());
+                assert!(page.operations.widget.is_visible());
             }
         }
         gtk::glib::timeout_future(std::time::Duration::from_millis(30)).await;
-        assert!(!page.operations.widget.is_visible());
+        assert!(page.operations.widget.is_visible());
         assert_eq!(engine.synchronization_view().accounts.len(), 2);
         let dashboard = super::super::overview::build(&context, &navigation);
         navigation.add(&dashboard);
