@@ -750,3 +750,62 @@ integration/privacy preferences and current setup feedback, folder selection and
 Existing translations and English message keys are unchanged. In SDK 50, both
 `scripts/tests/test_i18n.py` checks pass: marked-message coverage and compiled-catalog language
 fallback. This supersedes the catalog-coverage limitation recorded at the structural baseline.
+
+### Validation follow-up: isolated compositor — 2026-12-02
+
+The account-switch fixture passes with a real isolated Wayland compositor. Its original
+assertions and the production animation remain unchanged. The visible desktop can withhold
+frame callbacks from test windows; waiting longer or bypassing the opacity assertions would
+not validate the transition. The GTK runner now supports:
+
+```sh
+python3 scripts/tests/check-gtk.py --headless
+```
+
+This mode requires the already installed `mutter` and `dbus-run-session` executables. It
+starts Mutter on a separate D-Bus session with a unique Wayland socket and a 1280×960 virtual
+monitor, then runs the same SDK 50 fixtures through the installed Flatpak identity. It retains
+the normal portal identity for the SVG sandbox, and every fixture still gets fresh XDG storage
+and its own process. It never replaces the user's compositor or registers desktop autostart.
+The runner terminates its own compositor process group on success or failure. Missing tools
+or compositor startup failure produce an error instead of substituting a weaker backend.
+
+Both isolated runs passed all 16/16 existing synthetic fixtures, including the strict mapped
+frame-clock/opacity assertions. This supersedes the frame-clock limitation above. Logs from
+this follow-up are in `/tmp/drivesync-limitations-validation/`, including `i18n.log`,
+`gtk-isolated.log`, `gtk-runner.log` and their per-fixture subdirectories. The ordinary visible
+desktop mode remains available. Live OAuth, document portal grants, autostart and GNOME Shell
+extension rendering still require their own real integration acceptance; these synthetic
+results do not establish those outcomes.
+
+### Validation follow-up: packaged lifecycle and real account — 2026-12-02
+
+The official Devel manifest was rebuilt successfully after the catalog correction. The built
+`/app/bin/drivesync` was then executed with `flatpak build --readonly`, the isolated Wayland
+compositor, a private D-Bus session and a fresh empty XDG profile. It started, restored the
+empty account roster, published `com.rtosta.DriveSync.Desktop1.ApiVersion = 1` and exited with
+status zero through its actual GApplication `quit` action. The test invoked the packaged
+executable, not the test binary. Portal absence on this private bus did not prevent startup
+or shutdown. It did not install the package or alter desktop autostart/portal grants.
+
+A separate existing opt-in dashboard fixture read a copied roster containing only
+`rtosta.coc@gmail.com`, performed 32 select/deselect cycles, and verified zero active
+synchronization accounts. The read-only Google root request returned
+`Accounts(CredentialMissing)`. The fixture's UI assertions passed, but the additional
+acceptance wrapper explicitly rejected that response as unsuccessful real-provider access.
+Restoring account metadata is therefore verified; usable authorization is not. The copied
+roster has no credentials, and the existing vault did not provide one for this account.
+Reauthentication is needed before real-provider transfers or remote configuration acceptance
+can proceed. No worker was started and no synchronized file was changed.
+
+The final SDK 50 formatting, all-target workspace check, denied-warning Clippy, workspace
+tests (846 passed, 57 existing opt-in cases), separate doctest and private API documentation
+checks passed again. The corrected runner passed all 16 GTK fixtures again; an explicit
+failing-child check also verified exit-code propagation and cleanup of its compositor/socket.
+Logs are in `/tmp/drivesync-limitations-validation/`: `rust.log`, `flatpak-build.log`,
+`gtk-final.log`, `package-smoke.log` and `read-only-account.log`.
+
+Remaining acceptance is now specific: real Google access is blocked by the missing credential;
+real document-portal grants, autostart permission and live GNOME extension/accessibility
+rendering remain unverified. Neither the successful private-bus package smoke nor synthetic
+fixtures are reported as evidence of those live outcomes.
