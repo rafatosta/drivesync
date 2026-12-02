@@ -62,7 +62,7 @@ pub(super) struct ConnectionHandle {
     feedback: gtk::glib::WeakRef<gtk::Label>,
 }
 impl ConnectionHandle {
-    pub fn set_waiting(&self, waiting: bool) {
+    pub(crate) fn set_waiting(&self, waiting: bool) {
         if let (Some(connect), Some(subtitle), Some(spinner), Some(feedback)) = (
             self.connect.upgrade(),
             self.subtitle.upgrade(),
@@ -72,28 +72,28 @@ impl ConnectionHandle {
             set_waiting(&connect, &subtitle, &spinner, &feedback, waiting);
         }
     }
-    pub fn set_connect_enabled(&self, enabled: bool) {
+    pub(crate) fn set_connect_enabled(&self, enabled: bool) {
         if let Some(button) = self.connect.upgrade() {
             button.set_sensitive(enabled);
         }
     }
-    pub fn set_copy_enabled(&self, enabled: bool) {
+    pub(crate) fn set_copy_enabled(&self, enabled: bool) {
         if let Some(button) = self.copy.upgrade() {
             button.set_sensitive(enabled);
         }
     }
-    pub fn show_feedback(&self, text: &str) {
+    pub(crate) fn show_feedback(&self, text: &str) {
         if let Some(label) = self.feedback.upgrade() {
             label.set_label(text);
             label.set_visible(true);
         }
     }
-    pub fn copy_url(&self, url: &str) {
+    pub(crate) fn copy_url(&self, url: &str) {
         if let Some(window) = self.window.upgrade() {
             window.clipboard().set_text(url);
         }
     }
-    pub fn close(&self) {
+    pub(crate) fn close(&self) {
         if let Some(window) = self.window.upgrade() {
             window.close();
         }

@@ -10,14 +10,14 @@ use std::rc::Rc;
 /// Two shortcuts are rebuilt whenever the selected account changes.
 #[derive(Clone)]
 pub(crate) struct FolderShortcuts {
-    pub widget: gtk::Box,
+    pub(crate) widget: gtk::Box,
     cards: gtk::Box,
     feedback: gtk::Label,
     generation: Rc<Cell<u64>>,
 }
 
 impl FolderShortcuts {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let widget = gtk::Box::new(gtk::Orientation::Vertical, 6);
         widget.set_widget_name("folder-shortcuts");
         widget.set_visible(false);
@@ -45,7 +45,7 @@ impl FolderShortcuts {
     }
 
     /// Clears previous cards before loading the selected account's configuration.
-    pub fn set_account(&self, account: Option<&Account>) {
+    pub(crate) fn set_account(&self, account: Option<&Account>) {
         let generation = self.generation.get().wrapping_add(1);
         self.generation.set(generation);
         while let Some(child) = self.cards.first_child() {

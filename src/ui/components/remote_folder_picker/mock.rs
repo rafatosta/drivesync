@@ -2,10 +2,10 @@
 use super::{model::*, source::*};
 use std::time::Duration;
 #[derive(Clone)]
-pub struct MockFolderSource {
+pub(crate) struct MockFolderSource {
     folders: Vec<RemoteFolder>,
-    pub delay: Duration,
-    pub page_size: usize,
+    pub(crate) delay: Duration,
+    pub(crate) page_size: usize,
 }
 impl Default for MockFolderSource {
     fn default() -> Self {
@@ -58,7 +58,7 @@ impl Default for MockFolderSource {
     }
 }
 impl MockFolderSource {
-    pub fn root(&self) -> RemoteFolder {
+    pub(crate) fn root(&self) -> RemoteFolder {
         self.folders[0].clone()
     }
 }

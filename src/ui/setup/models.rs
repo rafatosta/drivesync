@@ -32,27 +32,27 @@ impl Step {
 /// One account's setup state. Provider changes cannot reuse another identity.
 #[derive(Default)]
 pub(super) struct SetupState {
-    pub step: Step,
-    pub provider: Option<RegisteredProvider>,
-    pub account: Option<Account>,
-    pub draft: SetupDraft,
+    pub(crate) step: Step,
+    pub(crate) provider: Option<RegisteredProvider>,
+    pub(crate) account: Option<Account>,
+    pub(crate) draft: SetupDraft,
     /// Empty keeps the current local display name; edits remain in memory until completion.
-    pub account_nickname: String,
+    pub(crate) account_nickname: String,
     /// Current setup only; folder selection is account configuration only.
-    pub remote_folder: Option<RemoteFolderLocation>,
-    pub remote_authorization_required: bool,
-    pub busy: bool,
-    pub signing_in: bool,
-    pub closed: bool,
-    pub closing: bool,
-    pub attempt: Option<GoogleSignInId>,
-    pub authorization_url: Option<String>,
-    pub feedback: String,
+    pub(crate) remote_folder: Option<RemoteFolderLocation>,
+    pub(crate) remote_authorization_required: bool,
+    pub(crate) busy: bool,
+    pub(crate) signing_in: bool,
+    pub(crate) closed: bool,
+    pub(crate) closing: bool,
+    pub(crate) attempt: Option<GoogleSignInId>,
+    pub(crate) authorization_url: Option<String>,
+    pub(crate) feedback: String,
     /// Invalidates asynchronous results after cancellation or a newer operation.
-    pub generation: u64,
+    pub(crate) generation: u64,
 }
 impl SetupState {
-    pub fn select_provider(&mut self, provider: RegisteredProvider) {
+    pub(crate) fn select_provider(&mut self, provider: RegisteredProvider) {
         if self
             .provider
             .as_ref()
@@ -71,7 +71,7 @@ impl SetupState {
         }
         self.provider = Some(provider);
     }
-    pub fn can_continue(&self) -> bool {
+    pub(crate) fn can_continue(&self) -> bool {
         !self.busy
             && !self.closed
             && !self.closing
@@ -89,7 +89,7 @@ impl SetupState {
     }
     /// Applies only a response for the still-active account and operation.
     /// Cancellation keeps the previous selection; closing invalidates the result.
-    pub fn finish_remote_choice(
+    pub(crate) fn finish_remote_choice(
         &mut self,
         generation: u64,
         account_id: &drivesync_engine::AccountId,
@@ -106,7 +106,7 @@ impl SetupState {
             );
         }
     }
-    pub fn remote_response_is_current(
+    pub(crate) fn remote_response_is_current(
         &self,
         generation: u64,
         account_id: &drivesync_engine::AccountId,
@@ -117,13 +117,13 @@ impl SetupState {
             && self.account.as_ref().map(|account| &account.id) == Some(account_id)
     }
     /// Existing identity-only registrations must explicitly grant Drive metadata access.
-    pub fn require_remote_authorization(&mut self) {
+    pub(crate) fn require_remote_authorization(&mut self) {
         self.remote_authorization_required = true;
         self.remote_folder = None;
         self.step = Step::Connection;
         self.feedback = gettextrs::gettext("Authorize Drive access again to browse your folders.");
     }
-    pub fn remote_path(&self) -> Option<String> {
+    pub(crate) fn remote_path(&self) -> Option<String> {
         self.remote_folder.as_ref().map(|location| {
             location
                 .path
@@ -133,7 +133,7 @@ impl SetupState {
                 .join(" / ")
         })
     }
-    pub fn can_finish(&self) -> bool {
+    pub(crate) fn can_finish(&self) -> bool {
         self.step == Step::Review
             && !self.busy
             && !self.closed
@@ -142,7 +142,7 @@ impl SetupState {
             && self.draft.local_uri.is_some()
             && self.remote_folder.is_some()
     }
-    pub fn authorized(&self) -> bool {
+    pub(crate) fn authorized(&self) -> bool {
         !self.remote_authorization_required
             && self.account.as_ref().is_some_and(|account| {
                 account.state == AccountState::Connected
@@ -152,7 +152,7 @@ impl SetupState {
                         .is_some_and(|provider| provider.id == account.provider)
             })
     }
-    pub fn back(&mut self) {
+    pub(crate) fn back(&mut self) {
         if self.busy {
             return;
         }

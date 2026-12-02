@@ -7,10 +7,10 @@ mod mock;
 mod model;
 mod navigation;
 mod source;
-pub use dialog::RemoteFolderPicker;
-pub use mock::MockFolderSource;
-pub use model::*;
-pub use source::*;
+pub(crate) use dialog::RemoteFolderPicker;
+pub(crate) use mock::MockFolderSource;
+pub(crate) use model::*;
+pub(crate) use source::*;
 
 #[cfg(test)]
 mod tests;

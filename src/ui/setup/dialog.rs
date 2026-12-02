@@ -37,7 +37,7 @@ pub(super) struct SetupDialog {
     review: ReviewPage,
 }
 impl SetupDialog {
-    pub fn new(window: &gtk::Window, providers: &[RegisteredProvider]) -> Self {
+    pub(crate) fn new(window: &gtk::Window, providers: &[RegisteredProvider]) -> Self {
         window.set_title(Some(&gettextrs::gettext("Set up account")));
         window.set_default_size(1000, 720);
         let css = gtk::CssProvider::new();
@@ -133,13 +133,13 @@ impl SetupDialog {
             review,
         }
     }
-    pub fn widget(&self) -> &adw::ToolbarView {
+    pub(crate) fn widget(&self) -> &adw::ToolbarView {
         &self.root
     }
-    pub fn window(&self) -> Option<gtk::Window> {
+    pub(crate) fn window(&self) -> Option<gtk::Window> {
         self.window.upgrade()
     }
-    pub fn on_event(&self, callback: Rc<dyn Fn(Event)>) {
+    pub(crate) fn on_event(&self, callback: Rc<dyn Fn(Event)>) {
         let cb = callback.clone();
         self.provider.on_selected(Rc::new(move |id, selected| {
             cb(Event::Provider(id, selected))
@@ -165,7 +165,7 @@ impl SetupDialog {
         self.disconnect
             .connect_clicked(move |_| callback(Event::Disconnect));
     }
-    pub fn render(&self, state: &SetupState) {
+    pub(crate) fn render(&self, state: &SetupState) {
         self.stack.set_visible_child_name(state.step.name());
         self.title.set_subtitle(
             &if matches!(state.step, Step::Provider | Step::Connection) {
@@ -227,7 +227,7 @@ impl SetupDialog {
             state.can_finish(),
         );
     }
-    pub fn copy_authorization_url(&self, url: &str) {
+    pub(crate) fn copy_authorization_url(&self, url: &str) {
         if let Some(window) = self.window() {
             window.clipboard().set_text(url);
         }

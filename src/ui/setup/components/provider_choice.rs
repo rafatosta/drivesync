@@ -9,7 +9,7 @@ pub(in crate::ui::setup) struct ProviderChoice {
     id: ProviderId,
 }
 impl ProviderChoice {
-    pub fn new(provider: &RegisteredProvider, group: Option<&Self>) -> Self {
+    pub(crate) fn new(provider: &RegisteredProvider, group: Option<&Self>) -> Self {
         let root = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         root.add_css_class("card");
         root.add_css_class("setup-provider-choice");
@@ -56,16 +56,16 @@ impl ProviderChoice {
             id: provider.id.clone(),
         }
     }
-    pub fn widget(&self) -> &impl IsA<gtk::Widget> {
+    pub(crate) fn widget(&self) -> &impl IsA<gtk::Widget> {
         &self.root
     }
-    pub fn on_selected(&self, callback: impl Fn(ProviderId, bool) + 'static) {
+    pub(crate) fn on_selected(&self, callback: impl Fn(ProviderId, bool) + 'static) {
         let id = self.id.clone();
         self.choice.connect_toggled(move |button| {
             callback(id.clone(), button.is_active());
         });
     }
-    pub fn set_selected(&self, id: Option<&ProviderId>) {
+    pub(crate) fn set_selected(&self, id: Option<&ProviderId>) {
         let active = id == Some(&self.id);
         if self.choice.is_active() != active {
             self.choice.set_active(active);

@@ -1,4 +1,68 @@
-# Synchronization dashboard
+# GUI architecture
+
+
+## Module ownership
+
+`src/ui/mod.rs` is the crate's GUI entry point. Engine contracts and synchronization decisions
+remain in the Engine. GUI modules invoke existing services and public Engine interfaces; their
+organization does not introduce another crate, dependencies, persistence or synchronization rules.
+
+| Directory | Responsibility and boundaries |
+| --- | --- |
+| `components/` | Widgets reusable outside the dashboard: confirmation, connection, folder shortcuts, remote folder picker, application menu and layout primitives |
+| `dashboard/navigation/` | Dashboard shell composition, Home/account routing, account sidebar, contextual account menu and their lifecycle tests |
+| `dashboard/pages/` | Complete destinations: Home, selected-account synchronization, problems/diagnostic, conflicts and duplicate names; page-private controls stay inside the owning page |
+| `dashboard/components/` | Independent status card, activities group, operations group, account summaries and recent activity; each owns its widgets and rendering lifecycle |
+| `dashboard/presentation/health/` | Functional-health visual vocabulary, shared presentation models and projections of public account/global views and the linked-account roster |
+| `dashboard/presentation/activities/` | Account-scoped activity samples, counters and retention projected for Home and account widgets |
+| `dashboard/presentation/operations/` | Shared operation projections and formatting consumed by current operations, recent activity and activity count labels |
+| `dashboard/restoration/` | Startup loading presentation and its existing account-loading coordination |
+| `dashboard/subscription.rs` | Existing GLib task cancellation guard shared by Home and the account page |
+| `dashboard/window.rs` | Main application window construction |
+| `preferences/` | Preferences presentation; `configuration/` separates account roster composition, folder editing and account management |
+| `setup/` | Existing wizard pages, private components, state models and dialog; controller modules separate connection/closing, folder selection and completion |
+
+`AccountsGroup` is an autonomous component used only by Home. Its location does not imply
+additional consumers. `SyncStatusCard`, `SyncActivitiesGroup` and `SyncOperationsGroup` remain
+independent widgets shared by Home and selected-account synchronization. Recent activity owns
+its own list; it reuses the existing operation row for consistent progress rendering.
+
+`widgets.rs` remains a coherent set of generic presentation primitives: an action row, a content
+box, a constrained scroller and an SVG image. It has no Engine or storage access. The main menu
+remains global because preferences and restoration also use it. The remote picker separates
+widget construction (`browser/mod.rs`) from its asynchronous navigation state (`browser/state.rs`).
+
+### Organization and encapsulation
+
+Use a single `name.rs` for a simple module and `name/mod.rs` for a module with private children.
+Do not create a sibling `name.rs` and `name/` pair. Keep substantial tests in the owning module's
+`tests.rs`; preserve fixture names, assertions and opt-in requirements when moving tests.
+
+Modules are private by default. Dashboard implementation interfaces are bounded by the dashboard
+subtree, with narrower parent visibility for private rows, menus and controller methods. Only the
+existing application-facing dashboard build/fixture, window and restoration entry points escape
+that subtree. Global GUI contracts are bounded by the crate. Reexports at entry points expose
+actual component contracts; no facade preserves the removed internal import paths.
+
+For a new component, first identify all actual consumers. Put reusable GUI elements in global
+`components/`, dashboard-owned autonomous visuals in `dashboard/components/`, and exclusive
+page elements under their page. Keep component-private adapters beside the component. Only
+shared projections belong in `presentation/`; they must not decide synchronization, resolve
+conflicts, access providers directly or persist data. Prefer responsibility-based subdivisions
+with concrete names, without empty directories, speculative components or trivial helper files.
+
+### Differences from the reference layout
+
+- The former `overview.rs` owns the whole dashboard shell, not an individual account page. It
+  becomes `navigation/mod.rs`; its account/sidebar menus are private children. There is no
+  artificial `account/` wrapper: the existing selected-account page remains `synchronization/`.
+- Home and diagnostic remain simple files because their current responsibilities do not require
+  private child modules. Other complete pages with children or substantial tests use directories.
+- The main menu stays global because it is shared outside the dashboard.
+- The setup controller becomes a directory rather than keeping a same-named file beside children.
+- The reusable task guard has an explicit dashboard module. Its cancellation behavior is unchanged.
+
+## Synchronization dashboard
 
 The sidebar, account menu, window title and shared account navigation remain the owners of account identity. The synchronization widgets accept public view data without an account selector. See the [public synchronization contract](SYNCHRONIZATION_API.md) for sampling, identities, convergence evidence and retention.
 
@@ -12,7 +76,7 @@ sidebar presents active operations and durable confirmed activity from every kno
 labelled by source account. Selecting an account replaces that global history with the selected
 account's history. Home places the on-demand operations list above the account summaries.
 
-`SyncHealthCard` is a native action row shared by Home and the account dashboard. It consumes
+`SyncStatusCard` is a native action row shared by Home and the account dashboard. It consumes
 only `SyncHealth`; its owner supplies navigation for Pending and NeedsAttention. Home owns a
 global public-view subscription and the account page retains its account subscription. A
 separate adapter interprets the views and ignores operational summary, routine pending work
@@ -56,7 +120,7 @@ The shared synchronization page owns one account cursor. Selection cancels the p
 | Sync operations | One group presenting only the current file effect for the selected account, with a stable row per account and activity identity and progress for the active work. Home includes the account name; the selected-account page does not. An explicit empty state appears when no operation is active |
 | Recent activity sidebar | On Home, active file operations and up to 50 durable confirmed operations from all accounts, naming the source account. On an account page, the same presentation scoped to the selected account with progress, name, operation, size when available and relative time |
 
-The presenter lives in `src/ui/dashboard/sync/public`. The pages adapt their existing Engine
+The presenter lives in `src/ui/dashboard/presentation/operations`. The pages adapt their existing Engine
 subscriptions to operation data; the list does not query the Engine. The adapter orders the
 Engine's featured action first, followed by the remaining active file effects. The operations
 group presents only the first result, so one current operation is shown instead of a list. The
@@ -90,7 +154,7 @@ Synchronization problems shows actionable published issues and all persisted con
 
 The duplicate-name section projects the existing `RootView.pending` items with `NameCollision`. It groups equal known local paths, never joins equal display names whose parent is unknown, and keeps unavailable metadata explicit. The pending detail stream is bounded and is not a complete remote sibling catalog. Other problem types and revision-bound conflict resolution retain their existing components.
 
-`sync::duplicate_names::RenamePage` is an independent `AdwNavigationPage` presentation component. Resolve pushes it onto the existing NavigationView, occupying the full page with native Back navigation rather than an overlay dialog. Its owner retains the returned `Rc` while displayed. `DuplicateOccurrence` supplies member identities and optional size/modification metadata. `RenameRequest` identifies the occurrence, selected file and automatic/custom mode. Selection and entry changes emit preview requests; `RenamePreview` must echo the current request and include each displayed file once. Automatic suffix allocation, occupied-name checks and all effects remain backend responsibilities. The automatic mode is intended to request `(1)` before the extension, or the next available number; the GUI does not calculate this. Until integration, production shows an unavailable-preview message and disables submission. Fixture previews are controlled presentation data only.
+`pages::duplicate_names::rename::RenamePage` is an independent `AdwNavigationPage` presentation component. Resolve pushes it onto the existing NavigationView, occupying the full page with native Back navigation rather than an overlay dialog. Its owner retains the returned `Rc` while displayed. `DuplicateOccurrence` supplies member identities and optional size/modification metadata. `RenameRequest` identifies the occurrence, selected file and automatic/custom mode. Selection and entry changes emit preview requests; `RenamePreview` must echo the current request and include each displayed file once. Automatic suffix allocation, occupied-name checks and all effects remain backend responsibilities. The automatic mode is intended to request `(1)` before the extension, or the next available number; the GUI does not calculate this. Until integration, production shows an unavailable-preview message and disables submission. Fixture previews are controlled presentation data only.
 
 Future integration binds preview and rename callbacks and reports `RenameState`: running prevents Back navigation and repeat submission, failure stays visible on the page, and success returns to the preceding page. Cancel also returns without changes. No Engine API or operation is implemented for this UI stage. Refreshing the problem occurrence after a successful operation, including remaining duplicates in larger groups, belongs to that future integration.
 
@@ -124,3 +188,252 @@ Live transfer responsiveness, screen-reader announcements, production CPU and me
 Account preferences use a compact provider/name/email list with an add-account action in the group header. Activating a row constructs only that account’s navigation page; returning releases its editor. Nickname updates refresh the list and detail identity after persistence succeeds. Folder Save/Cancel controls appear only for pending folder changes, retaining checked saves and the existing disconnection confirmation. Global appearance and background preferences remain separate; future categories are not exposed before implementation.
 
 The public view does not identify a network-offline condition or distinguish an explicit user pause from a closed worker. Provider waits must not be labeled offline, nor closed lifecycle labeled paused. Command queue depth is folded into pending convergence by the Engine and is not exposed separately; pending convergence can support a waiting presentation, not a fabricated running operation or queue count.
+
+## Complete GUI tree
+
+```text
+src/ui/
+├── components/
+│   ├── connection/
+│   │   ├── controller.rs
+│   │   ├── dialog.rs
+│   │   └── mod.rs
+│   ├── remote_folder_picker/
+│   │   ├── browser/
+│   │   │   ├── mod.rs
+│   │   │   └── state.rs
+│   │   ├── README.md
+│   │   ├── dialog.rs
+│   │   ├── engine_source.rs
+│   │   ├── folder_item.rs
+│   │   ├── mock.rs
+│   │   ├── mod.rs
+│   │   ├── model.rs
+│   │   ├── navigation.rs
+│   │   ├── source.rs
+│   │   ├── style.css
+│   │   └── tests.rs
+│   ├── confirmation.rs
+│   ├── folder_shortcuts.rs
+│   ├── main_menu.rs
+│   ├── mod.rs
+│   └── widgets.rs
+├── dashboard/
+│   ├── components/
+│   │   ├── accounts_group/
+│   │   │   ├── mod.rs
+│   │   │   ├── row.rs
+│   │   │   └── tests.rs
+│   │   ├── recent_activity/
+│   │   │   ├── mod.rs
+│   │   │   └── tests.rs
+│   │   ├── sync_activities_group/
+│   │   │   ├── mod.rs
+│   │   │   └── tests.rs
+│   │   ├── sync_operations_group/
+│   │   │   ├── mod.rs
+│   │   │   ├── row.rs
+│   │   │   └── tests.rs
+│   │   ├── sync_status_card/
+│   │   │   ├── mod.rs
+│   │   │   └── tests.rs
+│   │   └── mod.rs
+│   ├── navigation/
+│   │   ├── account_menu.rs
+│   │   ├── mod.rs
+│   │   ├── sidebar.rs
+│   │   └── tests.rs
+│   ├── pages/
+│   │   ├── conflicts/
+│   │   │   ├── mod.rs
+│   │   │   ├── resolver.rs
+│   │   │   └── tests.rs
+│   │   ├── duplicate_names/
+│   │   │   ├── rename/
+│   │   │   │   ├── mod.rs
+│   │   │   │   ├── models.rs
+│   │   │   │   └── tests.rs
+│   │   │   ├── mod.rs
+│   │   │   └── tests.rs
+│   │   ├── synchronization/
+│   │   │   ├── history.rs
+│   │   │   ├── mod.rs
+│   │   │   └── tests.rs
+│   │   ├── diagnostic.rs
+│   │   ├── home.rs
+│   │   └── mod.rs
+│   ├── presentation/
+│   │   ├── activities/
+│   │   │   ├── mod.rs
+│   │   │   └── tests.rs
+│   │   ├── health/
+│   │   │   ├── mod.rs
+│   │   │   ├── models.rs
+│   │   │   └── tests.rs
+│   │   ├── operations/
+│   │   │   ├── format.rs
+│   │   │   ├── labels.rs
+│   │   │   ├── mod.rs
+│   │   │   └── tests.rs
+│   │   └── mod.rs
+│   ├── restoration/
+│   │   ├── mod.rs
+│   │   └── view.rs
+│   ├── mod.rs
+│   ├── subscription.rs
+│   └── window.rs
+├── preferences/
+│   ├── configuration/
+│   │   ├── account.rs
+│   │   ├── folders.rs
+│   │   └── mod.rs
+│   ├── dialog.rs
+│   └── mod.rs
+├── setup/
+│   ├── components/
+│   │   ├── folder_choice.rs
+│   │   ├── mod.rs
+│   │   ├── provider_choice.rs
+│   │   └── summary.rs
+│   ├── controller/
+│   │   ├── completion.rs
+│   │   ├── connection.rs
+│   │   ├── folders.rs
+│   │   └── mod.rs
+│   ├── pages/
+│   │   ├── connection.rs
+│   │   ├── folders.rs
+│   │   ├── mod.rs
+│   │   ├── provider.rs
+│   │   └── review.rs
+│   ├── dialog.rs
+│   ├── mod.rs
+│   ├── models.rs
+│   ├── style.css
+│   └── tests.rs
+└── mod.rs
+```
+
+## Structural refactoring record — 2026-12-02
+
+The original checkout was clean on `main`. The audit classified all GUI files by their current
+consumers and retained all existing functionality. No obsolete production implementation was
+proven unused, so none was deleted. Only the superseded module declarations/facade were removed.
+
+### Moved and renamed modules
+
+Paths below are relative to `src/ui/`. A destination denotes the main entry after extraction;
+additional private files are listed in the subdivision table.
+
+| Original path | Destination |
+| --- | --- |
+| `dashboard/pages/overview.rs` | `dashboard/navigation/mod.rs` |
+| `dashboard/pages/sidebar.rs` | `dashboard/navigation/sidebar.rs` |
+| `dashboard/pages/account_menu.rs` | `dashboard/navigation/account_menu.rs` |
+| `dashboard/pages/synchronization.rs` | `dashboard/pages/synchronization/mod.rs` |
+| `dashboard/pages/conflicts.rs` | `dashboard/pages/conflicts/mod.rs` |
+| `dashboard/pages/duplicate_names.rs` | `dashboard/pages/duplicate_names/mod.rs` |
+| `dashboard/sync/duplicate_names/mod.rs` | `dashboard/pages/duplicate_names/rename/mod.rs` |
+| `dashboard/sync/duplicate_names/models.rs` | `dashboard/pages/duplicate_names/rename/models.rs` |
+| `dashboard/sync/account_health.rs` | `dashboard/components/accounts_group/mod.rs` |
+| `dashboard/sync/health.rs` | `dashboard/components/sync_status_card/mod.rs` |
+| `dashboard/sync/health_adapter.rs` | `dashboard/presentation/health/mod.rs` |
+| `dashboard/sync/recent_activity.rs` | `dashboard/components/recent_activity/mod.rs` |
+| `dashboard/sync/public/activities.rs` | `dashboard/components/sync_activities_group/mod.rs` |
+| `dashboard/sync/public/activities_data.rs` | `dashboard/presentation/activities/mod.rs` |
+| `dashboard/sync/public/activities_data_tests.rs` | `dashboard/presentation/activities/tests.rs` |
+| `dashboard/sync/public/labels.rs` | `dashboard/presentation/operations/labels.rs` |
+| `dashboard/sync/public/presentation.rs` | `dashboard/presentation/operations/format.rs` |
+| `dashboard/sync/public/sync_operations/mod.rs` | `dashboard/components/sync_operations_group/mod.rs` |
+| `dashboard/sync/public/sync_operations/row.rs` | `dashboard/components/sync_operations_group/row.rs` |
+| `dashboard/sync/public/sync_operations/presentation.rs` | `dashboard/presentation/operations/mod.rs` |
+| `preferences/configuration.rs` | `preferences/configuration/mod.rs` |
+| `setup/controller.rs` | `setup/controller/mod.rs` |
+| `components/remote_folder_picker/browser.rs` | `components/remote_folder_picker/browser/mod.rs` |
+
+Rust types renamed to match their concrete visual responsibilities: `SyncHealthCard` →
+`SyncStatusCard`, `AccountHealthList` → `AccountsGroup`, and `SyncOperationsList` →
+`SyncOperationsGroup`. Existing widget IDs, visible strings and test function names are preserved.
+The health adapter's `accounts` projection and its tests remain together; there is no new data path.
+
+### Responsibility-based subdivisions
+
+| Original module | Private/shared extractions |
+| --- | --- |
+| `overview.rs` | Navigation composition and `navigation/tests.rs` |
+| `account_health.rs` | `accounts_group/row.rs`, `accounts_group/tests.rs`; shared snapshots in `presentation/health/models.rs` |
+| `health.rs` | Shared `SyncHealth` vocabulary in `presentation/health/models.rs`; card fixture in `sync_status_card/tests.rs` |
+| `health_adapter.rs` | `presentation/health/tests.rs` |
+| `activities.rs` | `sync_activities_group/tests.rs`; original subtitle update stays private to this sole consumer |
+| `sync_operations/mod.rs` | `sync_operations_group/tests.rs`; shared projections moved to `presentation/operations/` |
+| `sync_operations/presentation.rs` | `presentation/operations/tests.rs` |
+| `recent_activity.rs` | `recent_activity/tests.rs` |
+| `synchronization.rs` | `history.rs` owns the existing global history subscription; `dashboard/subscription.rs` owns the shared cancellation guard; existing `tests.rs` retained |
+| `conflicts.rs` | `conflicts/tests.rs`; existing resolver retained |
+| `duplicate_names.rs` | `duplicate_names/tests.rs`; private `rename/` owns existing rename page, models and `tests.rs` |
+| `preferences/configuration.rs` | `folders.rs` owns folder editing; `account.rs` owns nickname/authorization/disconnection controls; entry owns account composition |
+| `setup/controller.rs` | `connection.rs` owns connection and close handling; `folders.rs` owns remote/local selection and account preservation; `completion.rs` owns completion/review; entry owns construction, dispatch and test factories |
+| `remote_folder_picker/browser.rs` | `state.rs` owns asynchronous navigation; entry owns construction and its existing fixture |
+
+Removed modules: `dashboard/sync/mod.rs` and `dashboard/sync/public/mod.rs`. They only declared
+or reexported the redistributed modules, except the subtitle helper now private to the activities
+group. Their old directories disappear entirely. No compatibility aliases, empty directories,
+Engine changes or replacement component implementations were added. Restoration retains its
+existing `mod.rs`/`view.rs` organization and visibility.
+
+### Validation
+
+All Rust commands ran inside `org.gnome.Sdk//50`, using `/usr/lib/sdk/rust-stable/bin` from the
+configured Rust extension and cached dependencies. The baseline used an intact `git archive HEAD`
+copy and a separate build directory. The initial invocation without shared network was interrupted
+after registry DNS retries; subsequent runs used the cached host Cargo home from inside the SDK
+with `--offline`. No host Rust toolchain was used.
+
+| Check | Original | Refactored |
+| --- | --- | --- |
+| Workspace application tests | 69 passed, 30 already ignored | 69 passed, 30 already ignored |
+| Engine unit tests | 468 passed, 27 already ignored | 468 passed, 27 already ignored |
+| Engine integration tests | 1 passed | 1 passed |
+| Engine documentation contract tests | 307 passed | 307 passed |
+| Rust doc tests | 1 passed | 1 passed |
+| `cargo fmt --all -- --check` | — | Passed |
+| `cargo check --workspace --all-targets` | — | Passed |
+| `cargo clippy --workspace --all-targets -- -D warnings` | — | Passed |
+| `cargo test --workspace` | Passed | Passed |
+| `cargo test --workspace --doc` | Included in workspace run | Passed separately |
+| `cargo build --workspace` | Built test targets | Passed |
+| `cargo doc --workspace --no-deps --document-private-items` | — | Passed |
+
+A source inventory confirms all 47 GUI `#[test]` and 17 GUI opt-in attributes remain, with the
+same multiset of function names. All Rust string literals are preserved except the obsolete
+`#[path = "activities_data_tests.rs"]` filename, replaced by standard `mod tests`. CSS, image assets,
+translations, Cargo files, Engine, services, application and core have no changes.
+
+### Additional isolated GTK checks and limits
+
+The SDK's `gtk4-broadwayd` supplied an isolated display. Each fixture ran in its own process and
+fresh `/tmp/drivesync-ui-test-*` XDG profile, without the user's production account/data. Of 16
+existing opt-in fixtures executed, 13 passed: remote picker selection/cancellation/pagination,
+account summaries, recent activity, activities allocation, mapped operation-row animation,
+status-card states/themes, recent-sidebar preference, Home/account navigation, revision-bound
+conflict confirmation, rename page states, duplicate occurrence navigation, problem indicator,
+and the synthetic two-profile dashboard.
+
+Three opt-in fixtures failed and were individually rerun against the intact original checkout.
+They fail in the same assertions before and after this reorganization:
+
+| Fixture | Unchanged failure |
+| --- | --- |
+| `account_only_layout_and_initial_name_editor` | Setup fixture asserts that the saved account survives closing (`setup/tests.rs:274`) |
+| `account_switch_fades_out_and_in` | Frame-clock fixture does not observe the expected account email during fading (`application/tests.rs:199`) |
+| `only_the_first_operation_is_presented_and_empty_state_is_explicit` | Operation subtitle remains `first` where the fixture expects `changed` |
+
+The display also emits glycin SVG loader sandbox warnings. These comparisons establish equivalent
+results in this environment, not full desktop rendering or accessibility acceptance. No test was
+removed, newly ignored, weakened or given changed expectations. The full setup/preferences visual
+fixture therefore remains unsuccessful; the passing standalone fixtures do not substitute for it.
+
+Installed Flatpak startup, a real desktop frame clock, screen readers and real-provider transfers,
+conflict resolution or account setup were not validated. This task did not reinstall the package or
+modify production credentials, account files or synchronized files. Existing opt-in tests requiring
+real isolated account/transfer fixtures remain opt-in and were not executed for this structural work.

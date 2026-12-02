@@ -9,16 +9,16 @@ fn label() -> gtk::Label {
         .build()
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ConflictView {
-    pub id: String,
-    pub revision: u64,
-    pub name: String,
-    pub local: String,
-    pub remote: String,
-    pub differences: String,
+pub(in crate::ui::dashboard) struct ConflictView {
+    pub(in crate::ui::dashboard) id: String,
+    pub(in crate::ui::dashboard) revision: u64,
+    pub(in crate::ui::dashboard) name: String,
+    pub(in crate::ui::dashboard) local: String,
+    pub(in crate::ui::dashboard) remote: String,
+    pub(in crate::ui::dashboard) differences: String,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ConflictResolverState {
+pub(in crate::ui::dashboard) enum ConflictResolverState {
     Loading,
     Reviewing,
     Confirming,
@@ -29,34 +29,34 @@ pub enum ConflictResolverState {
     Failed,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ConflictChoice {
+pub(in crate::ui::dashboard) enum ConflictChoice {
     KeepLocal,
     KeepRemote,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ConflictChoiceRequest {
-    pub id: String,
-    pub revision: u64,
-    pub choice: ConflictChoice,
+pub(in crate::ui::dashboard) struct ConflictChoiceRequest {
+    pub(in crate::ui::dashboard) id: String,
+    pub(in crate::ui::dashboard) revision: u64,
+    pub(in crate::ui::dashboard) choice: ConflictChoice,
 }
 type ChoiceCallback = Rc<RefCell<Option<Box<dyn Fn(ConflictChoiceRequest)>>>>;
 #[derive(Clone)]
 /// Revision-bound, explicitly confirmed choice; submission never implies resolution.
-pub struct ConflictResolver {
-    pub window: gtk::Window,
+pub(in crate::ui::dashboard) struct ConflictResolver {
+    pub(in crate::ui::dashboard) window: gtk::Window,
     text: gtk::Label,
     feedback: gtk::Label,
-    pub local: gtk::Button,
-    pub remote: gtk::Button,
-    pub confirm: gtk::Button,
-    pub later: gtk::Button,
+    pub(in crate::ui::dashboard) local: gtk::Button,
+    pub(in crate::ui::dashboard) remote: gtk::Button,
+    pub(in crate::ui::dashboard) confirm: gtk::Button,
+    pub(in crate::ui::dashboard) later: gtk::Button,
     conflict: Rc<RefCell<Option<ConflictView>>>,
     state: Rc<RefCell<ConflictResolverState>>,
     choice: Rc<RefCell<Option<ConflictChoice>>>,
     callback: ChoiceCallback,
 }
 impl ConflictResolver {
-    pub fn new() -> Self {
+    pub(in crate::ui::dashboard) fn new() -> Self {
         let window = gtk::Window::builder()
             .modal(true)
             .default_width(560)
@@ -166,7 +166,7 @@ impl ConflictResolver {
         value.set_state(ConflictResolverState::Loading);
         value
     }
-    pub fn set_conflict(&self, conflict: ConflictView) {
+    pub(in crate::ui::dashboard) fn set_conflict(&self, conflict: ConflictView) {
         self.text.set_label(&format!(
             "{}\n{}\n\n{}\n{}\n\n{}\n{}\n\n{}",
             conflict.name,
@@ -181,7 +181,7 @@ impl ConflictResolver {
         self.choice.borrow_mut().take();
         self.set_state(ConflictResolverState::Reviewing);
     }
-    pub fn set_state(&self, state: ConflictResolverState) {
+    pub(in crate::ui::dashboard) fn set_state(&self, state: ConflictResolverState) {
         *self.state.borrow_mut() = state;
         self.local
             .set_sensitive(state == ConflictResolverState::Reviewing);
@@ -201,7 +201,7 @@ impl ConflictResolver {
             .set_sensitive(state == ConflictResolverState::Confirming);
         self.feedback.set_label(&Self::state_text(state));
     }
-    pub(crate) fn state_text(state: ConflictResolverState) -> String {
+    pub(in crate::ui::dashboard) fn state_text(state: ConflictResolverState) -> String {
         gettext(match state {
             ConflictResolverState::Loading => "Loading conflicts…",
             ConflictResolverState::Reviewing => "Review versions",
@@ -218,13 +218,16 @@ impl ConflictResolver {
         })
     }
     #[cfg(test)]
-    pub fn state(&self) -> ConflictResolverState {
+    pub(in crate::ui::dashboard) fn state(&self) -> ConflictResolverState {
         *self.state.borrow()
     }
-    pub fn connect_choice(&self, callback: impl Fn(ConflictChoiceRequest) + 'static) {
+    pub(in crate::ui::dashboard) fn connect_choice(
+        &self,
+        callback: impl Fn(ConflictChoiceRequest) + 'static,
+    ) {
         *self.callback.borrow_mut() = Some(Box::new(callback));
     }
-    pub fn connect_dismissed(&self, callback: impl Fn() + 'static) {
+    pub(in crate::ui::dashboard) fn connect_dismissed(&self, callback: impl Fn() + 'static) {
         self.window.connect_close_request(move |_| {
             callback();
             gtk::glib::Propagation::Proceed

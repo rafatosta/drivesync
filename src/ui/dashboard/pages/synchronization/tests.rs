@@ -62,7 +62,7 @@ fn public_dashboard_account_selection() {
         context.engine.replace(Some(engine.clone()));
         let navigation = adw::NavigationView::new();
         let page = SynchronizationView::new(Rc::default());
-        let global = super::super::overview::build(&context, &navigation);
+        let global = crate::ui::dashboard::navigation::build(&context, &navigation);
         let global_weak = global.downgrade();
         let original = page.widget.first_child().unwrap();
         let start = std::time::Instant::now();
@@ -171,7 +171,7 @@ fn public_dashboard_two_profiles() {
         gtk::glib::timeout_future(std::time::Duration::from_millis(30)).await;
         assert!(page.operations.widget.is_visible());
         assert_eq!(engine.synchronization_view().accounts.len(), 2);
-        let dashboard = super::super::overview::build(&context, &navigation);
+        let dashboard = crate::ui::dashboard::navigation::build(&context, &navigation);
         navigation.add(&dashboard);
         let toasts = adw::ToastOverlay::new();
         toasts.set_child(Some(&navigation));

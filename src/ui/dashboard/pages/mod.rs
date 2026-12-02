@@ -1,15 +1,6 @@
-//! Dashboard page composition.
-pub(crate) mod overview;
-
-mod sidebar;
-
-mod account_menu;
-
-mod home;
-mod synchronization;
-
+//! Complete dashboard destinations and their private elements.
 mod conflicts;
-
-mod diagnostic;
-
+pub(in crate::ui::dashboard) mod diagnostic;
 mod duplicate_names;
+pub(in crate::ui::dashboard) mod home;
+pub(in crate::ui::dashboard) mod synchronization;

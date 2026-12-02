@@ -5,12 +5,12 @@ use gettextrs::gettext;
 use std::{cell::RefCell, rc::Rc};
 type ResponseCallback = Box<dyn Fn(RemoteFolderPickerResult)>;
 /// Single-use picker. Retains no external settings and emits exactly one response.
-pub struct RemoteFolderPicker {
+pub(crate) struct RemoteFolderPicker {
     window: adw::Window,
     callbacks: Rc<RefCell<Vec<ResponseCallback>>>,
 }
 impl RemoteFolderPicker {
-    pub fn new(
+    pub(crate) fn new(
         config: RemoteFolderPickerConfig,
         source: impl RemoteFolderSource + 'static,
     ) -> Self {
@@ -175,7 +175,7 @@ impl RemoteFolderPicker {
         Self { window, callbacks }
     }
     /// Presents a single-use modal picker and cancels it when its owner hides.
-    pub fn present(&self, parent: &impl IsA<gtk::Window>) {
+    pub(crate) fn present(&self, parent: &impl IsA<gtk::Window>) {
         self.window.set_transient_for(Some(parent));
         // A setup owner may hide before GTK releases its final window reference.
         let hidden = parent.as_ref().connect_hide({
@@ -212,10 +212,10 @@ impl RemoteFolderPicker {
         self.window.present();
     }
     /// Cancels an open picker so its owner can end pending read operations before logout.
-    pub fn cancel(&self) {
+    pub(crate) fn cancel(&self) {
         self.window.close();
     }
-    pub fn connect_response<F: Fn(RemoteFolderPickerResult) + 'static>(&self, callback: F) {
+    pub(crate) fn connect_response<F: Fn(RemoteFolderPickerResult) + 'static>(&self, callback: F) {
         self.callbacks.borrow_mut().push(Box::new(callback));
     }
 }

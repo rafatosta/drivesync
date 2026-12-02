@@ -4,7 +4,7 @@ use adw::{gtk, prelude::*};
 use drivesync_engine::{Account, Engine, SynchronizationIssueKind};
 use gettextrs::gettext;
 
-pub(super) fn show(
+pub(in crate::ui::dashboard) fn show(
     navigation: &adw::NavigationView,
     engine: &Engine,
     account: &Account,

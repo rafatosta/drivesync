@@ -15,7 +15,7 @@ pub(crate) struct EngineFolderSource {
 }
 impl EngineFolderSource {
     /// Resolves the real root before opening the picker; no credentials enter GTK.
-    pub async fn open(
+    pub(crate) async fn open(
         engine: Engine,
         account: AccountId,
     ) -> Result<(RemoteFolder, Self), EngineError> {
@@ -29,7 +29,7 @@ impl EngineFolderSource {
             },
         ))
     }
-    pub fn authorization_required(&self) -> Rc<Cell<bool>> {
+    pub(crate) fn authorization_required(&self) -> Rc<Cell<bool>> {
         self.authorization_required.clone()
     }
 }

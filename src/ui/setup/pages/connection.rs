@@ -14,7 +14,7 @@ pub(in crate::ui::setup) struct ConnectionPage {
     spinner: gtk::Spinner,
 }
 impl ConnectionPage {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let root = super::content();
         root.set_widget_name("setup-connection-page");
         let icon = gtk::Image::builder().pixel_size(112).build();
@@ -78,10 +78,10 @@ impl ConnectionPage {
             spinner,
         }
     }
-    pub fn widget(&self) -> &impl IsA<gtk::Widget> {
+    pub(crate) fn widget(&self) -> &impl IsA<gtk::Widget> {
         &self.root
     }
-    pub fn update(
+    pub(crate) fn update(
         &self,
         provider: Option<&RegisteredProvider>,
         identity: Option<&str>,
@@ -121,10 +121,10 @@ impl ConnectionPage {
         self.spinner.set_spinning(busy);
         self.spinner.set_visible(busy);
     }
-    pub fn on_connect(&self, callback: impl Fn() + 'static) {
+    pub(crate) fn on_connect(&self, callback: impl Fn() + 'static) {
         self.connect.connect_clicked(move |_| callback());
     }
-    pub fn on_copy(&self, callback: impl Fn() + 'static) {
+    pub(crate) fn on_copy(&self, callback: impl Fn() + 'static) {
         self.copy.connect_clicked(move |_| callback());
     }
 }

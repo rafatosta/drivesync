@@ -10,7 +10,7 @@ pub(in crate::ui::setup) struct ProviderPage {
     updating: Rc<Cell<bool>>,
 }
 impl ProviderPage {
-    pub fn new(providers: &[RegisteredProvider]) -> Self {
+    pub(crate) fn new(providers: &[RegisteredProvider]) -> Self {
         let root = gtk::Box::new(gtk::Orientation::Horizontal, 32);
         root.set_margin_start(24);
         root.set_margin_end(24);
@@ -76,10 +76,10 @@ impl ProviderPage {
             updating: Rc::new(Cell::new(false)),
         }
     }
-    pub fn widget(&self) -> &impl IsA<gtk::Widget> {
+    pub(crate) fn widget(&self) -> &impl IsA<gtk::Widget> {
         &self.root
     }
-    pub fn set_selected(&self, id: Option<&ProviderId>, enabled: bool) {
+    pub(crate) fn set_selected(&self, id: Option<&ProviderId>, enabled: bool) {
         self.root.set_sensitive(enabled);
         if self.updating.replace(true) {
             return;
@@ -89,7 +89,7 @@ impl ProviderPage {
         }
         self.updating.set(false);
     }
-    pub fn on_selected(&self, callback: Rc<dyn Fn(ProviderId, bool)>) {
+    pub(crate) fn on_selected(&self, callback: Rc<dyn Fn(ProviderId, bool)>) {
         for choice in &self.choices {
             let callback = callback.clone();
             let updating = self.updating.clone();

@@ -1,12 +1,17 @@
 //! Home composition and global subscription.
-use super::synchronization::SubscriptionTask;
+use crate::ui::dashboard::subscription::SubscriptionTask;
 use crate::{
     application::Context,
-    ui::dashboard::sync::{
-        account_health::AccountHealthList,
-        health::{SyncHealth, SyncHealthCard},
-        health_adapter,
-        public::{operations_adapter, ActivitiesTracker, SyncActivitiesGroup, SyncOperationsList},
+    ui::dashboard::{
+        components::{
+            accounts_group::AccountsGroup, sync_activities_group::SyncActivitiesGroup,
+            sync_operations_group::SyncOperationsGroup, sync_status_card::SyncStatusCard,
+        },
+        presentation::{
+            activities::ActivitiesTracker,
+            health::{self as health_adapter, models::SyncHealth},
+            operations as operations_adapter,
+        },
     },
 };
 use adw::{gtk, prelude::*};
@@ -14,13 +19,13 @@ use drivesync_engine::{sync_view::EngineView, Account, Engine, ListAccountsReque
 use gettextrs::gettext;
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
-pub(super) struct Home {
-    pub widget: gtk::Box,
-    pub set_accounts: Rc<dyn Fn(Vec<Account>)>,
-    pub set_unavailable: Rc<dyn Fn()>,
+pub(in crate::ui::dashboard) struct Home {
+    pub(in crate::ui::dashboard) widget: gtk::Box,
+    pub(in crate::ui::dashboard) set_accounts: Rc<dyn Fn(Vec<Account>)>,
+    pub(in crate::ui::dashboard) set_unavailable: Rc<dyn Fn()>,
 }
 
-pub(super) fn build(
+pub(in crate::ui::dashboard) fn build(
     context: &Context,
     navigation: &adw::NavigationView,
     activity_data: Rc<RefCell<ActivitiesTracker>>,
@@ -28,14 +33,14 @@ pub(super) fn build(
 ) -> Home {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 24);
     content.set_widget_name("dashboard-home");
-    let card = SyncHealthCard::new();
+    let card = SyncStatusCard::new();
     card.update(SyncHealth::NeedsAttention);
     content.append(&card.widget);
     let activities = Rc::new(SyncActivitiesGroup::new());
     content.append(&activities.widget);
-    let operations = Rc::new(SyncOperationsList::new());
+    let operations = Rc::new(SyncOperationsGroup::new());
     content.append(&operations.widget);
-    let list = AccountHealthList::new(navigate);
+    let list = AccountsGroup::new(navigate);
     content.append(&list.widget);
     let roster = Rc::new(RefCell::new(None::<Vec<Account>>));
     let latest = Rc::new(RefCell::new(None::<Arc<EngineView>>));
