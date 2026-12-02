@@ -155,15 +155,6 @@ fn build_with_accounts(
     )));
     history_toolbar.add_top_bar(&history_header);
     let history_body = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    let history_home = gtk::Label::builder()
-        .label(gettext("Select an account to see recent activity."))
-        .wrap(true)
-        .css_classes(["dim-label"])
-        .margin_top(24)
-        .margin_start(16)
-        .margin_end(16)
-        .build();
-    history_body.append(&history_home);
     history_body.append(&synchronization.history.widget);
     history_toolbar.set_content(Some(
         &gtk::ScrolledWindow::builder()
@@ -215,16 +206,12 @@ fn build_with_accounts(
         let navigation = navigation.downgrade();
         let title = title.downgrade();
         let pages = pages.downgrade();
-        let history_home = history_home.downgrade();
         move |account: Option<&Account>| {
             if let Some(navigation) = navigation.upgrade() {
                 synchronization.select(&context, &navigation, account);
             }
             if let Some(pages) = pages.upgrade() {
                 pages.set_visible_child_name(if account.is_some() { "account" } else { "home" });
-            }
-            if let Some(history_home) = history_home.upgrade() {
-                history_home.set_visible(account.is_none());
             }
             if let Some(title) = title.upgrade() {
                 title.set_title(
@@ -328,6 +315,8 @@ fn build_with_accounts(
     } else if context.engine.borrow().is_none() {
         (home.set_unavailable)();
     }
+    synchronization.set_accounts(context, navigation, &accounts);
+    synchronization.select(context, navigation, None);
     sidebar.set_accounts(accounts);
     sidebar.list.connect_row_activated({
         let split = split.downgrade();
@@ -342,6 +331,8 @@ fn build_with_accounts(
     let generation = Rc::new(Cell::new(0_u64));
     let refresh: Rc<dyn Fn()> = Rc::new({
         let context = context.clone();
+        let synchronization = synchronization.clone();
+        let navigation = navigation.downgrade();
         let sidebar = sidebar.downgrade();
         let feedback = feedback.downgrade();
         let set_accounts = home.set_accounts.clone();
@@ -358,6 +349,9 @@ fn build_with_accounts(
             let feedback = feedback.clone();
             let set_accounts = set_accounts.clone();
             let set_unavailable = set_unavailable.clone();
+            let synchronization = synchronization.clone();
+            let navigation = navigation.clone();
+            let context = context.clone();
             gtk::glib::spawn_future_local(async move {
                 let result = engine
                     .list_accounts(ListAccountsRequest { provider: None })
@@ -367,6 +361,9 @@ fn build_with_accounts(
                 }
                 match result {
                     Ok(result) => {
+                        if let Some(navigation) = navigation.upgrade() {
+                            synchronization.set_accounts(&context, &navigation, &result.accounts);
+                        }
                         set_accounts(result.accounts.clone());
                         sidebar.set_accounts(result.accounts);
                         if let Some(label) = feedback.upgrade() {

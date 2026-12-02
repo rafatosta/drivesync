@@ -1,13 +1,32 @@
-//! Read-only presentation of the selected account's active and confirmed operations.
+//! Read-only presentation of active and confirmed operations for one or all accounts.
 use super::public::{operations_adapter, SyncOperationRow};
 use adw::{gtk, prelude::*};
-use drivesync_engine::{RecentActivity, RecentActivityKind};
+use drivesync_engine::{AccountId, RecentActivity, RecentActivityKind};
 use gettextrs::{gettext, ngettext};
 use std::{cell::RefCell, rc::Rc};
 
+/// A confirmed activity, optionally attributed to the account that produced it.
+#[derive(Clone, PartialEq, Eq)]
+pub(in crate::ui::dashboard) struct RecentActivityEntry {
+    pub account: Option<AccountId>,
+    pub account_name: Option<String>,
+    pub activity: RecentActivity,
+}
+
+impl RecentActivityEntry {
+    /// Scopes an entry to the single account shown by the account dashboard.
+    pub fn account(activity: RecentActivity) -> Self {
+        Self {
+            account: None,
+            account_name: None,
+            activity,
+        }
+    }
+}
+
 enum Row {
     Operation(operations_adapter::OperationId, SyncOperationRow),
-    Activity(RecentActivity, adw::ActionRow),
+    Activity(RecentActivityEntry, adw::ActionRow),
 }
 
 impl Row {
@@ -73,14 +92,15 @@ impl RecentActivityList {
 
     pub fn show(
         &self,
-        activities: Option<&[RecentActivity]>,
+        activities: Option<&[RecentActivityEntry]>,
         operations: &[operations_adapter::Operation],
         now_ms: i64,
     ) {
         let mut rows = self.rows.borrow_mut();
         let mut previous = std::mem::take(&mut *rows);
-        let mut current =
-            Vec::with_capacity(operations.len() + activities.map_or(0, <[RecentActivity]>::len));
+        let mut current = Vec::with_capacity(
+            operations.len() + activities.map_or(0, <[RecentActivityEntry]>::len),
+        );
         for operation in operations {
             let row =
                 take_operation(&mut previous, &operation.id).unwrap_or_else(SyncOperationRow::new);
@@ -136,7 +156,7 @@ fn take_operation(
     }
 }
 
-fn take_activity(rows: &mut Vec<Row>, activity: &RecentActivity) -> Option<adw::ActionRow> {
+fn take_activity(rows: &mut Vec<Row>, activity: &RecentActivityEntry) -> Option<adw::ActionRow> {
     let position = rows
         .iter()
         .position(|row| matches!(row, Row::Activity(entry, _) if entry == activity))?;
@@ -146,9 +166,9 @@ fn take_activity(rows: &mut Vec<Row>, activity: &RecentActivity) -> Option<adw::
     }
 }
 
-fn activity_row(activity: &RecentActivity, now_ms: i64) -> adw::ActionRow {
+fn activity_row(activity: &RecentActivityEntry, now_ms: i64) -> adw::ActionRow {
     use RecentActivityKind::*;
-    let (icon, color) = match activity.kind {
+    let (icon, color) = match activity.activity.kind {
         Upload => ("go-up-symbolic", "accent"),
         Download => ("go-down-symbolic", "success"),
         Update => ("view-refresh-symbolic", "accent"),
@@ -163,12 +183,12 @@ fn activity_row(activity: &RecentActivity, now_ms: i64) -> adw::ActionRow {
         .subtitle_lines(2)
         .build();
     row.set_use_markup(false);
-    row.set_title(&activity.name);
+    row.set_title(&activity.activity.name);
     row.set_subtitle(&activity_row_subtitle(activity, now_ms));
     let operation = gtk::Image::from_icon_name(icon);
     operation.add_css_class(color);
     row.add_prefix(&operation);
-    if let Some(size) = activity.size {
+    if let Some(size) = activity.activity.size {
         let size = gtk::Label::new(Some(&gtk::glib::format_size(size)));
         size.add_css_class("dim-label");
         row.add_suffix(&size);
@@ -176,8 +196,8 @@ fn activity_row(activity: &RecentActivity, now_ms: i64) -> adw::ActionRow {
     row
 }
 
-fn activity_row_subtitle(activity: &RecentActivity, now_ms: i64) -> String {
-    let action = gettext(match activity.kind {
+fn activity_row_subtitle(activity: &RecentActivityEntry, now_ms: i64) -> String {
+    let action = gettext(match activity.activity.kind {
         RecentActivityKind::Upload => "Uploaded",
         RecentActivityKind::Download => "Downloaded",
         RecentActivityKind::Update => "Updated",
@@ -187,10 +207,11 @@ fn activity_row_subtitle(activity: &RecentActivity, now_ms: i64) -> String {
         RecentActivityKind::CreateFolder => "Folder created",
         RecentActivityKind::ProjectShortcut => "Shortcut synchronized",
     });
-    format!(
-        "{action} • {}",
-        relative_time(now_ms.saturating_sub(activity.confirmed_at.unix_millis))
-    )
+    let time = relative_time(now_ms.saturating_sub(activity.activity.confirmed_at.unix_millis));
+    match activity.account_name.as_deref() {
+        Some(account) => format!("{action} • {account} • {time}"),
+        None => format!("{action} • {time}"),
+    }
 }
 
 fn relative_time(elapsed_ms: i64) -> String {
@@ -210,16 +231,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn global_entries_name_their_source_account() {
+        let entry = RecentActivityEntry {
+            account: Some(AccountId("backups".into())),
+            account_name: Some("Backups".into()),
+            activity: RecentActivity {
+                kind: RecentActivityKind::Upload,
+                name: "draft.docx".into(),
+                size: None,
+                confirmed_at: drivesync_engine::Timestamp { unix_millis: 0 },
+            },
+        };
+        assert_eq!(
+            activity_row_subtitle(&entry, 120_000),
+            "Uploaded • Backups • 2 minutes ago"
+        );
+        assert_eq!(
+            activity_row_subtitle(&RecentActivityEntry::account(entry.activity), 120_000),
+            "Uploaded • 2 minutes ago"
+        );
+    }
+
+    #[test]
     #[ignore = "requires a GTK display"]
     fn rows_preserve_literal_names_and_clear_when_the_account_changes() {
         adw::init().unwrap();
         let history = RecentActivityList::new();
-        let entry = RecentActivity {
+        let entry = RecentActivityEntry::account(RecentActivity {
             kind: RecentActivityKind::Upload,
             name: "<draft>&.docx".into(),
             size: Some(0),
             confirmed_at: drivesync_engine::Timestamp { unix_millis: 0 },
-        };
+        });
         history.show(Some(std::slice::from_ref(&entry)), &[], 120_000);
         let row = history
             .list
