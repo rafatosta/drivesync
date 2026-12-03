@@ -512,6 +512,8 @@ mod tests {
             .launch(crate::connection::harness::Mode::Plain)
             .await;
         h.converge("a").await;
+        // Keep the deliberately divergent fixture stable across the report's independent reads.
+        h.stop("a").await;
         h.local("a").write("missing.txt", b"expected");
         let violations = h.violations("a");
         assert!(violations.iter().any(|v| v.invariant == "tree-equality"));
