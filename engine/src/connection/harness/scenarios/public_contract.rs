@@ -404,6 +404,15 @@ async fn public_audit_rejects_an_unconfirmed_effect_then_confirms_recovered_oper
     );
     h.start("a", Mode::Plain).await;
     h.wait_gate(&gate).await;
+    // Prevent recovery from confirming the applied creation before the audit samples it.
+    let remote_id = h.remote_id("a", "held.bin");
+    h.inject_for(
+        "a",
+        Endpoint::Metadata,
+        &remote_id,
+        Fault::Status(503),
+        None,
+    );
     h.wait_until("the applied upload to be persisted", |h| {
         h.inventory("a")
             .iter()
@@ -414,6 +423,13 @@ async fn public_audit_rejects_an_unconfirmed_effect_then_confirms_recovered_oper
                     crate::inventory::models::OperationState::AppliedUnconfirmed
                 )
             })
+    })
+    .await;
+    h.wait_until("recovery is deferred before the incomplete audit", |h| {
+        h.status("a").is_some_and(|status| {
+            status.state == crate::SynchronizationState::Waiting
+                && status.activity == crate::SynchronizationActivity::None
+        })
     })
     .await;
     let before = h.inventory("a");
@@ -433,7 +449,8 @@ async fn public_audit_rejects_an_unconfirmed_effect_then_confirms_recovered_oper
     assert!(!audit.initial_complete && !audit.coverage_complete);
     assert_eq!(audit.local_entries, audit.remote_entries);
     assert_eq!(audit.inventory_items, 1);
-    gate.release();
+    assert!(audit.unconfirmed_operations > 0);
+    h.clear_faults();
     h.converge("a").await;
     let audit = h
         .engine

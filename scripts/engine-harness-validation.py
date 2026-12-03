@@ -113,6 +113,7 @@ def main():
     signal.signal(signal.SIGTERM, interrupt)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--phase', choices=['repeated', 'parallelism', 'cpu-load', 'io-load', 'combined-load', 'final'], required=True)
+    parser.add_argument("--suite", action="append", choices=["regular", "extended", "complete"], help="Explicitly restrict the phase to affected suites")
     args = parser.parse_args()
     BASE.mkdir(parents=True, exist_ok=True)
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S')
@@ -134,6 +135,8 @@ def main():
         matrix=[(suite,8,reps,cpus//2 if args.phase=='combined-load' else 0,True) for suite,reps in [('regular',10),('complete',5)]]
     else:
         matrix=[('regular',8,1,0,False),('extended',8,1,0,False),('complete',1,1,0,False),('complete',8,1,0,False)]
+    if args.suite:
+        matrix = [entry for entry in matrix if entry[0] in args.suite]
     results=[]; phase_start=time.monotonic()
     for suite,threads,repetitions,workers,io in matrix:
         for repetition in range(repetitions):
