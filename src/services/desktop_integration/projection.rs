@@ -2,11 +2,11 @@
 //!
 //! This module applies field selection, privacy rules and the shared functional health
 //! classification. Engine convergence and action focus remain unchanged.
-use crate::services::sync_health::{self, SyncHealth};
 use super::contract::{
     AccountMeta, AccountSnapshot, ActionSnapshot, AttentionSnapshot, Content, ProgressSnapshot,
     StepSnapshot,
 };
+use crate::services::sync_health::{self, SyncHealth};
 use drivesync_engine::{
     sync_view::{
         AccountView, Action, ActivityState, Attention, Convergence, Coverage, Direction,

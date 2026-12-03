@@ -61,4 +61,3 @@ pub(crate) fn global(view: &EngineView) -> SyncHealth {
     }
     health
 }
-

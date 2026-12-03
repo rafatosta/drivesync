@@ -44,7 +44,10 @@ fn snapshot_variant_matches_the_declared_gvariant_model() {
         account["provider"].get::<String>().as_deref(),
         Some("google")
     );
-    assert_eq!(account["health"].get::<String>().as_deref(), Some("pending"));
+    assert_eq!(
+        account["health"].get::<String>().as_deref(),
+        Some("pending")
+    );
     assert_eq!(account["configured"].get::<bool>(), Some(true));
     assert_eq!(account["actions"].type_().as_str(), "aa{sv}");
     assert_eq!(account["attention"].type_().as_str(), "a{sv}");
