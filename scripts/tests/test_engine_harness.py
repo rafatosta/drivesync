@@ -1,6 +1,10 @@
 """Classification must fail closed when the compiled native inventory changes."""
 import importlib.util
 import pathlib
+import tempfile
+import sys
+import os
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -64,6 +68,11 @@ class OutcomeTests(unittest.TestCase):
         self.assertEqual(harness.outcome_for(101, True,
             "pending item for vanished path A; deadline expired", True), "inconclusive")
 
+    def test_oracle_from_another_issue_is_inconclusive(self):
+        for issue in ("F2", "F4", "F5"):
+            self.assertEqual(harness.outcome_for(101, True,
+                "assertion `left != right` failed: published Confirmed", True, issue), "inconclusive")
+
     def test_generic_assertion_is_inconclusive(self):
         self.assertEqual(harness.outcome_for(101, True, "assertion failed", True), "inconclusive")
 
@@ -78,6 +87,56 @@ class OutcomeTests(unittest.TestCase):
 
     def test_regular_failure_remains_a_failure(self):
         self.assertEqual(harness.outcome_for(101, True, "assertion failed", False), "failed")
+
+
+class SupervisionTests(unittest.TestCase):
+    def test_budget_respects_native_waves(self):
+        self.assertEqual(harness.execution_limit(96, 8), 7380)
+        self.assertEqual(harness.execution_limit(1, 8), 670)
+
+    def test_native_status_and_incremental_log(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = pathlib.Path(directory) / "native.log"
+            status, output, forced, _ = harness.supervise(
+                [sys.executable, "-c", "print('evidence', flush=True); raise SystemExit(101)"], 5, log)
+            self.assertEqual(status, 101)
+            self.assertEqual(log.read_text(), output)
+            self.assertIn("evidence", output)
+            self.assertFalse(forced)
+
+    def test_unrelated_process_survives_timeout(self):
+        unrelated = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        try:
+            _, _, forced, _ = harness.supervise(
+                [sys.executable, "-c", "import time; time.sleep(30)"], 0.1)
+            self.assertTrue(forced)
+            self.assertIsNone(unrelated.poll())
+        finally:
+            unrelated.terminate()
+            unrelated.wait()
+
+    def test_term_resistant_child_is_killed(self):
+        status, output, forced, elapsed = harness.supervise(
+            [sys.executable, "-c", "import signal,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); print('ready',flush=True); time.sleep(30)"], 0.3)
+        self.assertTrue(forced)
+        self.assertEqual(status, -9)
+        self.assertIn("ready", output)
+        self.assertLess(elapsed, 5)
+
+    def test_timeout_preserves_output_and_kills_descendant(self):
+        with tempfile.TemporaryDirectory() as directory:
+            pidfile = pathlib.Path(directory) / "pid"
+            code = ("import subprocess,time,pathlib; "
+                    "p=subprocess.Popen(['sleep','60']); "
+                    f"pathlib.Path({str(pidfile)!r}).write_text(str(p.pid)); "
+                    "print('before timeout',flush=True); time.sleep(60)")
+            _, output, forced, elapsed = harness.supervise([sys.executable, "-c", code], 0.3)
+            self.assertTrue(forced)
+            self.assertIn("before timeout", output)
+            self.assertLess(elapsed, 5)
+            pid = int(pidfile.read_text())
+            status = pathlib.Path(f"/proc/{pid}/stat")
+            self.assertTrue(not status.exists() or status.read_text().split()[2] == "Z")
 
 
 if __name__ == "__main__":

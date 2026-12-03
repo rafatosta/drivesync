@@ -2,6 +2,11 @@
 """Select native libtest suites; compile once before starting any child processes."""
 import argparse
 import json
+import math
+import os
+import signal
+import tempfile
+import datetime
 import pathlib
 import re
 import subprocess
@@ -41,7 +46,7 @@ def shell_status(returncode):
     return 128 - returncode if returncode < 0 else returncode
 
 
-def outcome_for(returncode, valid, output, known):
+def outcome_for(returncode, valid, output, known, issue=None):
     if not valid or returncode not in (0, 101):
         return "infrastructure_failure"
     if any(marker in output for marker in (
@@ -54,15 +59,57 @@ def outcome_for(returncode, valid, output, known):
     if returncode == 0:
         return "unexpected_pass"
     # Only a specific violated oracle is positive evidence. Timeouts never match.
-    specific = ("assertion `left != right` failed: published" in output or
-                "pending item for vanished path" in output)
+    published = "assertion `left != right` failed: published" in output
+    pending = "pending item for vanished path" in output
+    specific = ((published and issue in (None, "F1", "F3")) or
+                (pending and issue in (None, "F4")))
     uncertain = any(marker in output.lower() for marker in (
         "timed out", "timeout", "deadline", "spawn failed", "collection failed",
     ))
     return "expected_failure" if specific and not uncertain else "inconclusive"
 
 
+def execution_limit(count, threads):
+    """Allow every native scheduling wave its full scenario and shutdown budget."""
+    return math.ceil(count / threads) * 610 + 60
+
+
+def supervise(command, seconds, log_path=None):
+    """Stream output to disk and bound only this invocation's process group."""
+    started = time.monotonic()
+    forced = False
+    with (open(log_path, "w+") if log_path else tempfile.TemporaryFile(mode="w+")) as log:
+        child = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT,
+                                 start_new_session=True)
+        try:
+            child.wait(timeout=seconds)
+        except subprocess.TimeoutExpired:
+            forced = True
+        finally:
+            # Also retire descendants left behind by a normally exited parent.
+            try:
+                os.killpg(child.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                child.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                pass
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            child.wait()
+        log.flush()
+        log.seek(0)
+        output = log.read()
+    return child.returncode, output, forced, time.monotonic() - started
+
+
 def main():
+    def interrupt(*_):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, interrupt)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["list", "regular", "extended", "complete", "known", "scenario"])
     parser.add_argument("selection", nargs="?", help="F1–F5 for known; exact full name or unique substring for scenario")
@@ -102,7 +149,7 @@ def main():
             selected = {name for name in selected if name.endswith("::" + ISSUES[args.selection])}
     if not selected:
         raise RuntimeError("Refusing a zero-test execution")
-    # libtest schedules concurrency and supervises scenarios. This wrapper only selects names.
+    # Native libtest remains responsible for scheduling scenarios.
     if args.mode == "known":
         groups = [[name] for issue in ISSUES.values() for name in selected if name.endswith("::" + issue)]
     else:
@@ -115,22 +162,27 @@ def main():
         command = [binary, *names, "--exact", f"--test-threads={args.threads}"]
         if args.mode == "known":
             command.append("--ignored")
-        started = time.monotonic()
-        run = subprocess.run(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        seconds = time.monotonic() - started
-        print(run.stdout, end="", flush=True)
-        counts = re.findall(r"test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored", run.stdout)
+        limit = execution_limit(len(names), args.threads)
+        timestamp = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        returncode, output, forced, seconds = supervise(
+            command, limit, args.output.with_suffix(f".{index}.log") if args.output else None)
+        print(output, end="", flush=True)
+        counts = re.findall(r"test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored", output)
         valid = len(counts) == 1 and sum(map(int, counts[0][:2])) == len(names) and counts[0][2] == "0"
-        outcome = outcome_for(run.returncode, valid, run.stdout, args.mode == "known")
-        if run.returncode or not valid or args.mode == "known":
-            exit_code = shell_status(run.returncode) or 1
-        result = {"tests": names, "seconds": round(seconds, 3), "returncode": run.returncode, "outcome": outcome}
+        issue = (next(issue for issue, name in ISSUES.items() if names[0].endswith("::" + name))
+                 if args.mode == "known" else None)
+        outcome = outcome_for(returncode, valid, output, args.mode == "known", issue)
+        if forced:
+            outcome = "external_timeout"
+        if forced or returncode or not valid or args.mode == "known":
+            exit_code = 124 if forced else (shell_status(returncode) or 1)
+        result = {"tests": names, "seconds": round(seconds, 3), "returncode": returncode, "outcome": outcome, "external_timeout": forced, "limit_seconds": limit,
+                  "started_utc": timestamp, "counts": list(map(int, counts[0])) if valid else None}
         if args.mode == "known":
-            result["issue"] = next(issue for issue, name in ISSUES.items() if names[0].endswith("::" + name))
+            result["issue"] = issue
         results.append(result)
         print(json.dumps(result), flush=True)
         if args.output:
-            args.output.with_suffix(f".{index}.log").write_text(run.stdout)
             args.output.write_text(json.dumps({"build_seconds": round(build_seconds, 3), "threads": args.threads, "results": results}, indent=2) + "\n")
     return exit_code
 
@@ -138,6 +190,9 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
+    except KeyboardInterrupt:
+        print("Harness suite interrupted; owned process group terminated; native logs preserved", file=sys.stderr)
+        sys.exit(130)
     except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
         print(f"Harness suite infrastructure failure: {error}", file=sys.stderr)
         sys.exit(2)
