@@ -219,6 +219,7 @@ pub(crate) async fn run_isolated_trash_test(
         "child initialization; completion not yet observed",
     );
     let mut child = Command::new(std::env::current_exe().expect("test executable path"))
+        .arg("--include-ignored")
         .arg("--exact")
         .arg(filter)
         .arg("--format=terse")
@@ -299,6 +300,7 @@ pub(crate) async fn run_parallel_isolated_trash_tests(test_name: &'static str) {
         environments.push(environment);
         children.push(
             Command::new(&executable)
+                .arg("--include-ignored")
                 .arg("--exact")
                 .arg(filter)
                 .arg("--format=terse")

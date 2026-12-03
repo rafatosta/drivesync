@@ -20,7 +20,7 @@ fn named(h: &Harness, label: &str, name: &str) -> usize {
 }
 
 #[tokio::test]
-async fn a_failed_download_leaves_no_partial_file_and_is_retried() {
+async fn a_failed_download_leaves_no_partial_file_and_is_retried_suite_regular() {
     let content = bytes(1, 90_000);
     let h = Scenario::new("download-fails")
         .account("a", Seed::new().remote_file("big.bin", &content))
@@ -46,7 +46,7 @@ async fn a_failed_download_leaves_no_partial_file_and_is_retried() {
 }
 
 #[tokio::test]
-async fn a_truncated_download_is_never_published() {
+async fn a_truncated_download_is_never_published_suite_regular() {
     let content = bytes(2, 90_000);
     let mut h = Scenario::new("download-truncated")
         .account("a", Seed::new().remote_file("big.bin", &content))
@@ -66,7 +66,7 @@ async fn a_truncated_download_is_never_published() {
 }
 
 #[tokio::test]
-async fn a_failed_upload_is_retried_without_duplicating_the_remote_item() {
+async fn a_failed_upload_is_retried_without_duplicating_the_remote_item_suite_regular() {
     let content = bytes(3, 90_000);
     let mut h = Scenario::new("upload-fails")
         .account("a", Seed::new().local_file("up.bin", &content))
@@ -93,7 +93,7 @@ async fn a_failed_upload_is_retried_without_duplicating_the_remote_item() {
 }
 
 #[tokio::test]
-async fn a_provider_outage_defers_work_and_resumes_after_recovery() {
+async fn a_provider_outage_defers_work_and_resumes_after_recovery_suite_extended() {
     let mut h = Scenario::new("outage")
         .account("a", Seed::new().remote_file("base.txt", b"base"))
         .prepare()
@@ -138,7 +138,7 @@ async fn a_provider_outage_defers_work_and_resumes_after_recovery() {
 }
 
 #[tokio::test]
-async fn a_lost_upload_response_is_reconciled_without_duplicates() {
+async fn a_lost_upload_response_is_reconciled_without_duplicates_suite_extended() {
     let content = bytes(4, 90_000);
     let mut h = Scenario::new("lost-response")
         .account("a", Seed::new().local_file("lost.bin", &content))
@@ -160,7 +160,7 @@ async fn a_lost_upload_response_is_reconciled_without_duplicates() {
 }
 
 #[tokio::test]
-async fn restart_after_an_unconfirmed_effect_recovers_without_replay() {
+async fn restart_after_an_unconfirmed_effect_recovers_without_replay_suite_extended() {
     let content = bytes(5, 90_000);
     let mut h = Scenario::new("restart-unconfirmed")
         .account("a", Seed::new().local_file("r.bin", &content))
@@ -179,7 +179,7 @@ async fn restart_after_an_unconfirmed_effect_recovers_without_replay() {
 }
 
 #[tokio::test]
-async fn a_crash_during_an_upload_resumes_without_duplicates() {
+async fn a_crash_during_an_upload_resumes_without_duplicates_suite_extended() {
     let content = bytes(6, 600_000);
     let mut h = Scenario::new("crash-upload")
         .account("a", Seed::new().local_file("c.bin", &content))
@@ -205,7 +205,7 @@ async fn a_crash_during_an_upload_resumes_without_duplicates() {
 }
 
 #[tokio::test]
-async fn a_crash_during_a_download_never_leaves_a_corrupt_file() {
+async fn a_crash_during_a_download_never_leaves_a_corrupt_file_suite_extended() {
     let content = bytes(7, 600_000);
     let mut h = Scenario::new("crash-download")
         .account("a", Seed::new().remote_file("d.bin", &content))
@@ -225,7 +225,8 @@ async fn a_crash_during_a_download_never_leaves_a_corrupt_file() {
 }
 
 #[tokio::test]
-async fn a_failing_item_does_not_block_independent_items_and_recovers_when_the_fault_clears() {
+async fn a_failing_item_does_not_block_independent_items_and_recovers_when_the_fault_clears_suite_extended(
+) {
     let (good, bad) = (bytes(8, 5_000), bytes(9, 90_000));
     let mut h = Scenario::new("one-bad-item")
         .account(
@@ -260,7 +261,7 @@ async fn a_failing_item_does_not_block_independent_items_and_recovers_when_the_f
 }
 
 #[tokio::test]
-async fn a_slow_provider_delays_but_never_corrupts() {
+async fn a_slow_provider_delays_but_never_corrupts_suite_regular() {
     let (down, up) = (bytes(10, 90_000), bytes(11, 90_000));
     let mut h = Scenario::new("slow")
         .account(
@@ -286,7 +287,7 @@ async fn a_slow_provider_delays_but_never_corrupts() {
 /// Current behavior (known issue F5): a request lost before the provider applied it leaves the
 /// upload unconfirmed. The Engine neither replays it nor loses data, and surfaces the blocker.
 #[tokio::test]
-async fn a_lost_upload_start_is_held_for_recovery_and_never_replayed() {
+async fn a_lost_upload_start_is_held_for_recovery_and_never_replayed_suite_extended() {
     let content = bytes(12, 90_000);
     let mut h = Scenario::new("lost-request")
         .account("a", Seed::new().local_file("lost.bin", &content))

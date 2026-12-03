@@ -23,7 +23,7 @@ async fn assert_held(h: &Harness) {
 }
 
 #[tokio::test]
-async fn same_file_modified_on_both_sides_keeps_both_versions() {
+async fn same_file_modified_on_both_sides_keeps_both_versions_suite_regular() {
     let h = Scenario::new("both-modified")
         .account("a", Seed::new().local_file("f.txt", b"base"))
         .launch(Mode::Plain)
@@ -45,11 +45,11 @@ async fn same_file_modified_on_both_sides_keeps_both_versions() {
 }
 
 #[tokio::test]
-async fn local_trash_versus_remote_modification_keeps_the_remote_edit() {
+async fn local_trash_versus_remote_modification_keeps_the_remote_edit_suite_regular() {
     super::super::run_isolated_trash_test(
         concat!(
             module_path!(),
-            "::local_trash_versus_remote_modification_keeps_the_remote_edit"
+            "::local_trash_versus_remote_modification_keeps_the_remote_edit_suite_regular"
         ),
         async {
             let h = Scenario::new("trash-vs-modify")
@@ -79,7 +79,7 @@ async fn local_trash_versus_remote_modification_keeps_the_remote_edit() {
 }
 
 #[tokio::test]
-async fn local_modification_versus_remote_trash_keeps_the_local_edit() {
+async fn local_modification_versus_remote_trash_keeps_the_local_edit_suite_regular() {
     let h = Scenario::new("modify-vs-trash")
         .account("a", Seed::new().local_file("f.txt", b"base"))
         .launch(Mode::TrashPropagation)
@@ -104,7 +104,7 @@ async fn local_modification_versus_remote_trash_keeps_the_local_edit() {
 }
 
 #[tokio::test]
-async fn name_collision_between_new_items_keeps_both_after_convergence() {
+async fn name_collision_between_new_items_keeps_both_after_convergence_suite_regular() {
     let h = Scenario::new("collision-later")
         .account("a", Seed::new().local_file("base.txt", b"base"))
         .launch(Mode::Plain)
@@ -128,7 +128,7 @@ async fn name_collision_between_new_items_keeps_both_after_convergence() {
 }
 
 #[tokio::test]
-async fn name_collision_at_initial_synchronization_keeps_both() {
+async fn name_collision_at_initial_synchronization_keeps_both_suite_regular() {
     let h = Scenario::new("collision-initial")
         .account(
             "a",
@@ -146,7 +146,7 @@ async fn name_collision_at_initial_synchronization_keeps_both() {
 }
 
 #[tokio::test]
-async fn duplicate_remote_names_are_not_projected_locally_and_are_reported() {
+async fn duplicate_remote_names_are_not_projected_locally_and_are_reported_suite_regular() {
     let h = Scenario::new("duplicates")
         .account(
             "a",
@@ -185,7 +185,7 @@ async fn duplicate_remote_names_are_not_projected_locally_and_are_reported() {
 }
 
 #[tokio::test]
-async fn a_duplicate_created_after_convergence_leaves_the_original_untouched() {
+async fn a_duplicate_created_after_convergence_leaves_the_original_untouched_suite_regular() {
     let h = Scenario::new("duplicate-later")
         .account("a", Seed::new().remote_file("dup.txt", b"first"))
         .launch(Mode::Plain)
@@ -211,7 +211,7 @@ async fn a_duplicate_created_after_convergence_leaves_the_original_untouched() {
 }
 
 #[tokio::test]
-async fn local_directory_rename_and_remote_addition_inside_merge() {
+async fn local_directory_rename_and_remote_addition_inside_merge_suite_extended() {
     let h = Scenario::new("dir-rename-vs-add")
         .account("a", Seed::new().local_file("A/one.txt", b"1"))
         .launch(Mode::Plain)
@@ -233,7 +233,7 @@ async fn local_directory_rename_and_remote_addition_inside_merge() {
 }
 
 #[tokio::test]
-async fn remote_directory_rename_and_local_addition_inside_merge() {
+async fn remote_directory_rename_and_local_addition_inside_merge_suite_extended() {
     let h = Scenario::new("remote-dir-rename-vs-add")
         .account("a", Seed::new().local_file("A/one.txt", b"1"))
         .launch(Mode::Plain)
@@ -255,7 +255,8 @@ async fn remote_directory_rename_and_local_addition_inside_merge() {
 }
 
 #[tokio::test]
-async fn held_old_remote_snapshot_interleaves_with_local_addition_and_remote_rename() {
+async fn held_old_remote_snapshot_interleaves_with_local_addition_and_remote_rename_suite_extended()
+{
     let h = Scenario::new("held-old-snapshot-rename-add")
         .account("a", Seed::new().local_file("A/one.txt", b"1"))
         .launch(Mode::Plain)
@@ -301,7 +302,7 @@ async fn held_old_remote_snapshot_interleaves_with_local_addition_and_remote_ren
 }
 
 #[tokio::test]
-async fn a_directory_moved_to_different_parents_on_each_side_is_held_back() {
+async fn a_directory_moved_to_different_parents_on_each_side_is_held_back_suite_extended() {
     let h = Scenario::new("dir-moves")
         .account(
             "a",
@@ -329,7 +330,7 @@ async fn a_directory_moved_to_different_parents_on_each_side_is_held_back() {
 }
 
 #[tokio::test]
-async fn a_local_edit_of_a_read_only_remote_file_is_kept_and_not_uploaded() {
+async fn a_local_edit_of_a_read_only_remote_file_is_kept_and_not_uploaded_suite_regular() {
     let h = Scenario::new("read-only")
         .account("a", Seed::new().remote_file("ro.txt", b"original"))
         .launch(Mode::Plain)

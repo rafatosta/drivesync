@@ -425,14 +425,14 @@ mod tests {
     use crate::connection::harness::{Scenario, Seed};
 
     #[test]
-    fn classification_does_not_infer_known_engine_defects() {
+    fn classification_does_not_infer_known_engine_defects_suite_regular() {
         assert_eq!(classify("F1-like symptom"), "undetermined cause");
         assert_eq!(classify("invariants violated for a"), "invariant violation");
         assert_eq!(classify("individual condition timeout"), "timeout");
     }
 
     #[tokio::test]
-    async fn direct_assertion_preserves_artifacts_and_original_panic() {
+    async fn direct_assertion_preserves_artifacts_and_original_panic_suite_regular() {
         let h = Scenario::new("diagnostic-assertion").prepare().await;
         let path = h.directory.clone();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -447,7 +447,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn parallel_reports_are_isolated_and_success_is_cleaned() {
+    async fn parallel_reports_are_isolated_and_success_is_cleaned_suite_regular() {
         let (a, b) = tokio::join!(
             Scenario::new("diagnostic-parallel").prepare(),
             Scenario::new("diagnostic-parallel").prepare()
@@ -473,7 +473,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn collection_failure_preserves_original_reason() {
+    async fn collection_failure_preserves_original_reason_suite_regular() {
         let h = Scenario::new("diagnostic-write-failure").prepare().await;
         std::fs::write(h.directory.join("diagnostics"), b"blocks directory").unwrap();
         assert!(!persist(&h, "original failure"));
@@ -486,7 +486,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn active_barrier_is_recorded_before_cleanup() {
+    async fn active_barrier_is_recorded_before_cleanup_suite_regular() {
         let h = Scenario::new("diagnostic-barrier")
             .account("a", Seed::new())
             .prepare()
@@ -506,7 +506,7 @@ mod tests {
         h.finish().await;
     }
     #[tokio::test]
-    async fn invariant_report_contains_real_material_difference() {
+    async fn invariant_report_contains_real_material_difference_suite_regular() {
         let h = Scenario::new("diagnostic-invariant")
             .account("a", Seed::new())
             .launch(crate::connection::harness::Mode::Plain)
@@ -523,7 +523,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn applied_unconfirmed_effect_and_fault_are_reported() {
+    async fn applied_unconfirmed_effect_and_fault_are_reported_suite_regular() {
         use crate::connection::harness::{Endpoint, Fault, Mode};
         let mut h = Scenario::new("diagnostic-unconfirmed")
             .account("a", Seed::new().local_file("upload.txt", b"payload"))
@@ -561,7 +561,7 @@ mod tests {
         h.finish().await;
     }
     #[tokio::test]
-    async fn expired_condition_produces_timeout_evidence() {
+    async fn expired_condition_produces_timeout_evidence_suite_regular() {
         let h = Scenario::new("diagnostic-timeout")
             .with_timeout(std::time::Duration::from_millis(80))
             .prepare()
@@ -579,7 +579,7 @@ mod tests {
         std::fs::remove_dir_all(path).unwrap();
     }
     #[tokio::test]
-    async fn provider_headers_payloads_and_query_values_are_not_artifacts() {
+    async fn provider_headers_payloads_and_query_values_are_not_artifacts_suite_regular() {
         let h = Scenario::new("diagnostic-secrets")
             .account("a", Seed::new())
             .prepare()
@@ -608,7 +608,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn supervisor_partial_report_exists_without_a_child_engine() {
+    async fn supervisor_partial_report_exists_without_a_child_engine_suite_regular() {
         let h = Scenario::new("diagnostic-supervisor").prepare().await;
         crate::connection::harness::child_diagnostic(
             &h.directory,
@@ -621,7 +621,7 @@ mod tests {
         h.finish().await;
     }
     #[tokio::test]
-    async fn remote_read_observations_are_not_reported_as_mutations() {
+    async fn remote_read_observations_are_not_reported_as_mutations_suite_regular() {
         let h = Scenario::new("diagnostic-remote-read")
             .account("a", Seed::new().remote_file("base.txt", b"base"))
             .prepare()

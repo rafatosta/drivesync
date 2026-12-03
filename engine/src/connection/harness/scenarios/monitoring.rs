@@ -8,7 +8,7 @@ use drive::Mutation;
 const QUIET_CYCLES: usize = 4;
 
 #[tokio::test]
-async fn converged_state_stays_quiet_across_monitoring_cycles() {
+async fn converged_state_stays_quiet_across_monitoring_cycles_suite_regular() {
     let h = Scenario::new("quiet")
         .account(
             "a",
@@ -32,7 +32,7 @@ async fn converged_state_stays_quiet_across_monitoring_cycles() {
 }
 
 #[tokio::test]
-async fn converged_state_stays_quiet_across_autonomous_provider_polls() {
+async fn converged_state_stays_quiet_across_autonomous_provider_polls_suite_extended() {
     let h = Scenario::new("autonomous-quiet")
         .account("a", Seed::new().remote_file("kept.txt", b"stable"))
         .launch(Mode::Plain)
@@ -82,7 +82,7 @@ async fn converged_state_stays_quiet_across_autonomous_provider_polls() {
 }
 
 #[tokio::test]
-async fn remote_creation_and_modification_are_detected_without_refresh() {
+async fn remote_creation_and_modification_are_detected_without_refresh_suite_extended() {
     let h = Scenario::new("autonomous-create-modify")
         .account("a", Seed::new().remote_file("base.txt", b"v1"))
         .launch(Mode::Plain)
@@ -113,7 +113,8 @@ async fn remote_creation_and_modification_are_detected_without_refresh() {
 }
 
 #[tokio::test]
-async fn changes_request_started_before_remote_edit_does_not_satisfy_autonomous_wait() {
+async fn changes_request_started_before_remote_edit_does_not_satisfy_autonomous_wait_suite_extended(
+) {
     let h = Scenario::new("autonomous-causal-poll")
         .account("a", Seed::new().remote_file("base.txt", b"v1"))
         .launch(Mode::Plain)
@@ -137,7 +138,7 @@ async fn changes_request_started_before_remote_edit_does_not_satisfy_autonomous_
 }
 
 #[tokio::test]
-async fn remote_rename_and_move_preserve_local_identity_without_content_transfer() {
+async fn remote_rename_and_move_preserve_local_identity_without_content_transfer_suite_extended() {
     let h = Scenario::new("autonomous-rename-move")
         .account(
             "a",
@@ -168,7 +169,7 @@ async fn remote_rename_and_move_preserve_local_identity_without_content_transfer
 }
 
 #[tokio::test]
-async fn remote_change_burst_converges_to_the_explicit_final_state_autonomously() {
+async fn remote_change_burst_converges_to_the_explicit_final_state_autonomously_suite_extended() {
     let h = Scenario::new("autonomous-remote-burst")
         .account(
             "a",
@@ -202,11 +203,11 @@ async fn remote_change_burst_converges_to_the_explicit_final_state_autonomously(
 }
 
 #[tokio::test]
-async fn remote_trash_is_detected_autonomously_and_keeps_a_recovery_copy() {
+async fn remote_trash_is_detected_autonomously_and_keeps_a_recovery_copy_suite_extended() {
     super::super::run_isolated_trash_test(
         concat!(
             module_path!(),
-            "::remote_trash_is_detected_autonomously_and_keeps_a_recovery_copy"
+            "::remote_trash_is_detected_autonomously_and_keeps_a_recovery_copy_suite_extended"
         ),
         async {
             let content = bytes(31, 8_000);
@@ -238,7 +239,7 @@ async fn remote_trash_is_detected_autonomously_and_keeps_a_recovery_copy() {
 }
 
 #[tokio::test]
-async fn remote_change_during_outage_is_found_after_autonomous_recovery() {
+async fn remote_change_during_outage_is_found_after_autonomous_recovery_suite_extended() {
     let h = Scenario::new("autonomous-outage-recovery")
         .account("a", Seed::new().remote_file("base.txt", b"base"))
         .launch(Mode::Plain)
@@ -261,7 +262,7 @@ async fn remote_change_during_outage_is_found_after_autonomous_recovery() {
 }
 
 #[tokio::test]
-async fn simultaneous_accounts_monitor_remotely_and_recover_independently() {
+async fn simultaneous_accounts_monitor_remotely_and_recover_independently_suite_extended() {
     let h = Scenario::new("autonomous-multi-account")
         .account("a", Seed::new().remote_file("a.txt", b"a0"))
         .account("b", Seed::new().remote_file("b.txt", b"b0"))
@@ -302,7 +303,7 @@ async fn simultaneous_accounts_monitor_remotely_and_recover_independently() {
 }
 
 #[tokio::test]
-async fn a_change_after_convergence_is_detected_and_converges_again() {
+async fn a_change_after_convergence_is_detected_and_converges_again_suite_regular() {
     let h = Scenario::new("after-convergence")
         .account("a", Seed::new().remote_file("base.txt", b"base"))
         .launch(Mode::Plain)
@@ -334,7 +335,7 @@ async fn a_change_after_convergence_is_detected_and_converges_again() {
 }
 
 #[tokio::test]
-async fn downloads_do_not_trigger_uploads_or_further_remote_writes() {
+async fn downloads_do_not_trigger_uploads_or_further_remote_writes_suite_regular() {
     let h = Scenario::new("no-echo-down")
         .account(
             "a",
@@ -359,7 +360,7 @@ async fn downloads_do_not_trigger_uploads_or_further_remote_writes() {
 }
 
 #[tokio::test]
-async fn uploads_do_not_trigger_downloads_or_rewrites() {
+async fn uploads_do_not_trigger_downloads_or_rewrites_suite_regular() {
     let h = Scenario::new("no-echo-up")
         .account(
             "a",
@@ -392,7 +393,7 @@ async fn uploads_do_not_trigger_downloads_or_rewrites() {
 }
 
 #[tokio::test]
-async fn bursts_of_local_events_are_debounced_into_few_effects() {
+async fn bursts_of_local_events_are_debounced_into_few_effects_suite_extended() {
     let h = Scenario::new("local-burst")
         .account("a", Seed::new().local_file("hot.txt", b"v0"))
         .launch(Mode::Plain)
@@ -444,7 +445,7 @@ async fn bursts_of_local_events_are_debounced_into_few_effects() {
 }
 
 #[tokio::test]
-async fn bursts_of_remote_events_converge_without_duplicate_transfers() {
+async fn bursts_of_remote_events_converge_without_duplicate_transfers_suite_extended() {
     let h = Scenario::new("remote-burst")
         .account("a", Seed::new().remote_file("hot.txt", b"v0"))
         .launch(Mode::Plain)
@@ -492,7 +493,7 @@ async fn bursts_of_remote_events_converge_without_duplicate_transfers() {
 }
 
 #[tokio::test]
-async fn an_editor_style_atomic_save_updates_the_same_remote_item() {
+async fn an_editor_style_atomic_save_updates_the_same_remote_item_suite_regular() {
     let h = Scenario::new("atomic-save")
         .account("a", Seed::new().local_file("doc.txt", b"v1"))
         .launch(Mode::Plain)
@@ -514,7 +515,7 @@ async fn an_editor_style_atomic_save_updates_the_same_remote_item() {
 }
 
 #[tokio::test]
-async fn appending_to_a_file_is_detected_as_a_modification() {
+async fn appending_to_a_file_is_detected_as_a_modification_suite_regular() {
     let h = Scenario::new("append")
         .account("a", Seed::new().local_file("log.txt", b"line 1\n"))
         .launch(Mode::Plain)

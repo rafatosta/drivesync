@@ -5,7 +5,7 @@ use crate::sync_view::{
 };
 
 #[tokio::test]
-async fn empty_and_configured_unstarted_engine_publish_inactive_roster() {
+async fn empty_and_configured_unstarted_engine_publish_inactive_roster_suite_regular() {
     let empty = Scenario::new("public-empty").prepare().await;
     let view = empty.engine.synchronization_view();
     assert!(view.accounts.is_empty());
@@ -34,7 +34,7 @@ async fn empty_and_configured_unstarted_engine_publish_inactive_roster() {
 }
 
 #[tokio::test]
-async fn public_subscriptions_follow_start_convergence_stop_and_restart() {
+async fn public_subscriptions_follow_start_convergence_stop_and_restart_suite_regular() {
     let mut h = Scenario::new("public-subscriptions")
         .account(
             "a",
@@ -101,7 +101,8 @@ async fn public_subscriptions_follow_start_convergence_stop_and_restart() {
 }
 
 #[tokio::test]
-async fn public_latest_value_subscriptions_are_independent_and_survive_unobserved_work() {
+async fn public_latest_value_subscriptions_are_independent_and_survive_unobserved_work_suite_extended(
+) {
     let mut h = Scenario::new("public-subscription-fanout")
         .account("a", Seed::new().local_file("base.txt", b"base"))
         .prepare()
@@ -155,7 +156,7 @@ async fn public_latest_value_subscriptions_are_independent_and_survive_unobserve
 }
 
 #[tokio::test]
-async fn public_audit_agrees_with_material_and_inventory_after_convergence() {
+async fn public_audit_agrees_with_material_and_inventory_after_convergence_suite_regular() {
     let contents = vec![9; 73_000];
     let h = Scenario::new("public-audit")
         .account("a", Seed::new().local_file("audited.bin", &contents))
@@ -184,7 +185,8 @@ async fn public_audit_agrees_with_material_and_inventory_after_convergence() {
 }
 
 #[tokio::test]
-async fn public_audit_reports_provider_outage_and_recovers_after_availability_returns() {
+async fn public_audit_reports_provider_outage_and_recovers_after_availability_returns_suite_extended(
+) {
     let h = Scenario::new("public-audit-outage")
         .account("a", Seed::new().remote_file("known.txt", b"known"))
         .launch(Mode::Plain)
@@ -221,7 +223,7 @@ async fn public_audit_reports_provider_outage_and_recovers_after_availability_re
 }
 
 #[tokio::test]
-async fn public_operation_view_scopes_a_held_upload_and_exposes_stage_progress() {
+async fn public_operation_view_scopes_a_held_upload_and_exposes_stage_progress_suite_regular() {
     let mut h = Scenario::new("public-operation")
         .account("a", Seed::new().local_file("large.bin", &vec![5; 350_000]))
         .prepare()
@@ -336,7 +338,7 @@ async fn public_operation_view_scopes_a_held_upload_and_exposes_stage_progress()
 }
 
 #[tokio::test]
-async fn public_operation_view_scopes_a_held_download_and_confirms_received_bytes() {
+async fn public_operation_view_scopes_a_held_download_and_confirms_received_bytes_suite_regular() {
     let contents = vec![17; 350_000];
     let mut h = Scenario::new("public-download")
         .account("a", Seed::new().remote_file("large.bin", &contents))
@@ -385,7 +387,8 @@ async fn public_operation_view_scopes_a_held_download_and_confirms_received_byte
 }
 
 #[tokio::test]
-async fn public_audit_rejects_an_unconfirmed_effect_then_confirms_recovered_operation() {
+async fn public_audit_rejects_an_unconfirmed_effect_then_confirms_recovered_operation_suite_extended(
+) {
     let contents = vec![23; 90_000];
     let mut h = Scenario::new("public-audit-unconfirmed")
         .account("a", Seed::new().local_file("held.bin", &contents))

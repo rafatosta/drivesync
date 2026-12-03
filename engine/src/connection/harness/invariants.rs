@@ -512,7 +512,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn temporal_recollection_detects_change_and_preserves_first_violation() {
+    async fn temporal_recollection_detects_change_and_preserves_first_violation_suite_regular() {
         use crate::connection::harness::{Mode, Scenario, Seed};
         let h = Scenario::new("diagnostic-race")
             .account("a", Seed::new())
@@ -537,7 +537,7 @@ mod tests {
     }
 
     #[test]
-    fn earlier_unresolved_operation_is_not_hidden_by_a_later_confirmation() {
+    fn earlier_unresolved_operation_is_not_hidden_by_a_later_confirmation_suite_regular() {
         let active = operation(OperationState::Running, 1, "active");
         let confirmed = operation(OperationState::Confirmed, 2, "confirmed");
         let item = snapshot(vec![active, confirmed]);
@@ -545,14 +545,14 @@ mod tests {
     }
 
     #[test]
-    fn failed_history_is_terminal_when_a_later_operation_is_confirmed() {
+    fn failed_history_is_terminal_when_a_later_operation_is_confirmed_suite_regular() {
         let failed = operation(OperationState::Failed, 1, "failed");
         let confirmed = operation(OperationState::Confirmed, 2, "confirmed");
         assert!(unfinished(&snapshot(vec![failed, confirmed])).is_none());
     }
 
     #[test]
-    fn active_transfer_stage_is_distinguished_from_an_abandoned_stage() {
+    fn active_transfer_stage_is_distinguished_from_an_abandoned_stage_suite_regular() {
         let artifact = artifact("dir/.drivesync-transfer-active", identity(1, 10), b"new");
         let active = owner(
             OperationState::Running,
@@ -571,7 +571,8 @@ mod tests {
     }
 
     #[test]
-    fn confirmed_replacement_retention_requires_matching_prior_content_and_stage_checkpoint() {
+    fn confirmed_replacement_retention_requires_matching_prior_content_and_stage_checkpoint_suite_regular(
+    ) {
         let artifact = artifact(".drivesync-transfer-update", identity(1, 10), b"old");
         let retained = owner(
             OperationState::Confirmed,
@@ -603,7 +604,7 @@ mod tests {
     }
 
     #[test]
-    fn non_update_operation_cannot_own_a_retained_replacement() {
+    fn non_update_operation_cannot_own_a_retained_replacement_suite_regular() {
         let artifact = artifact(".drivesync-transfer-update", identity(1, 10), b"old");
         let not_a_replacement = owner(
             OperationState::Confirmed,
@@ -618,7 +619,7 @@ mod tests {
     }
 
     #[test]
-    fn equal_material_trees_with_a_missing_expected_file_are_rejected() {
+    fn equal_material_trees_with_a_missing_expected_file_are_rejected_suite_regular() {
         let actual = Vec::<Entry>::new();
         let expected = vec![Entry {
             path: "expected.txt".into(),

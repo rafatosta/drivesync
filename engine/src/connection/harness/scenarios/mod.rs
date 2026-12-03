@@ -23,16 +23,16 @@ pub(super) fn bytes(seed: u8, len: usize) -> Vec<u8> {
 
 /// Two independent Engine processes trash the same relative filename concurrently.
 #[tokio::test]
-async fn concurrent_trash_scenarios_keep_files_and_metadata_separate() {
+async fn concurrent_trash_scenarios_keep_files_and_metadata_separate_suite_extended() {
     super::run_parallel_isolated_trash_tests(concat!(
         module_path!(),
-        "::bidirectional::remote_trash_moves_the_local_file_to_recoverable_trash"
+        "::bidirectional::remote_trash_moves_the_local_file_to_recoverable_trash_suite_regular"
     ))
     .await;
 }
 
 #[tokio::test]
-async fn scenario_condition_wait_is_bounded_by_global_deadline() {
+async fn scenario_condition_wait_is_bounded_by_global_deadline_suite_regular() {
     let h = super::Scenario::new("deadline-never-condition")
         .with_timeout(std::time::Duration::from_millis(40))
         .prepare()
@@ -44,7 +44,7 @@ async fn scenario_condition_wait_is_bounded_by_global_deadline() {
 }
 
 #[tokio::test]
-async fn later_wait_cannot_extend_an_expired_scenario_deadline() {
+async fn later_wait_cannot_extend_an_expired_scenario_deadline_suite_regular() {
     let h = super::Scenario::new("deadline-sequential-waits")
         .with_timeout(std::time::Duration::from_millis(50))
         .prepare()
@@ -57,7 +57,7 @@ async fn later_wait_cannot_extend_an_expired_scenario_deadline() {
 }
 
 #[tokio::test]
-async fn scenario_deadlines_are_independent() {
+async fn scenario_deadlines_are_independent_suite_regular() {
     let short =
         super::Scenario::new("deadline-short").with_timeout(std::time::Duration::from_millis(80));
     let long =
@@ -68,7 +68,7 @@ async fn scenario_deadlines_are_independent() {
 }
 
 #[tokio::test]
-async fn child_supervisor_kills_and_reaps_a_stuck_process() {
+async fn child_supervisor_kills_and_reaps_a_stuck_process_suite_regular() {
     let mut child = std::process::Command::new("sh")
         .args(["-c", "sleep 30"])
         .spawn()
@@ -83,7 +83,7 @@ async fn child_supervisor_kills_and_reaps_a_stuck_process() {
 }
 
 #[test]
-fn isolated_child_check_rejects_zero_tests() {
+fn isolated_child_check_rejects_zero_tests_suite_regular() {
     assert!(std::panic::catch_unwind(|| {
         super::assert_child_ran_test("running 0 tests\ntest result: ok. 0 passed", "missing")
     })

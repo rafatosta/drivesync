@@ -11,7 +11,7 @@ async fn established(seed: Seed, mode: Mode) -> Harness {
 }
 
 #[tokio::test]
-async fn local_creation_reaches_the_remote() {
+async fn local_creation_reaches_the_remote_suite_regular() {
     let h = established(Seed::new().remote_file("base.txt", b"base"), Mode::Plain).await;
     h.note("local: create dir/new.txt");
     h.local("a").write("dir/new.txt", b"created locally");
@@ -24,7 +24,7 @@ async fn local_creation_reaches_the_remote() {
 }
 
 #[tokio::test]
-async fn remote_creation_reaches_the_local_tree() {
+async fn remote_creation_reaches_the_local_tree_suite_regular() {
     let h = established(Seed::new().local_file("base.txt", b"base"), Mode::Plain).await;
     h.note("remote: create dir/new.txt");
     let dir = h.remote("a").create_folder(&h.remote_root("a"), "dir");
@@ -36,7 +36,7 @@ async fn remote_creation_reaches_the_local_tree() {
 }
 
 #[tokio::test]
-async fn local_modification_reaches_the_remote_as_the_same_item() {
+async fn local_modification_reaches_the_remote_as_the_same_item_suite_regular() {
     let h = established(Seed::new().local_file("doc.txt", b"v1"), Mode::Plain).await;
     let id = h.remote_id("a", "doc.txt");
     let new = bytes(7, 300_000);
@@ -53,7 +53,7 @@ async fn local_modification_reaches_the_remote_as_the_same_item() {
 }
 
 #[tokio::test]
-async fn remote_modification_reaches_the_local_file_in_place() {
+async fn remote_modification_reaches_the_local_file_in_place_suite_regular() {
     let h = established(Seed::new().remote_file("doc.txt", b"v1"), Mode::Plain).await;
     let id = h.remote_id("a", "doc.txt");
     h.note("remote: modify doc.txt");
@@ -70,7 +70,7 @@ async fn remote_modification_reaches_the_local_file_in_place() {
 }
 
 #[tokio::test]
-async fn local_rename_preserves_remote_identity() {
+async fn local_rename_preserves_remote_identity_suite_regular() {
     let h = established(Seed::new().local_file("old.txt", b"content"), Mode::Plain).await;
     let id = h.remote_id("a", "old.txt");
     h.note("local: rename old.txt -> new.txt");
@@ -86,7 +86,7 @@ async fn local_rename_preserves_remote_identity() {
 }
 
 #[tokio::test]
-async fn remote_rename_preserves_local_identity() {
+async fn remote_rename_preserves_local_identity_suite_regular() {
     let h = established(Seed::new().remote_file("old.txt", b"content"), Mode::Plain).await;
     let inode = h.local("a").inode("old.txt");
     h.note("remote: rename old.txt -> new.txt");
@@ -103,7 +103,7 @@ async fn remote_rename_preserves_local_identity() {
 }
 
 #[tokio::test]
-async fn local_move_preserves_remote_identity() {
+async fn local_move_preserves_remote_identity_suite_regular() {
     let h = established(
         Seed::new()
             .local_file("a/file.txt", b"content")
@@ -121,7 +121,7 @@ async fn local_move_preserves_remote_identity() {
 }
 
 #[tokio::test]
-async fn remote_move_preserves_local_identity() {
+async fn remote_move_preserves_local_identity_suite_regular() {
     let h = established(
         Seed::new()
             .remote_file("a/file.txt", b"content")
@@ -140,11 +140,11 @@ async fn remote_move_preserves_local_identity() {
 }
 
 #[tokio::test]
-async fn local_deletion_trashes_the_remote_item_recoverably() {
+async fn local_deletion_trashes_the_remote_item_recoverably_suite_regular() {
     super::super::run_isolated_trash_test(
         concat!(
             module_path!(),
-            "::local_deletion_trashes_the_remote_item_recoverably"
+            "::local_deletion_trashes_the_remote_item_recoverably_suite_regular"
         ),
         async {
             let content = bytes(11, 5000);
@@ -176,7 +176,7 @@ async fn local_deletion_trashes_the_remote_item_recoverably() {
 }
 
 #[tokio::test]
-async fn permanent_local_deletion_is_never_propagated() {
+async fn permanent_local_deletion_is_never_propagated_suite_regular() {
     let content = bytes(13, 3000);
     let h = established(
         Seed::new().local_file("gone.bin", &content),
@@ -203,11 +203,11 @@ async fn permanent_local_deletion_is_never_propagated() {
 }
 
 #[tokio::test]
-async fn remote_trash_moves_the_local_file_to_recoverable_trash() {
+async fn remote_trash_moves_the_local_file_to_recoverable_trash_suite_regular() {
     super::super::run_isolated_trash_test(
         concat!(
             module_path!(),
-            "::remote_trash_moves_the_local_file_to_recoverable_trash"
+            "::remote_trash_moves_the_local_file_to_recoverable_trash_suite_regular"
         ),
         async {
             let content = bytes(12, 4000);
@@ -234,9 +234,12 @@ async fn remote_trash_moves_the_local_file_to_recoverable_trash() {
 }
 
 #[tokio::test]
-async fn trashing_an_empty_directory_propagates() {
+async fn trashing_an_empty_directory_propagates_suite_regular() {
     super::super::run_isolated_trash_test(
-        concat!(module_path!(), "::trashing_an_empty_directory_propagates"),
+        concat!(
+            module_path!(),
+            "::trashing_an_empty_directory_propagates_suite_regular"
+        ),
         async {
             let h = established(
                 Seed::new().local_dir("empty").local_file("kept.txt", b"k"),
@@ -257,11 +260,11 @@ async fn trashing_an_empty_directory_propagates() {
 /// Current behavior: a directory trashed with its content, as file managers do, cannot be
 /// verified because the children's parents vanish too. The Engine must hold back without loss.
 #[tokio::test]
-async fn trashing_a_whole_directory_at_once_is_held_back_without_loss() {
+async fn trashing_a_whole_directory_at_once_is_held_back_without_loss_suite_regular() {
     super::super::run_isolated_trash_test(
         concat!(
             module_path!(),
-            "::trashing_a_whole_directory_at_once_is_held_back_without_loss"
+            "::trashing_a_whole_directory_at_once_is_held_back_without_loss_suite_regular"
         ),
         async {
             let h = established(
@@ -294,11 +297,11 @@ async fn trashing_a_whole_directory_at_once_is_held_back_without_loss() {
 }
 
 #[tokio::test]
-async fn simultaneous_changes_to_independent_files_all_propagate() {
+async fn simultaneous_changes_to_independent_files_all_propagate_suite_regular() {
     super::super::run_isolated_trash_test(
         concat!(
             module_path!(),
-            "::simultaneous_changes_to_independent_files_all_propagate"
+            "::simultaneous_changes_to_independent_files_all_propagate_suite_regular"
         ),
         async {
             let h = established(

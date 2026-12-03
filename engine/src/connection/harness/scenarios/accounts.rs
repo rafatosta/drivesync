@@ -19,7 +19,7 @@ fn two_accounts() -> Scenario {
 }
 
 #[tokio::test]
-async fn independent_accounts_synchronize_simultaneously_in_isolation() {
+async fn independent_accounts_synchronize_simultaneously_in_isolation_suite_regular() {
     let h = two_accounts().launch(Mode::Plain).await;
     h.converge_all().await;
     let (a, b) = (h.local("a"), h.local("b"));
@@ -77,7 +77,7 @@ async fn independent_accounts_synchronize_simultaneously_in_isolation() {
 }
 
 #[tokio::test]
-async fn an_outage_of_one_account_does_not_hold_back_the_other() {
+async fn an_outage_of_one_account_does_not_hold_back_the_other_suite_extended() {
     let h = two_accounts().launch(Mode::Plain).await;
     h.converge_all().await;
     h.set_unavailable("a", true);
@@ -142,7 +142,7 @@ async fn an_outage_of_one_account_does_not_hold_back_the_other() {
 }
 
 #[tokio::test]
-async fn a_provider_fault_in_one_account_leaves_the_other_untouched() {
+async fn a_provider_fault_in_one_account_leaves_the_other_untouched_suite_extended() {
     let mut h = Scenario::new("fault-scope")
         .account("a", Seed::new().local_file("a.bin", &bytes(3, 80_000)))
         .account("b", Seed::new().local_file("b.bin", &bytes(4, 80_000)))
@@ -171,7 +171,7 @@ async fn a_provider_fault_in_one_account_leaves_the_other_untouched() {
 }
 
 #[tokio::test]
-async fn stopping_one_account_leaves_the_other_running() {
+async fn stopping_one_account_leaves_the_other_running_suite_regular() {
     let h = two_accounts().launch(Mode::Plain).await;
     h.converge_all().await;
     h.stop("a").await;

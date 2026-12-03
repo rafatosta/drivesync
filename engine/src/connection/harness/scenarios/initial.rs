@@ -15,7 +15,7 @@ fn sizes() -> Vec<(&'static str, Vec<u8>)> {
 }
 
 #[tokio::test]
-async fn empty_local_and_remote_converge_without_any_effect() {
+async fn empty_local_and_remote_converge_without_any_effect_suite_regular() {
     let h = Scenario::new("empty")
         .account("a", Seed::new())
         .launch(Mode::Plain)
@@ -27,7 +27,7 @@ async fn empty_local_and_remote_converge_without_any_effect() {
 }
 
 #[tokio::test]
-async fn remote_only_files_of_every_size_are_downloaded() {
+async fn remote_only_files_of_every_size_are_downloaded_suite_regular() {
     let mut seed = Seed::new();
     for (path, content) in sizes() {
         seed = seed.remote_file(path, &content);
@@ -48,7 +48,7 @@ async fn remote_only_files_of_every_size_are_downloaded() {
 }
 
 #[tokio::test]
-async fn local_only_files_of_every_size_are_uploaded() {
+async fn local_only_files_of_every_size_are_uploaded_suite_regular() {
     let mut seed = Seed::new();
     for (path, content) in sizes() {
         seed = seed.local_file(path, &content);
@@ -71,7 +71,7 @@ async fn local_only_files_of_every_size_are_uploaded() {
 }
 
 #[tokio::test]
-async fn nested_directories_are_created_in_both_directions() {
+async fn nested_directories_are_created_in_both_directions_suite_regular() {
     let h = Scenario::new("nested")
         .account(
             "a",
@@ -102,7 +102,7 @@ async fn nested_directories_are_created_in_both_directions() {
 }
 
 #[tokio::test]
-async fn disjoint_files_on_both_sides_are_merged() {
+async fn disjoint_files_on_both_sides_are_merged_suite_regular() {
     let h = Scenario::new("disjoint")
         .account(
             "a",
@@ -122,7 +122,7 @@ async fn disjoint_files_on_both_sides_are_merged() {
 }
 
 #[tokio::test]
-async fn equivalent_files_on_both_sides_are_associated_only_when_authorized() {
+async fn equivalent_files_on_both_sides_are_associated_only_when_authorized_suite_regular() {
     let seed = || {
         Seed::new()
             .local_file("same.txt", b"identical")

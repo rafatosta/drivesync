@@ -221,12 +221,61 @@ their expected contents and identities explicitly.
 
 ## Running
 
-Inside the manifest SDK (GNOME 50 + Rust extension), never on the host:
+Run inside GNOME SDK 50 with the manifest's Rust stable extension, never with host Rust.
+From the repository root, a direct SDK shell can be opened with:
 
 ```sh
-cargo test -p drivesync-engine --lib --offline harness
-cargo test -p drivesync-engine --lib --offline harness::scenarios::known_issues -- --ignored   # reproduce findings
+flatpak run --command=sh \
+  --filesystem="$PWD" --filesystem="$HOME/.cargo" \
+  --env=CARGO_HOME="$HOME/.cargo" org.gnome.Sdk//50
+export PATH=/usr/lib/sdk/rust-stable/bin:$PATH
+cd /home/tosta/Projetos/drivesync
 ```
+
+The Cargo cache must already contain the locked dependencies. No components are installed or updated.
+Inside that shell:
+
+```sh
+python3 scripts/engine-harness.py list
+python3 scripts/engine-harness.py regular --threads 8
+python3 scripts/engine-harness.py extended --threads 8
+python3 scripts/engine-harness.py complete --threads 8
+python3 scripts/engine-harness.py complete --threads 1
+python3 scripts/engine-harness.py scenario local_creation_reaches_the_remote_suite_regular
+python3 scripts/engine-harness.py known F1
+python3 scripts/engine-harness.py known                 # F1–F5, each independently
+```
+
+`--threads` controls native libtest concurrency (default eight, one for serial execution).
+Scenario selection must match exactly one regular/extended test; full native names also work.
+`known F1` through `known F5` select the issue explicitly. The collective known command attempts all
+five even if earlier ones fail, and prints each full test name and outcome. It runs the reproductions
+one at a time so failure evidence and exit statuses stay attributable.
+`--output _build/results.json` retains execution times, statuses and adjacent native output logs.
+`--measure-individual` runs selected tests in separate native invocations to obtain preliminary
+individual durations; it is optional measurement, not the normal execution path.
+
+The helper compiles once with Cargo's JSON artifact discovery, then uses that executable's native
+`--list`, `--ignored`, `--exact` and `--test-threads` options. It does not schedule scenarios, change
+process-global test environment, or rebuild while child processes are running. Do not start a separate
+build against the same target directory until it exits. Build/check time is recorded separately from
+execution time. Native failure exit codes propagate; an invalid inventory, ambiguous selection or
+zero-test result fails explicitly. No external testing framework or dependency is introduced.
+
+Native alternatives remain available:
+
+```sh
+cargo test -p drivesync-engine --lib --offline -- _suite_regular --test-threads=8
+cargo test -p drivesync-engine --lib --offline -- _suite_extended --test-threads=8
+cargo test -p drivesync-engine --lib --offline harness -- --test-threads=8
+cargo test -p drivesync-engine --lib --offline harness::scenarios::known_issues -- --ignored
+```
+
+The helper additionally checks classification integrity and the number of tests actually executed;
+use it for complete validation. Old descriptive substrings still match, but full exact names for the
+96 passing tests now end in `_suite_regular` or `_suite_extended`. All isolated-child exact references were
+updated with their parent names. Children use `--include-ignored` with their one exact name, allowing
+F2's ignored reproduction to run in its isolated trash process without running other ignored tests.
 
 A passing run is silent. A failing one prints a bounded failure message and the diagnostics directory.
 The files retain the scenario script, findings, observed activity, material trees, public views, full Inventory
@@ -236,7 +285,7 @@ snapshots, provider mutations, invariant evidence and request lifecycle records.
 
 ```rust
 #[tokio::test]
-async fn local_creation_reaches_the_remote() {
+async fn local_creation_reaches_the_remote_suite_regular() {
     let h = Scenario::new("example")
         .account("a", Seed::new().remote_file("base.txt", b"base"))
         .launch(Mode::Plain)            // or InitialAssociation / TrashPropagation
@@ -265,8 +314,8 @@ Use `prepare()` plus `start()` to inject faults before work begins, `inject`/`Ga
 * The autonomous wait treats a successful `/changes` request started after the marked remote mutation and
   observing its expected feed revision as the polling boundary, then awaits the full convergence predicate
   under the shared ten-minute deadline; it does not demand a fixed poll count or
-  intermediate states. Poll/retry intervals remain the Engine's 15 s. Per-test timing is available with
-  `cargo test -- --report-time` on nightly Rust; this Harness does not persist timing summaries. In the current
+  intermediate states. Poll/retry intervals remain the Engine's 15 s. Native per-test `--report-time` requires nightly Rust; the stable SDK helper can instead
+  measure individual native invocations and retain timing JSON with `--output`. In the current
   GNOME 50 SDK run, the 15-test monitoring module took 30.54 s with default parallel execution and 168.62 s with
   `--test-threads=1`. This includes existing refresh-driven scenarios and is not a per-scenario breakdown.
   Provider request logs and failure reports retain request timestamps and statuses.
@@ -433,3 +482,314 @@ These are suite durations, not an isolated overhead benchmark against the parent
 adds initial hashes, small provider phase records and failure-only rendering; it adds no Engine polling
 or retry delay. The first overlapping build/serial validation exposed the replaced-executable child
 spawn limitation described above; the final validation ran without concurrent recompilation and passed.
+
+## Execution suites (item 8)
+
+Previously the default `harness` substring selected all 96 passing tests together, plus five ignored
+reproductions. Themes did not express execution cost: the monitoring module contains both short
+refresh-driven checks and real 15-second autonomous polls, and `known_issues` contains a passing
+safe-behavior regression as well as failing desired-behavior reproductions.
+
+Classification now lives in each native test name, with the suffix `_suite_regular` or `_suite_extended`.
+The five ignored F1–F5 names and assertions are unchanged. There is no manual classification manifest,
+feature gate, external framework or module relocation. `list` derives the inventory from the compiled
+executable and independently lists ignored tests. It rejects unclassified tests, extra/missing ignored
+reproductions and empty suites. Complete selects the disjoint union once in a single libtest invocation;
+child invocations belong to their parent scenario, not additional inventory entries. In particular,
+`concurrent_trash_scenarios_keep_files_and_metadata_separate_suite_extended` intentionally invokes
+the regular remote-trash test twice in independent child processes to compare isolation of identical
+filenames and metadata. Complete also selects the regular parent once. This existing fixture reuse is
+intentional execution inside a distinct guarantee, not duplicate top-level suite selection. The 96 passing
+tests map one-to-one to their previous names after stripping the suffix. No passing test became ignored.
+
+Regular is the minimum daily regression base: all initial and bidirectional operations, content and
+identity preservation, recoverable deletion and refusal, initial association, ordinary conflicts,
+idempotence, independent accounts, public lifecycle/subscriptions/audit and held upload/download
+progress. All internal invariant, deadline, isolation and reporting fixtures remain regular.
+Recovery keeps failed/truncated downloads, failed uploads and the bounded slow-provider case in regular,
+so basic failure recovery is checked before extended runs. A short barrier does not by itself make a
+test extended: public progress and diagnostic evidence are essential regular guarantees.
+
+Extended adds unaided provider polls and multi-cycle quiet observation, burst coalescing, controlled old
+snapshots and directory interleavings, outage/account interaction, applied-but-unconfirmed recovery,
+crash/restart recovery, persistent failing-item independence, and public subscription fan-out/outage/
+unconfirmed audits. The concurrent trash supervisor is extended because it launches multiple complete
+isolated Engine scenarios; ordinary trash subprocesses and the short kill/reap fixture stay regular.
+Several extended cases are quick: their classification reflects deeper combinations and dependencies,
+not a blanket duration threshold. Both suites support parallel or serial execution, share exactly the
+same Harness, deadlines, reports and isolation, and require neither real accounts nor external internet.
+Polling intervals, assertions, invariants and production Engine behavior are unchanged.
+
+| Theme | Regular | Extended | Known |
+| --- | ---: | ---: | ---: |
+| Invariants | 7 | 0 | 0 |
+| Failure reports | 11 | 0 | 0 |
+| Scenario infrastructure | 5 | 1 | 0 |
+| Initial | 6 | 0 | 0 |
+| Bidirectional | 14 | 0 | 0 |
+| Conflicts | 8 | 4 | 0 |
+| Monitoring | 6 | 10 | 0 |
+| Recovery | 4 | 7 | 0 |
+| Accounts | 2 | 2 | 0 |
+| Public contract | 5 | 3 | 0 |
+| Known-issue module | 1 | 0 | 5 |
+| **Total** | **69** | **27** | **5** |
+
+`cargo test --workspace` continues to run every regular and extended test, ignoring F1–F5 as before.
+Regular-only execution is an explicit convenience; it does not redefine workspace acceptance.
+Before integration, run complete plus the repository's formatting, all-target Clippy, workspace tests,
+private-item documentation, doctests and `git diff --check`. Also run the classification checker and its
+Python classification/outcome unit tests (`python3 -B -m unittest discover -s scripts/tests -p test_engine_harness.py`).
+No merge, remote push or PR is part of this item.
+
+Inside the same SDK shell, the complete pre-integration procedure is:
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --offline -- -D warnings
+python3 -B -m unittest discover -s scripts/tests -p test_engine_harness.py
+python3 scripts/engine-harness.py list
+python3 scripts/engine-harness.py complete --threads 8
+cargo test --workspace --offline
+cargo doc --workspace --offline --no-deps --document-private-items
+cargo test --workspace --offline --doc
+git diff --check
+```
+
+Run `complete --threads 1` when verifying serial behavior. Known reproductions are a separate
+investigation step; their failure is never an accepted substitute for any command above.
+
+| Development situation | Recommended suite |
+| --- | --- |
+| Daily Engine change | Regular |
+| Internal module refactor | Regular and extended |
+| Concurrency or recovery change | Complete |
+| Public contract change | Regular and extended |
+| Known defect investigation | Individual reproduction and related tests |
+| Before integrating a branch | Complete |
+
+### Known reproduction outcomes
+
+The helper always preserves non-success for known-issue investigation, including an unexpected pass;
+expected failures are not converted to successful validation. It records the native exit status and:
+
+* `expected_failure`: only the specific published-convergence inequality oracle (F1/F3), or F4's explicit
+  stale-path finding, with no timeout/deadline/infrastructure marker in the captured output. This is
+  narrowly recognized reproduction evidence; inspect the retained report and timeline before attribution.
+* `unexpected_pass`: native test passed; investigate rather than declaring the issue fixed. In particular,
+  F4 repeats an uncontrolled interleaving up to 80 times: a pass means the defect was not observed.
+* `inconclusive`: a completed failing test without the specific evidence above. F2 and F5 currently wait
+  for convergence and can time out; that timeout alone never counts as successful reproduction. Inspect
+  tombstones/deferred directory operations for F2 and provider phases/unconfirmed recovery for F5.
+* `infrastructure_failure`: abnormal native process termination, invalid native completion/count, or
+  classification/build/selection failure. A recognized spawn failure or collection failure also requires
+  infrastructure investigation rather than defect attribution.
+
+Generic panics and timeout failures are conservative, inconclusive evidence even if the defect is known.
+Classification of a failure is limited to available output; generic test setup panics cannot always be
+separated automatically from functional failures. The existing reports remain authoritative evidence,
+including collection errors and temporally incompatible observations. Known runs do not delete failed
+scenario directories. With direct `flatpak run`, the SDK has its own `/tmp`; inspect those paths
+inside the same SDK environment. For a caller-selected persistent temporary location, export `TMPDIR`
+to an accessible directory before starting the suite; the helper itself never changes it. Use `--output` to retain native output beside timing/outcome JSON. No F1–F5 oracle
+is relaxed or corrected here.
+
+### Adding or reclassifying tests
+
+Choose the suite after reading the behavior and dependencies, not the theme. Give every new passing
+Harness test exactly one suffix. Keep an essential representative in regular when adding a broader
+extended variant. Do not mark a long test ignored. A genuine new known defect requires an ignored
+reproduction with an explicit issue identifier and an intentional update to the small identifier-to-test
+mapping in the helper. Run `list` to check the compiled inventory, both suites, and complete. When changing
+a test used by `run_isolated_trash_test` or the parallel supervisor, update its exact string reference too.
+Use individual measurements to justify changes; no time budget or instability exemption is implied.
+
+### Classified native inventory and individual measurements
+
+Measured on 2026-12-03 in GNOME SDK 50, Rust/Cargo 1.98.1, x86_64, 12 available logical
+CPUs, local temporary filesystem, debug test profile and offline dependency cache. No deliberate CPU
+load was applied; this is a preliminary reference, not item 9 load acceptance. Each test below ran in
+one separate native invocation with one thread; elapsed monotonic durations include process startup,
+Harness setup, shutdown and any owned child, but exclude compilation. Initial build/check took 9.680 s.
+The individual run preceded the final snake_case suffix spelling; only names were subsequently
+changed, and the table maps those same tests to their final names. All 96 passed; the individual durations sum to 261.719 s (regular 14.459 s; extended 247.260 s).
+These sums are not substitutes for the single-process serial/parallel suite measurements below.
+
+#### Regular (69)
+
+Names below omit only `connection::harness::`; use the full prefix for native `--exact`.
+
+| Native test | Individual seconds |
+| --- | ---: |
+| `invariants::tests::active_transfer_stage_is_distinguished_from_an_abandoned_stage_suite_regular` | 0.002 |
+| `invariants::tests::confirmed_replacement_retention_requires_matching_prior_content_and_stage_checkpoint_suite_regular` | 0.002 |
+| `invariants::tests::earlier_unresolved_operation_is_not_hidden_by_a_later_confirmation_suite_regular` | 0.003 |
+| `invariants::tests::equal_material_trees_with_a_missing_expected_file_are_rejected_suite_regular` | 0.002 |
+| `invariants::tests::failed_history_is_terminal_when_a_later_operation_is_confirmed_suite_regular` | 0.002 |
+| `invariants::tests::non_update_operation_cannot_own_a_retained_replacement_suite_regular` | 0.003 |
+| `invariants::tests::temporal_recollection_detects_change_and_preserves_first_violation_suite_regular` | 0.229 |
+| `report::tests::active_barrier_is_recorded_before_cleanup_suite_regular` | 0.007 |
+| `report::tests::applied_unconfirmed_effect_and_fault_are_reported_suite_regular` | 0.219 |
+| `report::tests::classification_does_not_infer_known_engine_defects_suite_regular` | 0.002 |
+| `report::tests::collection_failure_preserves_original_reason_suite_regular` | 0.004 |
+| `report::tests::direct_assertion_preserves_artifacts_and_original_panic_suite_regular` | 0.004 |
+| `report::tests::expired_condition_produces_timeout_evidence_suite_regular` | 0.085 |
+| `report::tests::invariant_report_contains_real_material_difference_suite_regular` | 0.234 |
+| `report::tests::parallel_reports_are_isolated_and_success_is_cleaned_suite_regular` | 0.004 |
+| `report::tests::provider_headers_payloads_and_query_values_are_not_artifacts_suite_regular` | 0.008 |
+| `report::tests::remote_read_observations_are_not_reported_as_mutations_suite_regular` | 0.006 |
+| `report::tests::supervisor_partial_report_exists_without_a_child_engine_suite_regular` | 0.004 |
+| `scenarios::accounts::independent_accounts_synchronize_simultaneously_in_isolation_suite_regular` | 0.247 |
+| `scenarios::accounts::stopping_one_account_leaves_the_other_running_suite_regular` | 0.490 |
+| `scenarios::bidirectional::local_creation_reaches_the_remote_suite_regular` | 0.277 |
+| `scenarios::bidirectional::local_deletion_trashes_the_remote_item_recoverably_suite_regular` | 0.310 |
+| `scenarios::bidirectional::local_modification_reaches_the_remote_as_the_same_item_suite_regular` | 0.284 |
+| `scenarios::bidirectional::local_move_preserves_remote_identity_suite_regular` | 0.264 |
+| `scenarios::bidirectional::local_rename_preserves_remote_identity_suite_regular` | 0.249 |
+| `scenarios::bidirectional::permanent_local_deletion_is_never_propagated_suite_regular` | 0.220 |
+| `scenarios::bidirectional::remote_creation_reaches_the_local_tree_suite_regular` | 0.276 |
+| `scenarios::bidirectional::remote_modification_reaches_the_local_file_in_place_suite_regular` | 0.252 |
+| `scenarios::bidirectional::remote_move_preserves_local_identity_suite_regular` | 0.275 |
+| `scenarios::bidirectional::remote_rename_preserves_local_identity_suite_regular` | 0.254 |
+| `scenarios::bidirectional::remote_trash_moves_the_local_file_to_recoverable_trash_suite_regular` | 0.310 |
+| `scenarios::bidirectional::simultaneous_changes_to_independent_files_all_propagate_suite_regular` | 0.412 |
+| `scenarios::bidirectional::trashing_a_whole_directory_at_once_is_held_back_without_loss_suite_regular` | 0.462 |
+| `scenarios::bidirectional::trashing_an_empty_directory_propagates_suite_regular` | 0.311 |
+| `scenarios::child_supervisor_kills_and_reaps_a_stuck_process_suite_regular` | 0.106 |
+| `scenarios::conflicts::a_duplicate_created_after_convergence_leaves_the_original_untouched_suite_regular` | 0.249 |
+| `scenarios::conflicts::a_local_edit_of_a_read_only_remote_file_is_kept_and_not_uploaded_suite_regular` | 0.258 |
+| `scenarios::conflicts::duplicate_remote_names_are_not_projected_locally_and_are_reported_suite_regular` | 0.061 |
+| `scenarios::conflicts::local_modification_versus_remote_trash_keeps_the_local_edit_suite_regular` | 0.273 |
+| `scenarios::conflicts::local_trash_versus_remote_modification_keeps_the_remote_edit_suite_regular` | 0.310 |
+| `scenarios::conflicts::name_collision_at_initial_synchronization_keeps_both_suite_regular` | 0.050 |
+| `scenarios::conflicts::name_collision_between_new_items_keeps_both_after_convergence_suite_regular` | 0.259 |
+| `scenarios::conflicts::same_file_modified_on_both_sides_keeps_both_versions_suite_regular` | 0.273 |
+| `scenarios::initial::disjoint_files_on_both_sides_are_merged_suite_regular` | 0.218 |
+| `scenarios::initial::empty_local_and_remote_converge_without_any_effect_suite_regular` | 0.226 |
+| `scenarios::initial::equivalent_files_on_both_sides_are_associated_only_when_authorized_suite_regular` | 0.216 |
+| `scenarios::initial::local_only_files_of_every_size_are_uploaded_suite_regular` | 0.458 |
+| `scenarios::initial::nested_directories_are_created_in_both_directions_suite_regular` | 0.434 |
+| `scenarios::initial::remote_only_files_of_every_size_are_downloaded_suite_regular` | 0.278 |
+| `scenarios::isolated_child_check_rejects_zero_tests_suite_regular` | 0.002 |
+| `scenarios::known_issues::emptied_directory_trash_is_held_back_by_child_tombstones_suite_regular` | 0.465 |
+| `scenarios::later_wait_cannot_extend_an_expired_scenario_deadline_suite_regular` | 0.066 |
+| `scenarios::monitoring::a_change_after_convergence_is_detected_and_converges_again_suite_regular` | 0.271 |
+| `scenarios::monitoring::an_editor_style_atomic_save_updates_the_same_remote_item_suite_regular` | 0.235 |
+| `scenarios::monitoring::appending_to_a_file_is_detected_as_a_modification_suite_regular` | 0.259 |
+| `scenarios::monitoring::converged_state_stays_quiet_across_monitoring_cycles_suite_regular` | 0.247 |
+| `scenarios::monitoring::downloads_do_not_trigger_uploads_or_further_remote_writes_suite_regular` | 0.248 |
+| `scenarios::monitoring::uploads_do_not_trigger_downloads_or_rewrites_suite_regular` | 0.250 |
+| `scenarios::public_contract::empty_and_configured_unstarted_engine_publish_inactive_roster_suite_regular` | 0.008 |
+| `scenarios::public_contract::public_audit_agrees_with_material_and_inventory_after_convergence_suite_regular` | 0.238 |
+| `scenarios::public_contract::public_operation_view_scopes_a_held_download_and_confirms_received_bytes_suite_regular` | 0.439 |
+| `scenarios::public_contract::public_operation_view_scopes_a_held_upload_and_exposes_stage_progress_suite_regular` | 0.432 |
+| `scenarios::public_contract::public_subscriptions_follow_start_convergence_stop_and_restart_suite_regular` | 0.441 |
+| `scenarios::recovery::a_failed_download_leaves_no_partial_file_and_is_retried_suite_regular` | 0.234 |
+| `scenarios::recovery::a_failed_upload_is_retried_without_duplicating_the_remote_item_suite_regular` | 0.228 |
+| `scenarios::recovery::a_slow_provider_delays_but_never_corrupts_suite_regular` | 0.628 |
+| `scenarios::recovery::a_truncated_download_is_never_published_suite_regular` | 0.237 |
+| `scenarios::scenario_condition_wait_is_bounded_by_global_deadline_suite_regular` | 0.045 |
+| `scenarios::scenario_deadlines_are_independent_suite_regular` | 0.104 |
+#### Extended (27)
+
+Names below omit only `connection::harness::`; use the full prefix for native `--exact`.
+
+| Native test | Individual seconds |
+| --- | ---: |
+| `scenarios::accounts::a_provider_fault_in_one_account_leaves_the_other_untouched_suite_extended` | 0.456 |
+| `scenarios::accounts::an_outage_of_one_account_does_not_hold_back_the_other_suite_extended` | 0.648 |
+| `scenarios::concurrent_trash_scenarios_keep_files_and_metadata_separate_suite_extended` | 0.311 |
+| `scenarios::conflicts::a_directory_moved_to_different_parents_on_each_side_is_held_back_suite_extended` | 0.278 |
+| `scenarios::conflicts::held_old_remote_snapshot_interleaves_with_local_addition_and_remote_rename_suite_extended` | 15.164 |
+| `scenarios::conflicts::local_directory_rename_and_remote_addition_inside_merge_suite_extended` | 0.309 |
+| `scenarios::conflicts::remote_directory_rename_and_local_addition_inside_merge_suite_extended` | 0.281 |
+| `scenarios::monitoring::bursts_of_local_events_are_debounced_into_few_effects_suite_extended` | 0.669 |
+| `scenarios::monitoring::bursts_of_remote_events_converge_without_duplicate_transfers_suite_extended` | 0.414 |
+| `scenarios::monitoring::changes_request_started_before_remote_edit_does_not_satisfy_autonomous_wait_suite_extended` | 15.063 |
+| `scenarios::monitoring::converged_state_stays_quiet_across_autonomous_provider_polls_suite_extended` | 30.045 |
+| `scenarios::monitoring::remote_change_burst_converges_to_the_explicit_final_state_autonomously_suite_extended` | 15.150 |
+| `scenarios::monitoring::remote_change_during_outage_is_found_after_autonomous_recovery_suite_extended` | 30.220 |
+| `scenarios::monitoring::remote_creation_and_modification_are_detected_without_refresh_suite_extended` | 30.102 |
+| `scenarios::monitoring::remote_rename_and_move_preserve_local_identity_without_content_transfer_suite_extended` | 15.110 |
+| `scenarios::monitoring::remote_trash_is_detected_autonomously_and_keeps_a_recovery_copy_suite_extended` | 15.132 |
+| `scenarios::monitoring::simultaneous_accounts_monitor_remotely_and_recover_independently_suite_extended` | 30.251 |
+| `scenarios::public_contract::public_audit_rejects_an_unconfirmed_effect_then_confirms_recovered_operation_suite_extended` | 30.236 |
+| `scenarios::public_contract::public_audit_reports_provider_outage_and_recovers_after_availability_returns_suite_extended` | 0.219 |
+| `scenarios::public_contract::public_latest_value_subscriptions_are_independent_and_survive_unobserved_work_suite_extended` | 0.250 |
+| `scenarios::recovery::a_crash_during_a_download_never_leaves_a_corrupt_file_suite_extended` | 0.263 |
+| `scenarios::recovery::a_crash_during_an_upload_resumes_without_duplicates_suite_extended` | 0.309 |
+| `scenarios::recovery::a_failing_item_does_not_block_independent_items_and_recovers_when_the_fault_clears_suite_extended` | 0.222 |
+| `scenarios::recovery::a_lost_upload_response_is_reconciled_without_duplicates_suite_extended` | 0.223 |
+| `scenarios::recovery::a_lost_upload_start_is_held_for_recovery_and_never_replayed_suite_extended` | 0.237 |
+| `scenarios::recovery::a_provider_outage_defers_work_and_resumes_after_recovery_suite_extended` | 15.428 |
+| `scenarios::recovery::restart_after_an_unconfirmed_effect_recovers_without_replay_suite_extended` | 0.270 |
+
+#### Known issues (5; unchanged ignored names)
+
+| Identifier | Native test after `connection::harness::scenarios::known_issues::` |
+| --- | --- |
+| F1 | `published_convergence_is_withdrawn_while_an_upload_is_in_flight` |
+| F2 | `emptied_directory_trash_should_converge` |
+| F3 | `published_convergence_is_withdrawn_during_an_unresolved_conflict` |
+| F4 | `a_concurrent_rename_and_addition_leaves_no_stale_pending_item` |
+| F5 | `a_lost_upload_start_should_recover_and_converge` |
+
+### Suite measurements and validation
+
+Single native invocation per suite, final suffix spelling, same environment as the individual run.
+All six runs passed with no ignored or omitted tests inside the selected suite. Durations below are
+execution only; cached Cargo build/check time is listed separately and is not included in them.
+
+| Suite | Tests | Serial, 1 thread (s) | Parallel, 8 threads (s) | Build/check before serial / parallel (s) |
+| --- | ---: | ---: | ---: | ---: |
+| Regular | 69 | 14.204 | 2.320 | 0.091 / 0.139 |
+| Extended | 27 | 247.728 | 45.636 | 0.090 / 0.092 |
+| Complete | 96 | 262.011 | 47.388 | 0.185 / 0.099 |
+
+The longest individual cases were simultaneous autonomous accounts (30.251 s), the recovered
+unconfirmed public audit (30.236 s), autonomous outage recovery (30.220 s), autonomous creation plus
+modification (30.102 s), and two quiet autonomous polls (30.045 s). The next group took about 15 s:
+provider outage recovery, held old snapshot, autonomous remote burst/trash/rename and the causal poll
+boundary. All belong to extended. The slowest regular individual was the explicitly delayed provider
+(0.628 s), followed by stopping one account independently (0.490 s). This supports the separation
+without removing fundamental coverage or changing real schedules. Several fast extended cases remain
+there because of their deeper recovery/interleaving combinations.
+
+These are single preliminary observations, not statistical performance guarantees. Debug builds,
+local disk/cache, scheduling and filesystem behavior affect results. No deliberate load repetitions or
+isolated diagnostic-overhead benchmark were performed. The table cannot establish real Drive or
+installed Flatpak integration; all remote behavior is DriveSim on loopback.
+
+Final mandatory checks ran exclusively in GNOME SDK 50 with its Rust extension: `cargo fmt --all --check`,
+workspace/all-target Clippy with `-D warnings`, compiled listing/classification, both suites and complete
+with one/eight threads, individual scenario selection, rejected missing/ambiguous selections,
+`cargo test --workspace`, private-item workspace rustdoc and workspace doctests passed. The 15 Python
+classification/outcome checks passed as well. `git diff --check` passed. Workspace results were 63 app
+unit tests passed (29 previously ignored), 564 Engine unit tests passed (32 ignored, including F1–F5),
+one Accounts integration test, 307 provider integration tests and one doctest passed. This preserves
+all 96 Harness passing tests; the extra 15 Python checks do not change the Rust Harness count.
+
+The collective known run selected each ignored test exactly once and returned native failure status
+101. F1 (0.231 s) and F3 (0.255 s) violated the published-convergence oracle; F4 (0.321 s) reported a
+stale pending path in round zero. F2 (90.303 s) and F5 (90.018 s) failed convergence waits and were
+classified inconclusive, never successful reproductions by timeout alone. No unexpected pass occurred
+in that run; F4 remains probabilistic. Full text and parseable structured timelines were verified for
+all five, including the full child report/timeline behind F2's supervisor partial report. The explicit
+F1 command independently selected one test and returned 101 with `expected_failure` (0.245 s).
+No known-issue assertion or production behavior was changed.
+
+Files changed are limited to `engine/src/connection/harness/{invariants,report}.rs`, its eight thematic
+scenario modules and `scenarios/mod.rs` (names/exact references), `harness/mod.rs` (allow the one exact
+ignored child reproduction), this document, `scripts/engine-harness.py` and
+`scripts/tests/test_engine_harness.py`. The five reproductions retain their original names, ignored
+reasons and assertions. Removing suffixes and ignoring whitespace yields identical scenario,
+invariant and report code to `df25105`. Inventory realness, DriveSim, account temporary roots, causal
+markers/gates, timeouts, cleanup, temporal observation evidence and failure preservation are reused.
+
+The remaining individual identifier commands also selected exactly one reproduction each: F2 returned
+101/inconclusive (90.324 s), F3 101/expected_failure (0.250 s), F4 101/expected_failure (3.055 s),
+and F5 101/inconclusive (90.026 s). Together with individual F1, all five identifier selectors were
+exercised independently as well as collectively. The workspace output was separately counted to
+confirm exactly 96 Harness passes and five Harness ignored reproductions. The final helper's 15
+Python checks were rerun after its last edit and passed. Execution logs and measurement JSON are local
+validation artifacts under `_build/item8-*`, not additional tracked reports or a classification manifest.

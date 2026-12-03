@@ -19,11 +19,11 @@ async fn established(seed: Seed, mode: Mode) -> Harness {
 /// leaves tombstones of its children, which keep the directory from ever being trashed.
 /// This test records the behavior that exists today: held back, nothing lost, not "converged".
 #[tokio::test]
-async fn emptied_directory_trash_is_held_back_by_child_tombstones() {
+async fn emptied_directory_trash_is_held_back_by_child_tombstones_suite_regular() {
     super::super::run_isolated_trash_test(
         concat!(
             module_path!(),
-            "::emptied_directory_trash_is_held_back_by_child_tombstones"
+            "::emptied_directory_trash_is_held_back_by_child_tombstones_suite_regular"
         ),
         async {
             let h = established(
