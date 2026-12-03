@@ -122,33 +122,39 @@ impl DbusService {
             glib::Error::new(gio::IOErrorEnum::InvalidData, "missing desktop interface")
         })?;
         let current = snapshot.clone();
-        let registration = Rc::new(RefCell::new(vec![
-            bus.register_object(OBJECT_PATH, &interface)
-                .property(move |_bus, _sender, _path, interface_name, property_name| {
-                    if interface_name != INTERFACE {
-                        return false.to_variant();
-                    }
-                    match property_name {
-                        "ApiVersion" => API_VERSION.to_variant(),
-                        "Snapshot" => current.borrow().to_variant(),
-                        _ => false.to_variant(),
-                    }
-                })
-                .build()?,
-        ]));
+        let registration = Rc::new(RefCell::new(vec![bus
+            .register_object(OBJECT_PATH, &interface)
+            .property(move |_bus, _sender, _path, interface_name, property_name| {
+                if interface_name != INTERFACE {
+                    return false.to_variant();
+                }
+                match property_name {
+                    "ApiVersion" => API_VERSION.to_variant(),
+                    "Snapshot" => current.borrow().to_variant(),
+                    _ => false.to_variant(),
+                }
+            })
+            .build()?]));
         let files_registration = (|| {
             let node = gio::DBusNodeInfo::for_xml(super::files::XML)?;
-            let interface = node.lookup_interface(super::files::INTERFACE).ok_or_else(|| {
-                glib::Error::new(gio::IOErrorEnum::InvalidData, "missing files interface")
-            })?;
+            let interface = node
+                .lookup_interface(super::files::INTERFACE)
+                .ok_or_else(|| {
+                    glib::Error::new(gio::IOErrorEnum::InvalidData, "missing files interface")
+                })?;
             bus.register_object(super::files::PATH, &interface)
-                .method_call(move |_bus, _sender, _path, _interface, method, _parameters, invocation| {
-                    if method == "GetSyncRoots" {
-                        invocation.return_value(Some(&roots.borrow().to_variant()));
-                    } else {
-                        invocation.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", "Unknown method");
-                    }
-                })
+                .method_call(
+                    move |_bus, _sender, _path, _interface, method, _parameters, invocation| {
+                        if method == "GetSyncRoots" {
+                            invocation.return_value(Some(&roots.borrow().to_variant()));
+                        } else {
+                            invocation.return_dbus_error(
+                                "org.freedesktop.DBus.Error.UnknownMethod",
+                                "Unknown method",
+                            );
+                        }
+                    },
+                )
                 .build()
         })();
         match files_registration {

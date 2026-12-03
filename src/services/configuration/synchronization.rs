@@ -16,7 +16,10 @@ pub(super) async fn apply_synchronization(engine: &Engine, config: &Configuratio
     // Configuration validation guarantees a native path. The Engine publishes startup failures
     // separately from the result of saving the settings.
     if let Some(local_root) = gio::File::for_uri(&config.local_uri).path() {
-        crate::services::desktop_integration::configured_root(&config.account_id, Some(&local_root));
+        crate::services::desktop_integration::configured_root(
+            &config.account_id,
+            Some(&local_root),
+        );
         let _ = engine
             .configure_synchronization(StartSynchronizationRequest {
                 account_id: config.account_id.clone(),

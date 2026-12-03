@@ -96,7 +96,9 @@ mod tests {
         assert_eq!(value.get::<(u64, Vec<String>)>(), Some((2, paths.clone())));
         assert!(replace(&roots, paths).is_none());
         assert_eq!(
-            replace(&roots, Vec::new()).unwrap().get::<(u64, Vec<String>)>(),
+            replace(&roots, Vec::new())
+                .unwrap()
+                .get::<(u64, Vec<String>)>(),
             Some((3, Vec::new()))
         );
     }
