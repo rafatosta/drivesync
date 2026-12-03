@@ -232,7 +232,13 @@ fn check_with_observation_boundary(
         }
     }
     // Inventory: every durable fact agrees with the two real worlds.
-    let inventory = h.inventory(label);
+    let inventory = match h.observe_inventory(label) {
+        Ok(inventory) => inventory,
+        Err(error) => {
+            out.push(violation("inventory-observation-unavailable", error));
+            return out;
+        }
+    };
     let root = acct.local.root.clone();
     let private_before = acct.local.private_entries();
     let owners = stage_owners(&inventory);
@@ -357,7 +363,13 @@ fn check_with_observation_boundary(
     between();
     let local_after = acct.local.tree();
     let remote_after = acct.remote.tree(&acct.remote_root);
-    let inventory_after = h.inventory(label);
+    let inventory_after = match h.observe_inventory(label) {
+        Ok(inventory) => inventory,
+        Err(error) => {
+            out.push(violation("inventory-observation-unavailable", error));
+            return out;
+        }
+    };
     let private_after = acct.local.private_entries();
     let observation_finished_at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

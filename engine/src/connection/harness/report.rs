@@ -329,11 +329,7 @@ pub(crate) fn render(h: &Harness, why: &str) -> String {
             || remote_before != remote_after
             || inventory_before != inventory_after;
         let _ = writeln!(out, "temporal evidence: {}. First observation retained; one bounded re-read only. Changes: local={} remote={} inventory={}. Conclusions from mixed sources are inconclusive; previous violations remain recorded. Second material sample: local={local_after:?} remote={remote_after:?}; end={:?}", if changed { "concurrent change detected" } else { "stable across boundary samples (not atomic)" }, local_before != local_after, remote_before != remote_after, inventory_before != inventory_after, std::time::SystemTime::now());
-        let violations = if h.try_inventory(label).is_ok() {
-            invariants::check(h, label)
-        } else {
-            Vec::new()
-        };
+        let violations = invariants::check(h, label);
         let _ = writeln!(out, "invariant violations: {}", violations.len());
         for v in violations {
             let _ = writeln!(out, "  VIOLATION {v}");

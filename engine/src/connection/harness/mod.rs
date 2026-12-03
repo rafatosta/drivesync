@@ -942,10 +942,18 @@ impl Harness {
     /// True when the real trees agree and the Inventory holds no unfinished operation.
     /// Independent of anything the Engine publishes.
     pub fn data_converged(&self, label: &str) -> bool {
+        self.observe_inventory(label)
+            .is_ok_and(|inventory| self.data_converged_with(label, &inventory))
+    }
+
+    fn data_converged_with(
+        &self,
+        label: &str,
+        inventory: &[crate::inventory::models::InventorySnapshot],
+    ) -> bool {
         let acct = self.acct(label);
         acct.local.tree() == acct.remote.tree(&acct.remote_root)
-            && self
-                .inventory(label)
+            && inventory
                 .iter()
                 .all(|item| invariants::unfinished(item).is_none())
     }
@@ -956,7 +964,10 @@ impl Harness {
     /// Inventory still records unfinished work, the discrepancy is kept as a finding.
     pub fn converged(&self, label: &str) -> bool {
         let acct = self.acct(label);
-        let data = self.data_converged(label);
+        let Ok(inventory) = self.observe_inventory(label) else {
+            return false;
+        };
+        let data = self.data_converged_with(label, &inventory);
         let Some(view) = self.engine.account_synchronization_view(&acct.account.id) else {
             return false;
         };
@@ -973,8 +984,7 @@ impl Harness {
             .status(label)
             .is_some_and(|s| s.state == SynchronizationState::Idle);
         if published && !data && acct.local.tree() == acct.remote.tree(&acct.remote_root) {
-            let unfinished: Vec<_> = self
-                .inventory(label)
+            let unfinished: Vec<_> = inventory
                 .iter()
                 .filter_map(|item| {
                     invariants::unfinished(item)
@@ -1059,15 +1069,14 @@ impl Harness {
         report::render(self, "state dump")
     }
 
-    /// Waits for convergence of one account, then verifies every applicable invariant.
+    /// Waits until convergence and every applicable invariant are observed in the same condition check.
     pub async fn converge(&self, label: &str) {
         self.refresh(label).await;
         let label = label.to_owned();
         self.wait_until(&format!("convergence of account {label}"), |h| {
-            h.converged(&label)
+            h.converged(&label) && h.violations(&label).is_empty()
         })
         .await;
-        self.verify(&label);
     }
     /// Waits until every invariant holds, without requiring the Engine's published proof. For
     /// scenarios whose subject is the data outcome. Inventory facts such as child paths after a
@@ -1110,10 +1119,9 @@ impl Harness {
         )
         .await;
         self.wait_until(&format!("autonomous convergence of account {label}"), |h| {
-            h.converged(&label)
+            h.converged(&label) && h.violations(&label).is_empty()
         })
         .await;
-        self.verify(&label);
     }
     pub async fn converge_all(&self) {
         for label in self.labels() {
@@ -1138,6 +1146,20 @@ impl Harness {
         self.try_inventory(label).unwrap_or_else(|error| {
             self.fail(&format!("Inventory read failed for {label}: {error}"))
         })
+    }
+
+    /// Unavailable evidence never satisfies a condition; retain its cause for diagnostics.
+    fn observe_inventory(
+        &self,
+        label: &str,
+    ) -> Result<Vec<crate::inventory::models::InventorySnapshot>, String> {
+        let observed = self.try_inventory(label);
+        if let Err(error) = &observed {
+            self.trace.finding(format!(
+                "[{label}] Inventory observation unavailable: {error}"
+            ));
+        }
+        observed
     }
 
     fn try_inventory(

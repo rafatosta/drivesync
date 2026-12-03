@@ -95,3 +95,51 @@ fn isolated_child_check_rejects_zero_tests_suite_regular() {
     })
     .is_err());
 }
+
+#[tokio::test]
+async fn locked_inventory_is_unavailable_until_a_real_snapshot_can_be_read_suite_regular() {
+    use sha2::{Digest, Sha256};
+    let h = super::Scenario::new("inventory-observation-lock")
+        .account("a", super::Seed::new())
+        .launch(super::Mode::Plain)
+        .await;
+    h.converge("a").await;
+    h.stop("a").await;
+    let path = h.engine.inner.synchronization_directory.join(format!(
+        "{:x}.sqlite3",
+        Sha256::digest(h.acct("a").account.id.0.as_bytes())
+    ));
+    let writer =
+        rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
+            .unwrap();
+    writer.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    assert!(h.observe_inventory("a").is_err());
+    assert!(
+        !h.data_converged("a"),
+        "a failed read must not look like an empty converged Inventory"
+    );
+    assert!(h
+        .violations("a")
+        .iter()
+        .any(|v| v.invariant == "inventory-observation-unavailable"));
+    let mut attempts = 0;
+    h.try_wait("Inventory becomes observable", &mut |h| {
+        attempts += 1;
+        let ready = h.data_converged("a");
+        if attempts == 1 {
+            assert!(!ready);
+            writer.execute_batch("ROLLBACK").unwrap();
+        }
+        ready
+    })
+    .await
+    .unwrap();
+    assert!(attempts >= 2);
+    assert!(h.violations("a").is_empty());
+    assert!(h
+        .trace
+        .findings()
+        .iter()
+        .any(|finding| finding.contains("Inventory observation unavailable")));
+    h.finish().await;
+}
