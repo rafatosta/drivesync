@@ -564,10 +564,13 @@ mod tests {
     }
     #[tokio::test]
     async fn expired_condition_produces_timeout_evidence_suite_regular() {
-        let h = Scenario::new("diagnostic-timeout")
-            .with_timeout(std::time::Duration::from_millis(80))
-            .prepare()
-            .await;
+        let h = Scenario::new("diagnostic-timeout").prepare().await;
+        tokio::time::pause();
+        tokio::time::advance(
+            h.remaining()
+                .saturating_sub(std::time::Duration::from_millis(80)),
+        )
+        .await;
         let error = h
             .try_wait("controlled impossible condition", &mut |_| false)
             .await

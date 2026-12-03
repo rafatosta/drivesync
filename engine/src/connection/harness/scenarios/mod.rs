@@ -34,9 +34,15 @@ async fn concurrent_trash_scenarios_keep_files_and_metadata_separate_suite_exten
 #[tokio::test]
 async fn scenario_condition_wait_is_bounded_by_global_deadline_suite_regular() {
     let h = super::Scenario::new("deadline-never-condition")
-        .with_timeout(std::time::Duration::from_millis(40))
         .prepare()
         .await;
+    // Advance the existing deadline only after real filesystem initialization completes.
+    tokio::time::pause();
+    tokio::time::advance(
+        h.remaining()
+            .saturating_sub(std::time::Duration::from_millis(40)),
+    )
+    .await;
     let error = h
         .try_wait("condition that never becomes true", &mut |_| false)
         .await;
@@ -46,23 +52,23 @@ async fn scenario_condition_wait_is_bounded_by_global_deadline_suite_regular() {
 #[tokio::test]
 async fn later_wait_cannot_extend_an_expired_scenario_deadline_suite_regular() {
     let h = super::Scenario::new("deadline-sequential-waits")
-        .with_timeout(std::time::Duration::from_millis(50))
         .prepare()
         .await;
-    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+    tokio::time::pause();
+    tokio::time::advance(h.remaining() + std::time::Duration::from_millis(10)).await;
     let error = h
         .try_wait("second wait after the shared limit", &mut |_| true)
         .await;
     assert!(error.unwrap_err().contains("global scenario deadline"));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn scenario_deadlines_are_independent_suite_regular() {
     let short =
         super::Scenario::new("deadline-short").with_timeout(std::time::Duration::from_millis(80));
     let long =
         super::Scenario::new("deadline-long").with_timeout(std::time::Duration::from_millis(400));
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    tokio::time::advance(std::time::Duration::from_millis(100)).await;
     assert!(short.deadline <= tokio::time::Instant::now());
     assert!(long.deadline > tokio::time::Instant::now());
 }
