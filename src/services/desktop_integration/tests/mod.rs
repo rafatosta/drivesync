@@ -175,6 +175,7 @@ fn shared_with(
     let content = projection_impl::project(&view, &metadata, details_shared);
     Shared {
         store: publisher_impl::SnapshotStore::new(content),
+        roots: super::files::empty(),
         metadata,
         details_shared,
         dbus: None,

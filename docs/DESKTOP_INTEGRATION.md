@@ -25,7 +25,7 @@ The bus name is the native application identity plus `.Desktop`. The object path
 interface are shared by both profiles. There is no service activation, autostart entry or
 second process. Consumers see the interface only while DriveSync is running.
 
-The interface exposes two standard read-only properties. It defines no methods and no
+The Desktop1 interface exposes two standard read-only properties. It defines no methods and no
 private signals. `org.freedesktop.DBus.Properties` and
 `org.freedesktop.DBus.Introspectable` are provided by GDBus.
 
@@ -262,9 +262,25 @@ Applications that already received a snapshot cannot have that copy revoked. The
 preference dialog states this limitation.
 
 The adapter never publishes credentials, tokens, email addresses, provider user IDs,
-absolute paths, remote IDs, file contents, Inventory records, authenticated URLs, raw
+absolute paths in Desktop1, remote IDs, file contents, Inventory records, authenticated URLs, raw
 provider responses, internal errors or SQL. `provider` is the provider kind (for example
 `google`), not a user identity. `id` is an opaque random account identifier.
+
+## Files1: managed synchronization roots
+
+The same profile bus name exposes `/com/rtosta/DriveSync/Files`, interface
+`com.rtosta.DriveSync.Files1`. `GetSyncRoots() → (t, as)` returns the current
+revision and complete sorted, deduplicated list of absolute UTF-8 local root paths.
+`SyncRootsChanged(t, as)` carries the replacement list when it changes.
+Revisions are independent of Desktop1 and scoped to the bus owner.
+
+Roots come from completed local configuration restored or saved by the application,
+filtered against the current Engine account roster. The adapter performs no filesystem
+scan or provider query. The emblem indicates management, not synchronization health.
+Paths are exposed only when **Share Synchronization Details** is enabled; disabling
+it publishes an empty list. Any application with access to the session bus may read
+the shared paths; this is not authentication of Nautilus. Desktop1 remains path-free.
+Non-UTF-8 paths are omitted rather than converted lossily.
 
 ## Publication and lifecycle
 

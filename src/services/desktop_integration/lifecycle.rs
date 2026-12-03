@@ -22,6 +22,7 @@ impl DesktopIntegration {
         let snapshot = store.handle();
         let shared = Rc::new(RefCell::new(Shared {
             store,
+            roots: super::files::empty(),
             metadata,
             details_shared,
             dbus: None,
@@ -32,6 +33,7 @@ impl DesktopIntegration {
             metadata_examined: None,
             stopped: false,
         }));
+        super::files::attach(&shared);
         let metadata_task = Rc::new(RefCell::new(None));
         let task = glib::spawn_future_local(run(
             engine,
@@ -74,7 +76,8 @@ pub(super) async fn initialize(
     bus_name: String,
     mut current: impl FnMut() -> Arc<EngineView>,
 ) -> Result<bool, glib::Error> {
-    let service = DbusService::connect(snapshot, bus_name, || {
+    let roots = shared.borrow().roots.clone();
+    let service = DbusService::connect_with_roots(snapshot, roots, bus_name, || {
         shared.borrow_mut().apply_view(current());
     })
     .await?;
@@ -84,6 +87,10 @@ pub(super) async fn initialize(
         let mut shared = shared.borrow_mut();
         let needs_metadata = shared.apply_view(current());
         shared.dbus = Some(service);
+        if let Some(dbus) = &shared.dbus {
+            use adw::prelude::*;
+            dbus.emit_roots(&shared.roots.borrow().to_variant());
+        }
         needs_metadata
     };
     let initial = shared.borrow().store.current();

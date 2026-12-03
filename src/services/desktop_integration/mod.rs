@@ -5,7 +5,9 @@
 //! semantic changes. It never starts workers, requests audits or queries providers.
 mod contract;
 mod dbus;
+mod files;
 mod lifecycle;
+pub(crate) use files::configured as configured_root;
 mod metadata;
 mod projection;
 mod publisher;
@@ -40,6 +42,7 @@ pub(crate) struct DesktopIntegration {
 
 struct Shared {
     store: SnapshotStore,
+    roots: files::Roots,
     metadata: BTreeMap<AccountId, AccountMeta>,
     details_shared: bool,
     dbus: Option<DbusService>,

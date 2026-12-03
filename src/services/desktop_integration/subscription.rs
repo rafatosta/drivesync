@@ -28,6 +28,7 @@ impl Shared {
     /// Rebuilds the in-memory snapshot regardless of bus availability. Signals are
     /// emitted only while the object is actually registered and owns its name.
     pub(super) fn reproject(&mut self) {
+        self.publish_roots();
         let content = projection::project(&self.view, &self.metadata, self.details_shared);
         let Some(snapshot) = self.store.replace(content) else {
             return;
