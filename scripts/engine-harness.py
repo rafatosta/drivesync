@@ -74,6 +74,19 @@ def execution_limit(count, threads):
     return math.ceil(count / threads) * 610 + 60
 
 
+def active_group_members(group):
+    members = []
+    for path in pathlib.Path("/proc").glob("[0-9]*/stat"):
+        try:
+            record = path.read_text()
+            fields = record[record.rfind(")") + 2:].split()
+            if int(fields[2]) == group and fields[0] != "Z":
+                members.append(int(path.parent.name))
+        except (OSError, ValueError):
+            continue
+    return members
+
+
 def supervise(command, seconds, log_path=None):
     """Stream output to disk and bound only this invocation's process group."""
     started = time.monotonic()
@@ -82,10 +95,18 @@ def supervise(command, seconds, log_path=None):
         child = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT,
                                  start_new_session=True)
         try:
-            child.wait(timeout=seconds)
+            child.wait(timeout=max(0, started + seconds - time.monotonic()))
         except subprocess.TimeoutExpired:
             forced = True
         finally:
+            residual = active_group_members(child.pid) if child.poll() is not None else []
+            if forced:
+                log.write("\nHarness supervision: external deadline expired; terminating invocation group\n")
+            elif residual:
+                log.write(f"\nHarness infrastructure: residual process group forcibly terminated: {residual}\n")
+            elif sys.exc_info()[0] is not None:
+                log.write("\nHarness supervision: interrupted; terminating invocation group\n")
+            log.flush()
             # Also retire descendants left behind by a normally exited parent.
             try:
                 os.killpg(child.pid, signal.SIGTERM)
@@ -106,9 +127,13 @@ def supervise(command, seconds, log_path=None):
     return child.returncode, output, forced, time.monotonic() - started
 
 
+class RunInterrupted(Exception):
+    """A termination signal received by the wrapper."""
+
+
 def main():
-    def interrupt(*_):
-        raise KeyboardInterrupt
+    def interrupt(signum, _frame):
+        raise RunInterrupted(signum)
     signal.signal(signal.SIGTERM, interrupt)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["list", "regular", "extended", "complete", "known", "scenario"])
@@ -174,22 +199,28 @@ def main():
         outcome = outcome_for(returncode, valid, output, args.mode == "known", issue)
         if forced:
             outcome = "external_timeout"
-        if forced or returncode or not valid or args.mode == "known":
-            exit_code = 124 if forced else (shell_status(returncode) or 1)
+        if forced or returncode or not valid or outcome == "infrastructure_failure" or args.mode == "known":
+            exit_code = 124 if forced else (shell_status(returncode) or (2 if outcome == "infrastructure_failure" else 1))
         result = {"tests": names, "seconds": round(seconds, 3), "returncode": returncode, "outcome": outcome, "external_timeout": forced, "limit_seconds": limit,
+                  "forced_descendant_cleanup": "residual process group forcibly terminated" in output,
                   "started_utc": timestamp, "counts": list(map(int, counts[0])) if valid else None}
         if args.mode == "known":
             result["issue"] = issue
         results.append(result)
         print(json.dumps(result), flush=True)
         if args.output:
-            args.output.write_text(json.dumps({"build_seconds": round(build_seconds, 3), "threads": args.threads, "results": results}, indent=2) + "\n")
+            temporary = args.output.with_suffix(".tmp")
+            temporary.write_text(json.dumps({"binary": binary, "build_seconds": round(build_seconds, 3), "threads": args.threads, "results": results}, indent=2) + "\n")
+            temporary.replace(args.output)
     return exit_code
 
 
 if __name__ == "__main__":
     try:
         sys.exit(main())
+    except RunInterrupted as error:
+        print("Harness suite terminated by signal; owned process group terminated; native logs preserved", file=sys.stderr)
+        sys.exit(128 + error.args[0])
     except KeyboardInterrupt:
         print("Harness suite interrupted; owned process group terminated; native logs preserved", file=sys.stderr)
         sys.exit(130)

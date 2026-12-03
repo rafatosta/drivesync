@@ -29,7 +29,17 @@ def available():
     return int(memory['MemAvailable'].split()[0]) * 1024
 
 
-def sample():
+def temperatures():
+    readings = {}
+    for path in pathlib.Path('/sys/class/thermal').glob('thermal_zone*/temp'):
+        try:
+            readings[(path.parent / 'type').read_text().strip()] = int(path.read_text())
+        except (OSError, ValueError):
+            pass
+    return readings
+
+
+def sample(load_pids=()):
     """PSS avoids counting shared pages as independent allocations."""
     rows = []
     parents = {}
@@ -60,7 +70,7 @@ def sample():
             command = (proc/'comm').read_text().strip()
             sockets = sum(os.readlink(fd).startswith('socket:') for fd in (proc/'fd').iterdir())
             counters = dict(line.split(':',1) for line in (proc/'io').read_text().splitlines())
-            rows.append(dict(pid=int(proc.name), command=command, sockets=sockets, io={key:int(value) for key,value in counters.items()}, cpu_ticks=int(fields[11])+int(fields[12]),
+            rows.append(dict(pid=int(proc.name), parent=int(fields[1]), role=('load' if int(proc.name) in load_pids else 'native' if command.startswith('drivesync_engin') else 'supervisor'), command=command, sockets=sockets, io={key:int(value) for key,value in counters.items()}, cpu_ticks=int(fields[11])+int(fields[12]),
                              rss_kib=int(status['VmRSS'].split()[0]) if 'VmRSS' in status else 0,
                              pss_kib=pss, threads=int(status['Threads']),
                              fds=len(list((proc/'fd').iterdir()))))
@@ -77,6 +87,7 @@ def load(kind, deadline, directory):
     path = directory / f'load-{os.getpid()}'
     try:
         while time.monotonic() < deadline:
+            cycle_started = time.monotonic()
             if kind == 'cpu':
                 hashlib.sha256(block).digest()
             else:
@@ -90,6 +101,8 @@ def load(kind, deadline, directory):
                 for index in range(64):
                     small = directory / f'small-{os.getpid()}-{index}'
                     small.write_bytes(block[:128]); small.unlink()
+                # Bound write volume as well as the temporary file's maximum size.
+                time.sleep(max(0, 1 - (time.monotonic() - cycle_started)))
     finally:
         path.unlink(missing_ok=True)
 
@@ -108,7 +121,7 @@ def main():
     environment = dict(commit=subprocess.check_output(['git','rev-parse','HEAD'], text=True).strip(),
                        cpus=cpus, mem_available=available(), disk_free=shutil.disk_usage(ROOT).free,
                        sdk=os.environ.get('FLATPAK_ID'), limits=dict(memory_floor_gib=2,disk_floor_gib=10,
-                       phase_seconds=3600,io_bytes=256*1024*1024,io_files=65),
+                       io_write_bytes_per_second_ceiling=68*1024*1024,phase_seconds=3600,cpu_temperature_ceiling_millicelsius=95000,io_bytes=256*1024*1024,io_files=65),
                        source_sha256=hashlib.sha256((ROOT/'scripts/engine-harness.py').read_bytes()).hexdigest())
     write(directory/'environment.json', environment)
     if args.phase == 'repeated':
@@ -142,12 +155,12 @@ def main():
                     with (target/'console.log').open('w') as log:
                         child=subprocess.Popen([sys.executable,str(ROOT/'scripts/engine-harness.py'),suite,'--threads',str(threads),'--output',str(target/'result.json')],stdout=log,stderr=subprocess.STDOUT,env=env)
                         while child.poll() is None:
-                            observation = dict(elapsed=time.monotonic()-start, processes=sample(), loadavg=os.getloadavg(), mem_available=available(), cpu=pathlib.Path('/proc/stat').read_text().splitlines()[0], io=pathlib.Path('/proc/diskstats').read_text())
+                            observation = dict(elapsed=time.monotonic()-start, processes=sample([helper.pid for helper in helpers]), temperatures=temperatures(), loadavg=os.getloadavg(), mem_available=available(), cpu=pathlib.Path('/proc/stat').read_text().splitlines()[0], io=pathlib.Path('/proc/diskstats').read_text())
                             samples.append(observation)
                             with (target/'resources.jsonl').open('a') as resource_log:
                                 resource_log.write(json.dumps(observation)+'\n')
-                            if available()<2*1024**3:
-                                child.terminate(); child.wait(); raise RuntimeError('Memory pressure; measurements invalid')
+                            if available()<2*1024**3 or observation['temperatures'].get('x86_pkg_temp',0)>=95000:
+                                child.terminate(); child.wait(); raise RuntimeError('Memory or thermal safety ceiling; phase incomplete')
                             time.sleep(0.5)
                     residual=list(tmp.iterdir())
                     storage = {}
@@ -172,7 +185,10 @@ def main():
                     for helper in helpers:
                         helper.terminate()
                     for helper in helpers:
-                        helper.wait(timeout=5)
+                        try:
+                            helper.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            helper.kill(); helper.wait(timeout=5)
                     write(target/'post-processes.json',sample())
                     if tmp.exists() and list(tmp.iterdir()):
                         shutil.move(str(tmp),str(target/'retained-interrupted-scenarios'))

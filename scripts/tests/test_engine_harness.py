@@ -5,6 +5,8 @@ import tempfile
 import sys
 import os
 import subprocess
+import io
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -90,6 +92,23 @@ class OutcomeTests(unittest.TestCase):
 
 
 class SupervisionTests(unittest.TestCase):
+    def test_external_timeout_is_explicit_in_json_and_shell_status(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = pathlib.Path(directory) / "result.json"
+            build = SimpleNamespace(returncode=0, stdout=harness.json.dumps({
+                "reason": "compiler-artifact", "executable": "/unused",
+                "target": {"name": "drivesync_engine"}}))
+            with patch.object(sys, "argv", ["engine-harness", "regular", "--output", str(target)]), \
+                 patch.object(harness.subprocess, "run", return_value=build), \
+                 patch.object(harness, "inventory", return_value={"regular": {"fixture"}}), \
+                 patch.object(harness, "supervise", return_value=(-9, "partial output", True, 1.0)), \
+                 patch.object(sys, "stdout", io.StringIO()):
+                self.assertEqual(harness.main(), 124)
+            result = harness.json.loads(target.read_text())["results"][0]
+            self.assertEqual(result["outcome"], "external_timeout")
+            self.assertTrue(result["external_timeout"])
+            self.assertIsNone(result["counts"])
+
     def test_budget_respects_native_waves(self):
         self.assertEqual(harness.execution_limit(96, 8), 7380)
         self.assertEqual(harness.execution_limit(1, 8), 670)
@@ -103,6 +122,14 @@ class SupervisionTests(unittest.TestCase):
             self.assertEqual(log.read_text(), output)
             self.assertIn("evidence", output)
             self.assertFalse(forced)
+
+    def test_successful_parent_cannot_hide_live_descendants(self):
+        status, output, forced, _ = harness.supervise(
+            [sys.executable, "-c", "import subprocess; subprocess.Popen(['sleep','30'])"], 5)
+        self.assertEqual(status, 0)
+        self.assertFalse(forced)
+        self.assertIn("residual process group forcibly terminated", output)
+        self.assertEqual(harness.outcome_for(status, True, output, False), "infrastructure_failure")
 
     def test_unrelated_process_survives_timeout(self):
         unrelated = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
