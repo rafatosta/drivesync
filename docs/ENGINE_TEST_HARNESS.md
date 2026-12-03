@@ -793,3 +793,300 @@ exercised independently as well as collectively. The workspace output was separa
 confirm exactly 96 Harness passes and five Harness ignored reproductions. The final helper's 15
 Python checks were rerun after its last edit and passed. Execution logs and measurement JSON are local
 validation artifacts under `_build/item8-*`, not additional tracked reports or a classification manifest.
+
+## Final repeated-execution validation (item 9 — 2026-12-03)
+
+**Not fit for integration.** The campaign found and fixed two independent fixture defects, but
+`connection::harness::scenarios::public_contract::public_audit_rejects_an_unconfirmed_effect_then_confirms_recovered_operation_suite_extended`
+still intermittently fails with `Synchronization(InventoryUnavailable)`. It failed again in the final extended,
+complete serial, complete parallel and workspace checks. Passing invocations did not invalidate these failures.
+No production Engine behavior, public contract, GUI, D-Bus, GNOME extension or F1–F5 reproduction was changed.
+No merge, rebase, push or pull request was performed.
+
+### Environment, revisions and operational limits
+
+The branch started clean at `dfaa10d` on `feature/engine-test-harness`. Validated implementation is `0bd82fb`
+(the final Rust Harness change is `da07055`); the delivery commit adds this consolidated report. All Rust
+compilation, tests, Clippy, formatting and rustdoc ran exclusively in `org.gnome.Sdk//50` with its Rust stable
+extension: rustc/Cargo 1.98.1. Hardware was an Intel Core i5-13420H, twelve logical CPUs in the observed affinity,
+about 15.3 GiB RAM, initially about 7.5 GiB available and 433 GiB free on the repository's NVMe filesystem.
+After the interrupted session, about 11 GiB RAM and 430 GiB disk remained available. The desktop was shared;
+“normal” means no synthetic load, not an otherwise idle machine. There was a substantial interruption between
+sessions; elapsed wall-clock gaps are not sustained Engine execution or load.
+
+No concurrent Cargo/rustc build was found before starting or when rechecked. Cargo invocations and native runs
+were sequential; the historical build used an independent target directory. SDK `python3` and `vmstat` were
+available; `stress-ng`, `pidstat` and an external `time` executable were unavailable. Monitoring used `/proc`
+and CPU thermal sensors. Cgroup limit files were unavailable inside the SDK; affinity is not a claim about
+unmeasured CPU quotas. No SDK component or dependency was installed or updated.
+
+Initial duration estimate was 1–2 hours, excluding investigation and historical compilation. Repeated failures
+required additional investigation and reruns; the interruption is excluded from execution statistics. Load
+planning bounded disposable storage to 256 MiB, reserved 1 GiB for logs and 6 GiB for the historical build,
+required 10 GiB free disk and 2 GiB available RAM, and set a 95 °C CPU-package ceiling. Each load worker has a
+900-second lifetime; the phase runner stops admitting runs after one hour. I/O would use one bounded file
+(about 64.5 MiB), at most 65 file names and at most one write cycle per second, all beneath the owned temporary
+root on the Harness filesystem. CPU workers were planned at 6, 10 and 12, with eight native test threads.
+These are configured limits, **not achieved load measurements**: no synthetic-load phase was started.
+
+### Method, supervision and preservation
+
+`scripts/engine-harness.py` continues to use Cargo artifact discovery and native libtest selection/scheduling.
+The inventory remains **69 regular + 27 extended = 96 tests**, plus five ignored known reproductions. No Rust
+test was removed or ignored to obtain a pass. Python supervisor/classification coverage grew to 23 tests.
+Every repetition starts a fresh native process; scenario/account identities, Inventory and material roots
+remain unique. There is no automatic retry that converts a failed invocation to approval.
+
+Native stdout/stderr now go directly to an incrementally written log, rather than being held until the run
+finishes. Result JSON is replaced atomically after each completed invocation. External supervision uses a
+monotonic timeout of `ceil(selected_tests / threads) * 610 + 60` seconds, based on scenario/shutdown scheduling
+waves, without replacing the Harness's internal deadlines. It creates a new process group, terminates only that
+group, escalates to KILL if needed and waits for the child. Live descendants after a successful parent exit are
+explicit infrastructure failure. External expiry is `external_timeout` with wrapper status 124; native failure
+and signal statuses propagate separately. TERM/interrupt markers and already written logs survive cleanup.
+The known F4 reproduction contains up to eighty scenarios inside one native test; its external budget is a
+reproduction-process cap, not eighty renewed scenario budgets. An external expiry would therefore be
+inconclusive/infrastructure evidence, never proof of F4.
+
+Tests cover native statuses, explicit timeout JSON, descendant cleanup, TERM-resistant processes, preservation
+of output and survival of an unrelated process. The actual session interruption also retained native output,
+resource JSONL and material in `retained-interrupted-scenarios`; no native descendant remained active afterward.
+That invocation has 72 completed `ok` lines but no final native summary. It is excluded from completed-run rates
+and totals, not counted as an Engine failure or successful repetition.
+
+Raw evidence is under `_build/item9-validation/`: environment and cgroup records, per-campaign environment/result
+JSON, native logs, incremental resource samples, retained scenarios, `incidents.json`, interruption metadata,
+known reproductions, historical comparison and `summary.json`. Every run has a timestamped campaign and unique
+invocation directory. The campaign archives the owned `scenarios` directory beneath the invocation's
+`retained-scenarios`; embedded report paths identify the original observation location, while the invocation
+path identifies the archive. Archived Inventory is post-process material, not an atomic copy of the earlier
+report snapshot. Initial versions of the campaign runner mislabeled completion as `started_utc`; native JSON
+always retained the authoritative UTC start. `0bd82fb` separates the two timestamps.
+
+Build/check time is recorded separately from native invocation time. The tables below use the helper's
+monotonic invocation duration, including process launch, wait, group cleanup and log reread. Native libtest's
+own duration is available in each log. Preparation, teardown and in-process diagnostic work were not separately
+instrumented; parent wall time includes Cargo, sampling and archiving. Python's timed wait can add polling
+latency of approximately 50 ms, which matters for subsecond comparisons. The complete output is reread after
+execution for classification; incremental persistence does not claim bounded final parsing memory.
+
+### Coverage and stopping decision
+
+The reference minimum was not silently reduced. Planned normal groups were regular 1×10, regular 8×50,
+extended 8×10, complete 1×3 and complete 8×20. The unchanged regular portion completed its 10/50 clean runs at
+`5fb0b07` and passed again in final validation. The affected extended/complete portions were restarted after
+fixture changes. The final Rust source completed ten clean extended runs and three completed normal serial
+runs across the interrupted/resumed sessions, but one of those serial runs failed. The planned twenty complete
+parallel repetitions on that source were not reached.
+
+| Phase | Obtained coverage | Result / remaining coverage |
+| --- | --- | --- |
+| Environment / inventory | SDK, resources, ownership, tools and 69/27/5 checked | Completed |
+| Normal repetition | 175 completed suite invocations across recorded versions; 11,280 tests | Five unexpected test failures; one additional interrupted invocation excluded |
+| Additional parallelism | Planned 2, 4, 12 and 16 threads: 5 regular + 3 complete runs each | Not started |
+| Controlled CPU load | Planned 3 conditions, 10 regular + 5 complete runs each | Not started |
+| Controlled I/O load | Planned 10 regular + 5 complete runs | Not started |
+| Combined load | Planned 10 regular + 5 complete runs | Not started |
+| Resources / residuals | Samples from normal completed/interrupted invocations | Partial; no stressed-session or long-lived Engine claim |
+| Diagnostics / intermittence | Failure reports, targeted regressions, archive and interruption evidence | Remaining audit fixture blocks approval |
+| Historical overhead | 10 paired five-test successes and 5 paired F1 failures | Aggregate comparison completed; component/scaling attribution limited |
+| Final checks / main review | All listed commands attempted independently | Four required test commands failed; integration rejected |
+
+The stopping criterion was **repeated infrastructure failures invalidating the measurements**, as provided by
+the operational plan. It was not thermal, memory or disk exhaustion. Continuing to collect a stress approval
+matrix around an unresolved normal fixture would not establish the requested reliability. The unexecuted
+32 parallelism, 45 CPU, 15 I/O and 15 combined-load invocations remain pending; no load stability is inferred.
+
+### Normal results by version and configuration
+
+All counts below are completed invocations. “Pass” is the invocation pass count, not an erasure of earlier
+failures. Durations are seconds. P95 is nearest-rank and shown only for at least twenty observations; even
+then it is a descriptive sample quantile, not a population guarantee. Different versions/configurations are
+not combined into one performance mean.
+
+| Commit | Suite | Threads | Runs | Pass / fail | Tests | Min | Mean | Median | Max | P95 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `0bd82fb` | complete | 1 | 2 | 1 / 1 | 192 | 264.851 | 265.269 | 265.269 | 265.686 | — |
+| `4027a77` | regular | 1 | 10 | 10 / 0 | 690 | 15.443 | 15.658 | 15.643 | 15.795 | — |
+| `4027a77` | regular | 8 | 25 | 24 / 1 | 1725 | 2.775 | 3.002 | 3.025 | 3.229 | 3.222 |
+| `5fb0b07` | complete | 1 | 3 | 3 / 0 | 288 | 264.410 | 264.593 | 264.427 | 264.943 | — |
+| `5fb0b07` | complete | 8 | 5 | 4 / 1 | 480 | 48.086 | 48.119 | 48.096 | 48.200 | — |
+| `5fb0b07` | extended | 8 | 10 | 10 / 0 | 270 | 45.746 | 45.815 | 45.797 | 45.951 | — |
+| `5fb0b07` | regular | 1 | 10 | 10 / 0 | 690 | 15.150 | 15.468 | 15.403 | 16.000 | — |
+| `5fb0b07` | regular | 8 | 50 | 50 / 0 | 3450 | 2.622 | 2.988 | 2.874 | 4.582 | 3.728 |
+| `879ece7` | extended | 8 | 6 | 5 / 1 | 162 | 45.749 | 45.818 | 45.808 | 45.886 | — |
+| `da07055` | complete | 1 | 1 | 1 / 0 | 96 | 265.041 | 265.041 | 265.041 | 265.041 | — |
+| `da07055` | extended | 8 | 10 | 10 / 0 | 270 | 45.754 | 45.842 | 45.856 | 45.907 | — |
+| `dfaa10d` | regular | 1 | 10 | 10 / 0 | 690 | 15.452 | 15.789 | 15.731 | 16.203 | — |
+| `dfaa10d` | regular | 8 | 33 | 32 / 1 | 2277 | 2.671 | 2.995 | 2.923 | 3.980 | 3.825 |
+
+Completed normal invocations executed 11,275 passing and five failing tests, with zero selected tests ignored.
+The two early regular failures and three subsequent audit-fixture failures are retained by version. This is
+not a “stable final 175/175” result. The historical item-8 timings remain references, not acceptance limits;
+shared-desktop activity and observation overhead prevent a precise performance-regression claim.
+
+### Findings and localized changes
+
+* **I1 — diagnostic fixture race**, `dfaa10d`, regular eight-thread invocation 33: the initial tree violation
+  was retained in the reason, but independent report reads observed the Engine changing Inventory. Stopping
+  the account before introducing the deliberate difference (`ebf362a`) keeps that fixture static. One hundred
+  exact regressions passed; the later 10 serial/50 parallel regular matrix passed.
+* **I2 — 40 ms initialization assumption**, `4027a77`, regular parallel invocation 25: initialization exhausted
+  the fixture budget before the intended wait. `f693c72` enables `test-util` on the existing Tokio dev-dependency
+  and advances virtual time only after real setup, without extending the real Engine deadlines or changing
+  monitoring intervals. One hundred alternating serial/parallel invocations exercised 500 checks successfully.
+* **I3/I4/I6 and final recurrence — incomplete audit availability**, first seen in complete eight-thread
+  invocation 5 at `5fb0b07`, again in extended invocation 6 at `879ece7`, and complete serial invocation 2 at
+  `0bd82fb` after resumption. The public API returned `InventoryUnavailable`. Its contract permits refusal on
+  busy/unreadable Inventory; the worker can also reject a changed audit horizon. Reports do not expose which
+  of those internal branches caused each occurrence. This is an unresolved live-fixture availability/horizon
+  assumption, not proof of an Engine production defect.
+* `879ece7` prevents premature confirmation with an item-specific metadata fault. `da07055` additionally
+  observes the applied feed revision and refuses later polls during capture. These **partial corrections did
+  not eliminate the failure**. No API error is retried or accepted as a pass. The final extended, serial,
+  parallel and workspace checks reproduce it, so the suite remains a regression reproduction rather than an
+  approved stable oracle. A deterministic account-scoped test seam or an agreed way to test permitted API
+  refusal while retaining incomplete-attestation coverage is still needed; arbitrary sleeps, timeout
+  increases, blanket error acceptance and production changes are not substitutes.
+* **I5 — invalid partial-count equality**: a controlled incomplete audit legitimately reported local 1 / remote
+  0 while both material replicas had the expected bytes. The current test bounds partial counters against
+  the sole expected file, checks exact material and persisted `AppliedUnconfirmed`, and requires unconfirmed
+  operations. After recovery it requires all complete counts to equal one, in addition to the previous
+  equality assertions. This corrects a cross-horizon comparison; it does not make an API refusal pass.
+* **Discarded update-content investigation**: two targeted variants remained `AppliedUnconfirmed` with
+  `TransferIncomplete` for the 90-second recovery observation, although both replicas held 90,000 expected
+  bytes and the baseline still held eight. Attribution to Engine versus simulator recovery is inconclusive.
+  The variant was not added to the suite; its patch against `5fb0b07`, second full report, Inventory and
+  timeline remain in `investigation-audit/`. The first attempt retained its native log but lost its private
+  SDK temporary report; that preservation limitation is explicit. Production behavior was not corrected.
+
+`incidents.json` records full test names, commits/configurations, occurrence frequencies, evidence and paths.
+A successful later invocation never retracts an incident. Original reasons, causal/provider records, public
+views and persisted observations survived the principal failures. Temporal rereads remain non-atomic; neither
+stable boundary samples nor an API error alone prove an internal cause. No cross-account isolation defect or
+external process timeout was observed in the executed campaign, but the missing phases cannot be certified.
+
+### Resource observations and residuals
+
+The first two pilot campaigns used group-only sampling that missed the new native sessions; their native
+resource metrics are unavailable and excluded from the following claims. Later runs tracked descendants.
+Sampling was approximately every 0.5 s. Maximum observed individual native RSS was 121.3 MiB; the largest
+sampled native-tree PSS sum was 119.8 MiB and observed whole-tree PSS contributions reached 131.1 MiB. RSS was
+not indiscriminately summed. Observed native-family maxima were 117 threads, 318 descriptors and 92 socket
+FDs; maximum observed CPU-package temperature was 90 °C. These are sampled lower bounds on possible peaks,
+not exhaustive lifetime maxima. Global CPU utilization included other desktop programs; one regular parallel
+group averaged about 62%, whereas resumed serial groups averaged about 2.5%. Neither is a controlled load.
+
+`/proc` processes/FDs can disappear during sampling; PSS access can fail and entire short-lived children can
+be missed. Whole-tree PSS is the sum of observed contributions, not a reliable exhaustive aggregate. Exact
+CPU totals for short-lived children, connection lifetimes, per-account memory, staging peaks and isolated
+SQLite/I/O costs were not measured reliably. Absence of those metrics is not absence of consumption or leaks.
+No prolonged single-Engine-session leak assessment was completed; process termination releases OS resources.
+
+The final evidence-tree scan found 41 retained Inventory databases of 28,672–57,344 bytes,
+and 40,891,273 bytes of evidence files overall, excluding the separate 2.3 GiB historical build
+and small top-level command logs. Available later-campaign `storage.json` listings account for 1,316,695
+bytes of retained material/configuration/reports; early pilots and interrupted/closeout invocations are not
+included in that subset. These are post-run sizes, not peak generated I/O or staging occupancy. No staging
+entry appeared in that listing subset; this does not establish absence of transient staging consumption.
+Successful scenario directories were removed. Empty per-process containers remained, and two deliberate
+deadline-test fixtures intentionally retained reports/data in passing regular/complete invocations. The
+campaign archived those owned roots for inspection, together with actual failing scenarios. These are
+identified as empty containers or intentional evidence, not unbounded leaked account state. Post-process
+checks and supervised-group checks found no active native descendants or simulated servers; sockets are
+released by process exit. This does not prove correct in-session release of every connection, gate or worker.
+No synthetic load helpers/files were created. Build targets, logs and failed evidence are intentionally kept
+outside Git. Child-specific environments were scoped to subprocesses; the user's environment was not changed.
+
+### Diagnostic overhead against `8014b645`
+
+A detached worktree and separate `_build/item9-old-target` were used with the same SDK, locked offline cache,
+two build jobs and eight native threads. Historical compilation took 78.851 s and is excluded below. Ten
+alternating old/current pairs each ran the same five scenarios (empty synchronization, upload sizes, download
+sizes, nested directories and independent accounts), mapping only the suite suffix. Five alternating pairs
+ran the same F1 reproduction; all ten failures matched its specific oracle, not a timeout. Diagnostics were
+not disabled on the current source.
+
+| Condition | Version | Invocations / tests | Wrapper median | Native median | Native range | Retained material bytes | Dedicated diagnostic bytes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| success | old | 10 / 50 | 0.717 s | 0.705 s | 0.67–0.76 s | 0 | 0 |
+| success | current | 10 / 50 | 0.766 s | 0.720 s | 0.69–0.75 s | 0 | 0 |
+| failure | old | 5 / 5 | 0.265 s | 0.240 s | 0.24–0.25 s | 211201 | 0 |
+| failure | current | 5 / 5 | 0.315 s | 0.260 s | 0.25–0.27 s | 867547 | 615344 |
+
+Successful native medians differ by about 15 ms, inside overlapping ranges; failed F1 native medians differ
+by about 20 ms. The wrapper's roughly 50 ms polling granularity makes its median delta unsuitable as a precise
+diagnostic-cost estimate. There are too few samples for a representative P95 or causal regression claim.
+The old version wrote no dedicated diagnostic files; current F1 failures retained 615,344 diagnostic bytes in
+five runs. Native logs separately total 5,600 old / 6,685 current bytes. Material bytes include Inventory and
+configuration as well as diagnostics. Successful cases left no material files beneath their temporary roots.
+
+This separates successful-run aggregate cost, failure aggregate cost and artifact volume. It does **not**
+isolate initial hashing, events, causal markers, history, snapshots, rereads, rendering and JSON persistence
+individually. The five fixed scenarios include different file/account footprints but are not an account/file/
+request scaling curve. Synchronous diagnostic I/O, non-atomic evidence and desktop/cache variation remain
+limitations. No non-equivalent full suites or disabled-diagnostic current build were compared.
+
+### Known reproductions and final technical checks
+
+Known cases were run once each, independently, with persistent SDK temporary roots. They are excluded from
+regular/extended approval rates.
+
+| Issue | Classification | Duration | Meaning |
+| --- | --- | ---: | --- |
+| F1 | `expected_failure` | 0.315 s | Specific published-convergence oracle reproduced |
+| F2 | `inconclusive` | 90.357 s | Internal timeout; does not confirm F2 |
+| F3 | `expected_failure` | 0.315 s | Specific published-convergence oracle reproduced |
+| F4 | `unexpected_pass` | 28.989 s | All 80 rounds passed; probabilistic defect is not proved fixed |
+| F5 | `inconclusive` | 90.063 s | Internal timeout; does not confirm F5 |
+
+Classification still relies on native textual markers. Oracles are now scoped to the selected issue, and
+ambiguous assertions, deadlines and infrastructure failures cannot become an expected reproduction. This is
+conservative heuristic classification, not structured proof from the Engine.
+
+| Final command | Result |
+| --- | --- |
+| `cargo fmt --all --check` | Passed; status 0 |
+| Clippy workspace/all-targets, `-D warnings` | Passed; status 0 |
+| Python helper tests | 23 passed; status 0 |
+| Native inventory | 69 regular / 27 extended / 5 known preserved; status 0 |
+| Regular, eight threads | 69 passed; status 0 |
+| Extended, eight threads | 26 passed / 1 failed (audit fixture); status 101 |
+| Complete, one thread | 95 passed / 1 failed (audit fixture); status 101 |
+| Complete, eight threads | 95 passed / 1 failed (audit fixture); status 101 |
+| `cargo test --workspace` | 626 passed / 1 failed / 61 ignored across executed targets; audit fixture failed; status 101 |
+| `cargo doc --workspace --no-deps --document-private-items` | Passed; status 0 |
+| `cargo test --workspace --doc` | 1 passed; status 0 |
+
+`git diff --check` passed before delivery. The completed Rust-test accounting is **13,043 test executions**,
+excluding ignored tests and the interrupted invocation: 11,280 repeated-suite tests; 732 targeted/smoke/
+investigation tests; 288 final selected-suite tests; five known reproductions; 110 historical-overhead tests;
+627 workspace tests; and one doctest. These are repeated executions, not distinct test definitions. Expected
+known failures and discarded investigative failures are not merged into a regular-suite pass rate. The final
+selected suites alone have 285 passing / three failing tests; the workspace independently reproduces the same
+failure. The 72 completed lines from the interruption are an additional lower-bound observation, not a full
+run. Python's 23 final checks are separate from the Rust total.
+
+### Compatibility and recommendation
+
+Remote main was verified as `7ffe49a4f415adca65b7e648c21375b29841302f`; common ancestor is
+`b32ac61930e693fb466720954c6b12dad8630146`. Before the delivery report there were 50 main-only and 19
+Harness-only commits; the delivery report adds one Harness commit. Of 200 main-changed and 22 branch-changed
+files, `docs/README.md` overlaps. The complete main-side Engine diff was reviewed: comments/rustdoc only,
+without Inventory schema, synchronization mechanism or public signature/type changes. Other main changes
+substantially reorganize application/desktop/UI code, so workspace compatibility still needs actual validation
+after updating the branch. No simulated textual merge was treated as proof of semantic compatibility.
+
+**Do not integrate this branch yet.** Resolve the incomplete-audit fixture without weakening its contract,
+retire neither its failure nor its assertions merely to pass, and rerun the affected normal matrix. Then run
+the pending parallelism/load matrix and all final SDK checks on the resulting source. After any main update,
+repeat formatting, workspace Clippy/tests/docs/doctests, inventory and complete serial/parallel runs, plus
+focused connection/account and changed application-boundary validation; rerun the broader stress campaign if
+Engine behavior or ownership changes. No maintainer exception to approval criteria is implied by this report.
+
+Provisional daily feedback can use regular/eight threads, backed by its 10 serial/50 parallel clean group and
+final regular pass. Relevant-change validation should include complete/eight threads but currently cannot
+produce integration approval. For concurrency investigation, native one/eight-thread runs are available;
+2/4/12/16 and controlled loads have no validated safety/performance recommendation. Before integration, require
+complete serial and parallel runs, all workspace checks and the missing campaign after resolving the blocker.
+The configuration most suitable for release approval is therefore **not established** by this item.
