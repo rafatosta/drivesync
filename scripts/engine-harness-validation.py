@@ -173,9 +173,10 @@ def main():
                     write(target/'storage.json',storage)
                     if residual:
                         shutil.move(str(tmp),str(target/'retained-scenarios'))
-                    row=dict(id=ident, suite=suite, threads=threads,cpu_workers=workers,io=io,returncode=child.returncode,wall_seconds=time.monotonic()-start,residual_directories=len(residual),path=str(target),started_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
+                    row=dict(id=ident, suite=suite, threads=threads,cpu_workers=workers,io=io,returncode=child.returncode,wall_seconds=time.monotonic()-start,residual_directories=len(residual),path=str(target),finished_utc=datetime.datetime.now(datetime.timezone.utc).isoformat())
                     if (target/'result.json').exists():
                         row['native']=json.loads((target/'result.json').read_text())
+                        row['started_utc']=row['native']['results'][0]['started_utc']
                     results.append(row);write(directory/'results.json',results);write(target/'resources.json',samples)
                     print(json.dumps({key:value for key,value in row.items() if key!='native'}),flush=True)
                 finally:
