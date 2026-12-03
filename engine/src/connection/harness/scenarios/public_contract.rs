@@ -413,6 +413,20 @@ async fn public_audit_rejects_an_unconfirmed_effect_then_confirms_recovered_oper
         Fault::Status(503),
         None,
     );
+    let applied_revision = h.remote("a").revision();
+    h.wait_until("a provider poll containing the applied file", |h| {
+        h.sim.log().iter().any(|request| {
+            request.subject.as_deref() == Some(&h.acct("a").subject)
+                && request.endpoint == Endpoint::Changes
+                && (200..300).contains(&request.status)
+                && request
+                    .observed_revision
+                    .is_some_and(|revision| revision >= applied_revision)
+        })
+    })
+    .await;
+    // An incomplete horizon must remain unchanged while the API captures its evidence.
+    h.inject("a", Endpoint::Changes, Fault::Status(503), None);
     h.wait_until("the applied upload to be persisted", |h| {
         h.inventory("a")
             .iter()
@@ -447,8 +461,21 @@ async fn public_audit_rejects_an_unconfirmed_effect_then_confirms_recovered_oper
         .await
         .expect("the API can report an incomplete captured audit");
     assert!(!audit.initial_complete && !audit.coverage_complete);
-    assert_eq!(audit.local_entries, audit.remote_entries);
+    // Partial captured coverage need not have equal cardinalities on the two sources.
+    assert!(audit.local_entries <= 1 && audit.remote_entries <= 1);
     assert_eq!(audit.inventory_items, 1);
+    assert_eq!(h.local("a").read("held.bin"), contents);
+    assert_eq!(h.remote("a").read(&remote_id), contents);
+    assert!(h
+        .inventory("a")
+        .iter()
+        .flat_map(|item| &item.pending_operations)
+        .any(|operation| {
+            matches!(
+                operation.state,
+                crate::inventory::models::OperationState::AppliedUnconfirmed
+            )
+        }));
     assert!(audit.unconfirmed_operations > 0);
     h.clear_faults();
     h.converge("a").await;
@@ -458,6 +485,9 @@ async fn public_audit_rejects_an_unconfirmed_effect_then_confirms_recovered_oper
         .await
         .expect("recovered effect is auditable");
     assert_eq!(audit.unconfirmed_operations, 0);
+    assert_eq!(audit.local_entries, 1);
+    assert_eq!(audit.remote_entries, 1);
+    assert_eq!(audit.inventory_items, 1);
     assert_eq!(audit.local_entries, audit.remote_entries);
     assert_eq!(audit.local_entries, audit.inventory_items);
     h.finish().await;
