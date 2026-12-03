@@ -17,6 +17,16 @@ pub(super) struct Session {
     writer: std::sync::Mutex<Option<Arc<super::scope::WriterLease>>>,
 }
 impl Session {
+    /// Quiesces real producers for a captured-horizon fixture without stopping its auditor.
+    #[cfg(test)]
+    pub(super) async fn stop_sources_for_test(&self) {
+        self.sources
+            .as_ref()
+            .expect("running fixture sources")
+            .stop()
+            .await;
+    }
+
     pub(super) async fn stop(&self) -> SynchronizationStatus {
         if let Some(sources) = &self.sources {
             // Close execution admission immediately, even if credential refresh or a blocking

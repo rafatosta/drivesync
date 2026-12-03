@@ -747,6 +747,23 @@ impl Harness {
         }
     }
 
+    /// Joins this account's observers; restart the Engine to create new producers afterward.
+    pub async fn stop_sources(&self, label: &str) {
+        self.stage(format!("joining source observers for {label}"));
+        self.trace.action(format!("stop sources[{label}]"));
+        let id = self.acct(label).account.id.clone();
+        tokio::time::timeout_at(self.deadline, async {
+            let sessions = self.engine.inner.synchronizations.lock().await;
+            sessions
+                .get(&id)
+                .expect("started fixture account")
+                .stop_sources_for_test()
+                .await;
+        })
+        .await
+        .unwrap_or_else(|_| self.fail("global deadline expired joining source observers"));
+    }
+
     /// Stops every worker, drops the Engine and opens a new one over the same data, vault and roots.
     pub async fn restart_engine(&mut self) {
         self.trace.action("restart engine (graceful stop)".into());

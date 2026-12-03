@@ -413,39 +413,19 @@ async fn public_audit_rejects_an_unconfirmed_effect_then_confirms_recovered_oper
         Fault::Status(503),
         None,
     );
-    let applied_revision = h.remote("a").revision();
-    h.wait_until("a provider poll containing the applied file", |h| {
-        h.sim.log().iter().any(|request| {
-            request.subject.as_deref() == Some(&h.acct("a").subject)
-                && request.endpoint == Endpoint::Changes
-                && (200..300).contains(&request.status)
-                && request
-                    .observed_revision
-                    .is_some_and(|revision| revision >= applied_revision)
-        })
-    })
-    .await;
-    // An incomplete horizon must remain unchanged while the API captures its evidence.
-    h.inject("a", Endpoint::Changes, Fault::Status(503), None);
     h.wait_until("the applied upload to be persisted", |h| {
-        h.inventory("a")
-            .iter()
-            .flat_map(|i| &i.pending_operations)
-            .any(|op| {
+        h.observe_inventory("a").is_ok_and(|items| {
+            items.iter().flat_map(|i| &i.pending_operations).any(|op| {
                 matches!(
                     op.state,
                     crate::inventory::models::OperationState::AppliedUnconfirmed
                 )
             })
-    })
-    .await;
-    h.wait_until("recovery is deferred before the incomplete audit", |h| {
-        h.status("a").is_some_and(|status| {
-            status.state == crate::SynchronizationState::Waiting
-                && status.activity == crate::SynchronizationActivity::None
         })
     })
     .await;
+    // Waiting status is a latest-value observation, not a producer-quiescence barrier.
+    h.stop_sources("a").await;
     let before = h.inventory("a");
     assert!(before
         .iter()
@@ -460,7 +440,12 @@ async fn public_audit_rejects_an_unconfirmed_effect_then_confirms_recovered_oper
         .synchronization_audit(id)
         .await
         .expect("the API can report an incomplete captured audit");
-    assert!(!audit.initial_complete && !audit.coverage_complete);
+    assert!(!audit.initial_complete);
+    // Complete source coverage does not imply that an applied effect is confirmed.
+    if audit.coverage_complete {
+        assert_eq!(audit.local_entries, 1);
+        assert_eq!(audit.remote_entries, 1);
+    }
     // Partial captured coverage need not have equal cardinalities on the two sources.
     assert!(audit.local_entries <= 1 && audit.remote_entries <= 1);
     assert_eq!(audit.inventory_items, 1);
@@ -478,12 +463,15 @@ async fn public_audit_rejects_an_unconfirmed_effect_then_confirms_recovered_oper
         }));
     assert!(audit.unconfirmed_operations > 0);
     h.clear_faults();
+    h.restart_engine().await;
     h.converge("a").await;
+    h.stop_sources("a").await;
     let audit = h
         .engine
         .synchronization_audit(h.acct("a").account.id.clone())
         .await
         .expect("recovered effect is auditable");
+    assert!(audit.initial_complete && audit.coverage_complete);
     assert_eq!(audit.unconfirmed_operations, 0);
     assert_eq!(audit.local_entries, 1);
     assert_eq!(audit.remote_entries, 1);

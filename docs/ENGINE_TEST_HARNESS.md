@@ -29,8 +29,12 @@ drives complete synchronization over a stateful remote and the real filesystem.
 
 Reused as is: `Engine::open_with_client` and `with_base_urls`/`with_oauth_base` (test endpoints), the Accounts
 OAuth/sign-in flow, `FakeVault` from `accounts::tests` (now `pub(crate)` and shareable across Engine instances so
-restarts keep credentials; the only change outside the harness), the Engine's public lifecycle, status
+restarts keep credentials), the Engine's public lifecycle, status
 subscription and `sync_view` contracts, and the Inventory SQLite database written by the Engine.
+
+A private `#[cfg(test)]` Session seam can stop and join one fixture account's real source tasks while leaving
+its worker/auditor running. The Harness uses it for stable audit captures and restarts the Engine to recreate
+observers afterward. It is absent from production builds and is not a global test lock.
 
 ## Public contract scenarios
 
@@ -51,8 +55,11 @@ every intermediate revision.
 The audit scenarios compare captured public counts with local content, DriveSim bytes and persisted Inventory.
 During provider outage, the API returns a complete audit of its already captured horizon and the published proof
 remains current; after recovery, a fresh complete audit is checked. During a gated applied-but-unconfirmed upload,
-the operation is verified in Inventory and in DriveSim, and the API returns an incomplete audit (`initial_complete`
-and `coverage_complete` are false); after recovery, a complete audit is checked. Monitoring's
+the operation is verified in Inventory and in DriveSim. The fixture joins its source tasks before requesting
+one audit: `initial_complete` must be false and unconfirmed operations must be present. Source
+`coverage_complete` is independent and may be true; if true, both captured source counts must equal the sole
+expected file. After clearing faults, restarting the real Engine and reaching convergence, the sources are
+joined again and a complete audit with exact counts is required. Monitoring's
 autonomous quiet-poll scenario asserts functional convergence separately from idle/waiting operational state, a
 confirmed current audit horizon, unchanged Inventory/material and no material provider mutations. Monitoring requests, operational
 activity and file consistency are checked as separate facts.
@@ -273,7 +280,7 @@ cargo test -p drivesync-engine --lib --offline harness::scenarios::known_issues 
 
 The helper additionally checks classification integrity and the number of tests actually executed;
 use it for complete validation. Old descriptive substrings still match, but full exact names for the
-96 passing tests now end in `_suite_regular` or `_suite_extended`. All isolated-child exact references were
+passing tests now end in `_suite_regular` or `_suite_extended`. All isolated-child exact references were
 updated with their parent names. Children use `--include-ignored` with their one exact name, allowing
 F2's ignored reproduction to run in its isolated trash process without running other ignored tests.
 
@@ -796,7 +803,10 @@ validation artifacts under `_build/item8-*`, not additional tracked reports or a
 
 ## Final repeated-execution validation (item 9 — 2026-12-03)
 
-**Not fit for integration.** The campaign found and fixed two independent fixture defects, but
+**Historical result at `81fa3e7`: not fit for integration.** This section records the earlier campaign on
+`0bd82fb`. The later test corrections and their validation appear in the follow-up section below; they do not
+retroactively change these failed runs or complete the missing load campaign. The earlier campaign found and
+fixed two independent fixture defects, but
 `connection::harness::scenarios::public_contract::public_audit_rejects_an_unconfirmed_effect_then_confirms_recovered_operation_suite_extended`
 still intermittently fails with `Synchronization(InventoryUnavailable)`. It failed again in the final extended,
 complete serial, complete parallel and workspace checks. Passing invocations did not invalidate these failures.
@@ -1090,3 +1100,68 @@ produce integration approval. For concurrency investigation, native one/eight-th
 2/4/12/16 and controlled loads have no validated safety/performance recommendation. Before integration, require
 complete serial and parallel runs, all workspace checks and the missing campaign after resolving the blocker.
 The configuration most suitable for release approval is therefore **not established** by this item.
+
+## Follow-up: audit and Inventory observation corrections (2026-12-03)
+
+The previous campaign's failing invocations remain preserved. The correction was validated separately;
+its evidence is under `_build/item9-test-fix-v2/` (source hashes, validated patch, native JSON/logs and
+`validation.json`/`summary.json`). The first attempt in `_build/item9-test-fix/` is not final-version approval:
+a parallel invocation exposed both an invalid coverage assertion and a transient SQLite read failure.
+
+The audit fixture no longer treats public `Waiting` status or failed changes polls as a source-quiescence
+barrier. A private test-only Session method uses the actual `SourceTasks::stop` cancellation/join lifecycle.
+The Harness bounds that join by the existing scenario deadline. Once real producer tasks have finished,
+the public audit is requested exactly once; `InventoryUnavailable` is not retried or accepted as a pass.
+Metadata verification remains refused for the applied creation, and the test checks exact local/remote bytes,
+the persisted `AppliedUnconfirmed` operation, incomplete attestation and nonzero unconfirmed counts.
+Complete captured source coverage is compatible with an unconfirmed operation, so it is checked separately:
+complete coverage requires exact source counts; incomplete coverage remains bounded by the expected material.
+After clearing faults and restarting the real Engine, the fixture verifies convergence, joins observers and
+requires both `initial_complete` and `coverage_complete`, zero unconfirmed operations and all counts equal to
+one. Autonomous-observation scenarios retain their running producers.
+
+A separate failure showed `database is locked` while the rename/addition scenario awaited invariants.
+`observe_inventory` retains the read error in the diagnostic findings and returns unavailable evidence;
+it never supplies an empty successful snapshot. Convergence predicates return false on an unavailable read,
+and invariant sampling returns an explicit `inventory-observation-unavailable` violation while retaining
+any earlier violations. A convergence wait now requires both its public/data predicate and every applicable
+invariant before succeeding, instead of performing a new racy verification after the wait. Strict direct
+`inventory()`/`verify()` assertions remain strict. Diagnostic rendering also retains unavailable-read
+violations instead of skipping invariant collection and printing an empty result.
+
+The new `locked_inventory_is_unavailable_until_a_real_snapshot_can_be_read_suite_regular` regression holds a
+real exclusive SQLite transaction on an isolated empty-account database. It proves that a failed read cannot
+look like an empty converged Inventory, that unavailable invariants are reported, that a condition does not
+pass while the lock is held, and that the same bounded wait succeeds only after explicit rollback and a real
+successful read. It uses no arbitrary sleep or increased timeout. The existing read busy timeout remains
+100 ms; Engine wait, shutdown and monitoring intervals were not changed.
+
+All previous 96 passing-suite definitions and five known reproductions remain present. The added lock
+regression increases the inventory to **70 regular + 27 extended = 97**, plus five known reproductions.
+No production Engine behavior, public API, GUI, D-Bus or extension was changed; the Session seam compiles
+only with `cfg(test)`. No dependency or global test serialization was introduced.
+
+| Final-source validation in GNOME SDK 50 / Rust extension | Result |
+| --- | --- |
+| Formatting and workspace/all-target Clippy with `-D warnings` | Passed |
+| Python helper tests / native inventory | 23 passed; 70 / 27 / 5 classified |
+| Targeted SQLite-lock regression | 10/10 invocations passed |
+| Targeted unconfirmed-audit regression | 5/5 invocations passed |
+| Regular, eight threads | 70/70 passed |
+| Extended, eight threads | 10/10 invocations; 270/270 tests passed |
+| Complete, one thread | 3/3 invocations; 291/291 tests passed |
+| Complete, eight threads | 10/10 invocations; 970/970 tests passed |
+| `cargo test --workspace` | 937 passed, including one doctest; 61 ignored |
+| Private workspace rustdoc / separate workspace doctests | Passed; one additional doctest passed |
+| `git diff --check` | Passed |
+
+The final matrix contains 39 selected invocations / 1,616 passed tests. Together with the workspace and
+separate doctest, it records 2,554 completed Rust-test executions, excluding ignored tests and two earlier
+successful directed smoke invocations. The audit scenario passed 29 times in the final matrix/workspace;
+no final-version failure or external timeout occurred. Source hashes were unchanged throughout the 46
+validation commands. This supports these localized corrections; it is not proof that every race is absent.
+
+F1–F5 were not corrected or newly reclassified; their separate reproductions were not rerun in this follow-up.
+The full item-9 repetition/parallelism/CPU/I/O/combined-load campaign is still pending on the corrected source.
+Because convergence observation changed and the suite gained one test, earlier-version results must not be
+reused as exclusive evidence for that final campaign or as automatic authorization to integrate into main.
