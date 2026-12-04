@@ -89,6 +89,36 @@ pub(crate) struct InventorySnapshot {
     pub revision: u64,
 }
 
+impl InventorySnapshot {
+    /// A verified trash baseline with no unresolved effects or conflicts is history,
+    /// not a material descendant. Consumers must still revalidate current observations
+    /// and execution preconditions; this fact alone never authorizes deleting a tree.
+    pub(crate) fn confirmed_trash_tombstone(&self) -> bool {
+        self.baseline.state == BaselineState::Synced
+            && self.baseline.confirmed_at.is_some()
+            && self.baseline.local.as_ref().is_some_and(|s| {
+                s.state == FileState::Absent
+                    && s.path == self.local_path
+                    && s.identity == self.identity.local_identity
+            })
+            && self.baseline.remote.as_ref().is_some_and(|s| {
+                s.state == FileState::Absent
+                    && s.trashed == Evidence::Known(true)
+                    && s.id.is_some()
+                    && s.id == self.identity.remote_id
+            })
+            && !self.prior_conflict.as_ref().is_some_and(|c| !c.resolved)
+            && !self.pending_operations.iter().any(|p| {
+                matches!(
+                    p.state,
+                    OperationState::Pending
+                        | OperationState::Running
+                        | OperationState::AppliedUnconfirmed
+                )
+            })
+    }
+}
+
 /// Last confirmed synchronization state; it is never updated by observation alone.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Baseline {

@@ -144,10 +144,10 @@ erase a violation already recorded.
 
 | Suite | Tests | Purpose |
 | --- | ---: | --- |
-| Regular | 73 | Essential functional and infrastructure regressions |
-| Extended | 31 | Broader recovery, monitoring and concurrent scenarios |
-| Complete | 104 | Disjoint union of regular and extended |
-| Known issues | 3 | Ignored reproductions, excluded from passing suites |
+| Regular | 75 | Essential functional and infrastructure regressions |
+| Extended | 32 | Broader recovery, monitoring and concurrent scenarios |
+| Complete | 107 | Disjoint union of regular and extended |
+| Known issues | 2 | Ignored reproductions, excluded from passing suites |
 | Python helper tests | 23 | Classification, outcomes and process supervision |
 
 The compiled inventory is authoritative. Every passing Harness test has exactly one
@@ -202,13 +202,13 @@ python3 scripts/engine-harness.py extended --threads 8
 python3 scripts/engine-harness.py complete --threads 8
 python3 scripts/engine-harness.py complete --threads 1
 python3 scripts/engine-harness.py scenario local_creation_reaches_the_remote_suite_regular
-python3 scripts/engine-harness.py known F2
+python3 scripts/engine-harness.py known F5
 python3 scripts/engine-harness.py known                 # remaining known issues, each independently
 ```
 
 `--threads` controls native libtest concurrency (default eight, one for serial execution).
 Scenario selection must match exactly one regular/extended test; full native names also work.
-`known F2`, `known F4` and `known F5` select the remaining issues explicitly. The collective known command attempts all
+`known F4` and `known F5` select the remaining issues explicitly. The collective known command attempts all
 five even if earlier ones fail, and prints each full test name and outcome. It runs the reproductions
 one at a time so failure evidence and exit statuses stay attributable.
 `--output _build/results.json` retains execution times, statuses and adjacent native output logs.
@@ -234,7 +234,7 @@ cargo test -p drivesync-engine --lib --offline harness::scenarios::known_issues 
 The helper additionally checks classification integrity and the number of tests actually executed;
 use it for complete validation. Full exact names for
 passing tests end in `_suite_regular` or `_suite_extended`. Children use `--include-ignored` with their one exact name, allowing
-F2's ignored reproduction to run in its isolated trash process without running other ignored tests.
+an exact isolated trash scenario to run without selecting other ignored tests.
 
 A passing run is silent. A failing one prints a bounded failure message and the diagnostics directory.
 The files retain the scenario script, findings, observed activity, material trees, public views, full Inventory
@@ -293,8 +293,8 @@ from wall-clock timestamps. Gate arrival/release state is captured before failur
 
 Classification is deliberately conservative: invariant violation, timeout, Inventory collection failure
 or undetermined cause. Named invariants and collection errors supply more specific associated evidence.
-Findings are observations for investigation, not automatic attribution to Engine or F1–F5. The known
-issue evidence can be compared against actions, status and Inventory;
+Findings are observations for investigation, not automatic attribution to Engine or F1–F5.
+Issue evidence can be compared against actions, status and Inventory;
 F2 against descendant records and trash operations; F4 against published pending paths and material;
 F5 against request phases, mutations and unconfirmed/recovery records. F4’s original loop is still probabilistic. A separate causal extended regression holds an old
 changes response until an anonymous old-path wait exists, then exercises successive renames, a move,
@@ -362,14 +362,21 @@ confirmation before recording the decision, and command completion publishes dur
 Extended coverage checks multiple conflicts, account isolation, restart, explicit resolution and
 retirement after equivalent current observations. Historical resolved records do not block proof.
 
+F2's original empty-directory reproduction is regular. Confirmed trash history remains in SQLite,
+but does not count as an active descendant when complete current captures still prove that baseline.
+Pending/running/unconfirmed effects, unresolved conflicts, restored items and reused paths continue to
+block. Execution rechecks Inventory and actual emptiness; provider child queries exclude already
+trashed items. Empty-directory identity and current contents remain mandatory; historical directory
+timestamps can change when protected children are removed. Extended coverage exercises nested local
+and remote trash, multiple descendants, persisted tombstones, restart and a lost directory response.
+
 ## Known Engine issues
 
-The three ignored reproductions remain available through `known F2`, `known F4` and `known F5`. They express desired
+The two ignored reproductions remain available through `known F4` and `known F5`. They express desired
 behavior and are separate from passing-suite acceptance. Integration does not fix these issues.
 
 | Issue | Behavior under investigation | Reproduction limit |
 | --- | --- | --- |
-| F2 | Directory trash blocked by descendant tombstones | A convergence timeout alone is inconclusive; inspect deferred operations and tombstones |
 | F4 | Obsolete pending paths after concurrent changes | Probabilistic repeated interleaving; a pass does not establish a fix |
 | F5 | Lost upload start remains unconfirmed without conclusive recovery | A convergence timeout alone is inconclusive; inspect provider phases and durable recovery |
 
@@ -383,9 +390,9 @@ expected failures are not converted to successful validation. It records the nat
   narrowly recognized reproduction evidence; inspect the retained report and timeline before attribution.
 * `unexpected_pass`: native test passed; investigate rather than declaring the issue fixed. In particular,
   F4 repeats an uncontrolled interleaving up to 80 times: a pass means the defect was not observed.
-* `inconclusive`: a completed failing test without the specific evidence above. F2 and F5 currently wait
+* `inconclusive`: a completed failing test without the specific evidence above. F5 waits
   for convergence and can time out; that timeout alone never counts as successful reproduction. Inspect
-  tombstones/deferred directory operations for F2 and provider phases/unconfirmed recovery for F5.
+  provider phases and unconfirmed recovery records.
 * `infrastructure_failure`: abnormal native process termination, invalid native completion/count, or
   classification/build/selection failure. A recognized spawn failure or collection failure also requires
   infrastructure investigation rather than defect attribution.

@@ -970,3 +970,31 @@ fn remote_directory_does_not_require_binary_content_when_local_type_is_unknown()
         ChangeStatus::Indeterminate
     );
 }
+
+#[test]
+fn remote_trash_of_an_emptied_directory_uses_identity_and_current_tree_proof() {
+    let mut f = fixture();
+    f.baseline.projection = Some(crate::inventory::models::ProjectionKind::Native);
+    f.environment.trash_propagation_authorized = true;
+    f.environment.trash_tree_safe = Evidence::Known(true);
+    f.environment.destination_local_parent = f.local.parent.clone();
+    f.environment.destination_remote_parent_id = Evidence::Known(RemoteId("parent-a".into()));
+    f.local.kind = Evidence::Known(FileKind::Directory);
+    f.local.size = Evidence::NotApplicable;
+    f.local.checksum = Evidence::NotApplicable;
+    f.remote.mime_type = Evidence::Known("application/vnd.google-apps.folder".into());
+    f.remote.size = Evidence::NotApplicable;
+    f.remote.checksum = Evidence::NotApplicable;
+    f.baseline.local = Some(f.local.clone());
+    f.baseline.remote = Some(f.remote.clone());
+    f.local.modified_at = Evidence::Known(DateTime { unix_millis: 999 });
+    f.local.changed_at = Evidence::Known(DateTime { unix_millis: 1000 });
+    f.remote.state = FileState::Absent;
+    f.remote.trashed = Evidence::Known(true);
+    f.remote.version = Evidence::Known(9);
+    let decision = analyze(&f);
+    assert_eq!(decision.status, DecisionStatus::Ready, "{decision:?}");
+    assert_eq!(decision.operations[0].action, OperationAction::RemoveLocal);
+    f.environment.trash_tree_safe = Evidence::Known(false);
+    assert!(analyze(&f).operations.is_empty());
+}

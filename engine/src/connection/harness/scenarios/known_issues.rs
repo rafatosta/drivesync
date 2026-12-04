@@ -15,15 +15,13 @@ async fn established(seed: Seed, mode: Mode) -> Harness {
     h
 }
 
-/// F2 (see docs/ENGINE_TEST_HARNESS.md): emptying a synchronized directory
-/// leaves tombstones of its children, which keep the directory from ever being trashed.
-/// This test records the behavior that exists today: held back, nothing lost, not "converged".
+/// Confirmed descendant tombstones remain durable history without blocking legitimate trash.
 #[tokio::test]
-async fn emptied_directory_trash_is_held_back_by_child_tombstones_suite_regular() {
+async fn emptied_directory_trash_ignores_confirmed_child_tombstones_suite_regular() {
     super::super::run_isolated_trash_test(
         concat!(
             module_path!(),
-            "::emptied_directory_trash_is_held_back_by_child_tombstones_suite_regular"
+            "::emptied_directory_trash_ignores_confirmed_child_tombstones_suite_regular"
         ),
         async {
             let h = established(
@@ -34,28 +32,25 @@ async fn emptied_directory_trash_is_held_back_by_child_tombstones_suite_regular(
             h.note("local: trash d/x.txt, wait; then trash the now empty d");
             h.local("a").trash("d/x.txt");
             h.converge("a").await;
+            let id = h.remote_id("a", "d");
             h.local("a").trash("d");
-            h.wait_until("the Engine surfaces the held-back directory", |h| {
-                h.view_pending("a") > 0
-            })
-            .await;
-            assert!(
-                !h.remote("a").is_trashed(&h.remote_id("a", "d")),
-                "the directory must not be trashed remotely"
-            );
-            assert!(!h.converged("a"));
+            h.converge("a").await;
+            assert!(h.remote("a").is_trashed(&id));
+            assert!(h.converged("a"));
             h.finish().await;
         },
     )
     .await;
 }
 
-/// Desired behavior for F2; fails today.
+/// Original desired-behavior reproduction for F2.
 #[tokio::test]
-#[ignore = "known Engine issue F2: directory trash is deferred forever once children were synchronized"]
-async fn emptied_directory_trash_should_converge() {
+async fn emptied_directory_trash_should_converge_suite_regular() {
     super::super::run_isolated_trash_test(
-        concat!(module_path!(), "::emptied_directory_trash_should_converge"),
+        concat!(
+            module_path!(),
+            "::emptied_directory_trash_should_converge_suite_regular"
+        ),
         async {
             let h = established(
                 Seed::new().local_file("d/x.txt", b"x"),
@@ -411,4 +406,88 @@ async fn conflict_counts_survive_restart_and_retire_after_resolution_suite_exten
     assert_eq!(h.local("a").read("f.txt"), b"local edit");
     assert_eq!(h.local("b").read("safe.txt"), b"safe");
     h.finish().await;
+}
+
+#[tokio::test]
+async fn nested_directory_trash_progresses_across_tombstones_restart_and_lost_response_suite_extended(
+) {
+    super::super::run_isolated_trash_test(
+        concat!(module_path!(), "::nested_directory_trash_progresses_across_tombstones_restart_and_lost_response_suite_extended"),
+        async {
+            for remote_origin in [false, true] {
+                let mut h = established(
+                    Seed::new().local_file("d/sub/x.txt", b"x").local_file("d/sub/y.txt", b"y"),
+                    Mode::TrashPropagation,
+                ).await;
+                let directory = h.remote_id("a", "d");
+                let sub = h.remote_id("a", "d/sub");
+                let x = h.remote_id("a", "d/sub/x.txt");
+                let y = h.remote_id("a", "d/sub/y.txt");
+                for (path, id) in [("d/sub/x.txt", &x), ("d/sub/y.txt", &y)] {
+                    if remote_origin { h.remote("a").trash(id); } else { h.local("a").trash(path); }
+                    h.converge("a").await;
+                }
+                h.restart_engine().await;
+                if remote_origin {
+                    h.remote("a").trash(&sub);
+                } else {
+                    h.inject_for("a", Endpoint::Update, &sub, Fault::DropAfterApply, Some(1));
+                    h.local("a").trash("d/sub");
+                    h.wait_until("subdirectory effect with a lost response", |h| h.remote("a").is_trashed(&sub)).await;
+                    h.crash_engine().await;
+                }
+                h.converge("a").await;
+                if remote_origin { h.remote("a").trash(&directory); } else { h.local("a").trash("d"); }
+                h.converge("a").await;
+                for id in [&directory, &sub, &x, &y] { assert!(h.remote("a").is_trashed(id)); }
+                assert!(h.local("a").tree().is_empty());
+                assert_eq!(h.inventory("a").len(), 4, "history must remain persisted");
+                assert!(h.inventory("a").iter().all(|s| s.confirmed_trash_tombstone()));
+                h.finish().await;
+            }
+        },
+    ).await;
+}
+
+#[tokio::test]
+async fn a_new_remote_descendant_blocks_parent_trash_despite_old_tombstones_suite_regular() {
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::a_new_remote_descendant_blocks_parent_trash_despite_old_tombstones_suite_regular"
+        ),
+        async {
+            let h = established(
+                Seed::new().local_file("d/old.txt", b"protected old"),
+                Mode::TrashPropagation,
+            )
+            .await;
+            let directory = h.remote_id("a", "d");
+            let old = h.remote_id("a", "d/old.txt");
+            h.local("a").trash("d/old.txt");
+            h.converge("a").await;
+            let gate = Gate::new();
+            h.inject(
+                "a",
+                Endpoint::Changes,
+                Fault::HoldAfterApply(gate.clone()),
+                Some(1),
+            );
+            h.refresh("a").await;
+            h.wait_gate(&gate).await;
+            h.local("a").trash("d");
+            let new = h
+                .remote("a")
+                .create_file(&directory, "new.txt", b"new remote data");
+            gate.release();
+            h.settle("a").await;
+            assert!(!h.remote("a").is_trashed(&directory));
+            assert!(!h.remote("a").is_trashed(&new));
+            assert_eq!(h.remote("a").read(&new), b"new remote data");
+            assert!(h.remote("a").is_trashed(&old));
+            assert!(!h.converged("a"));
+            h.finish().await;
+        },
+    )
+    .await;
 }
