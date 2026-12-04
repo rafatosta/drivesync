@@ -145,8 +145,8 @@ erase a violation already recorded.
 | Suite | Tests | Purpose |
 | --- | ---: | --- |
 | Regular | 76 | Essential functional and infrastructure regressions |
-| Extended | 34 | Broader recovery, monitoring and concurrent scenarios |
-| Complete | 110 | Disjoint union of regular and extended |
+| Extended | 35 | Broader recovery, monitoring and concurrent scenarios |
+| Complete | 111 | Disjoint union of regular and extended |
 | Known issues | 1 | Ignored reproductions, excluded from passing suites |
 | Python helper tests | 23 | Classification, outcomes and process supervision |
 
@@ -300,6 +300,9 @@ F5 against request phases, mutations and unconfirmed/recovery records. F4’s or
 changes response until an anonymous old-path wait exists, then exercises successive renames, a move,
 an atomic replacement, restart and reuse of the old path by a distinct identity. Passing these
 controlled cases does not establish a cause or a fix for the original F4 finding.
+A separate stopped-session regression covers partial initial downloads, remote reparenting to the
+root and wrapper trash while observers are stopped, followed by reopen. It includes graceful
+shutdown and interrupted transfers, and requires complete material, Inventory and public convergence.
 
 ### Temporal evidence
 

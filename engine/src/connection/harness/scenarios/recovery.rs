@@ -423,3 +423,106 @@ async fn lost_metadata_and_trash_responses_recover_without_replaying_effects_sui
     )
     .await;
 }
+
+/// Stop a partial initial sync, reorganize only the remote while stopped,
+/// then reopen. Material equality must not leave waits owned by the old wrapper path.
+#[tokio::test]
+async fn remote_reparenting_after_partial_initial_download_retires_old_paths_suite_extended() {
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::remote_reparenting_after_partial_initial_download_retires_old_paths_suite_extended"
+        ),
+        async {
+            for shutdown in ["graceful", "after-failures", "first-download"] {
+                let mut h = Scenario::new("f4-stopped-remote-reparent")
+                    .account(
+                        "a",
+                        Seed::new()
+                            .remote_file("Backups/Documents/doc.bin", b"document")
+                            .remote_file("Backups/Images/image.bin", b"image")
+                            .remote_file("Backups/Videos/video.bin", b"video"),
+                    )
+                    .prepare()
+                    .await;
+                let wrapper = h.remote_id("a", "Backups");
+                let directories = ["Documents", "Images", "Videos"]
+                    .map(|name| (name, h.remote_id("a", &format!("Backups/{name}"))));
+                let files = [
+                    ("Documents/doc.bin", b"document".as_slice()),
+                    ("Images/image.bin", b"image".as_slice()),
+                    ("Videos/video.bin", b"video".as_slice()),
+                ]
+                .map(|(path, content)| {
+                    (path, content, h.remote_id("a", &format!("Backups/{path}")))
+                });
+                h.note(format!("shutdown variant: {shutdown}"));
+                let gate = Gate::new();
+                if shutdown == "first-download" {
+                    h.inject("a", Endpoint::Download, Fault::Hold(gate.clone()), Some(1));
+                } else {
+                    h.inject("a", Endpoint::Download, Fault::Status(503), None);
+                }
+                h.start("a", Mode::TrashPropagation).await;
+                if shutdown == "first-download" {
+                    h.wait_gate(&gate).await;
+                    assert!(h.local("a").tree().iter().all(|e| e.directory));
+                } else {
+                    h.wait_until(
+                        "initial directories exist without their file contents",
+                        |h| {
+                            directories
+                                .iter()
+                                .all(|(name, _)| h.local("a").exists(&format!("Backups/{name}")))
+                                && h.faults_hit("a") > 0
+                        },
+                    )
+                    .await;
+                }
+                assert!(files
+                    .iter()
+                    .all(|(path, _, _)| !h.local("a").exists(&format!("Backups/{path}"))));
+                h.note("close after directory creation, before initial downloads complete");
+                if shutdown != "graceful" {
+                    if shutdown == "after-failures" {
+                        h.clear_faults();
+                        h.inject("a", Endpoint::Download, Fault::Hold(gate.clone()), Some(1));
+                        h.refresh("a").await;
+                        h.wait_gate(&gate).await;
+                    }
+                    // Leave a real interrupted download intent, then reopen without workers.
+                    h.started.clear();
+                    h.crash_engine().await;
+                    gate.release();
+                } else {
+                    h.stop("a").await;
+                    // Reuse the reopen seam without auto-start: edits occur with no observers.
+                    h.started.clear();
+                    h.crash_engine().await;
+                }
+                h.clear_faults();
+                let root = h.remote_root("a");
+                for (_, id) in &directories {
+                    h.remote("a").move_to(id, &root);
+                }
+                h.remote("a").trash(&wrapper);
+                h.note("reopen after remote reparenting and wrapper trash");
+                h.start("a", Mode::TrashPropagation).await;
+                h.converge("a").await;
+                assert!(h.remote("a").is_trashed(&wrapper));
+                assert!(!h.local("a").exists("Backups"));
+                for (name, id) in directories {
+                    assert_eq!(h.remote_id("a", name), id);
+                }
+                for (path, content, id) in files {
+                    assert_eq!(h.local("a").read(path), content);
+                    assert_eq!(h.remote_id("a", path), id);
+                }
+                assert!(h.stale_pending("a").is_none());
+                assert_eq!(h.view_pending("a"), 0);
+                h.finish().await;
+            }
+        },
+    )
+    .await;
+}
