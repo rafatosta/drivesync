@@ -16,6 +16,7 @@ Architecture describes stable responsibilities and principles. Rustdoc and sourc
 - [Public synchronization views](SYNCHRONIZATION_API.md)
 - [Desktop integration](DESKTOP_INTEGRATION.md)
 - [Validation and known limitations](VALIDATION.md)
+- [Engine Test Harness](ENGINE_TEST_HARNESS.md)
 
 Google Drive is the supported provider. Additional providers require explicit evidence, identity, revision, representation and recovery semantics; unsupported providers must not fall back to Google.
 

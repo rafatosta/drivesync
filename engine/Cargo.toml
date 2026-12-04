@@ -34,4 +34,4 @@ test-endpoints = []
 [dev-dependencies]
 # Self dev-dependency: enables `test-endpoints` for unit and integration tests only.
 drivesync-engine = { path = ".", features = ["test-endpoints"] }
-tokio = { version = "1", features = ["rt", "macros", "time"] }
+tokio = { version = "1", features = ["rt", "macros", "time", "test-util"] }

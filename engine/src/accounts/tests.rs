@@ -93,7 +93,7 @@ impl Barrier {
     }
 }
 #[derive(Default)]
-struct FakeVault {
+pub(crate) struct FakeVault {
     put_barrier: Mutex<Option<Arc<Barrier>>>,
     entries: Mutex<BTreeMap<String, Credentials>>,
     fail_get: AtomicBool,
@@ -1226,4 +1226,9 @@ async fn metadata_rejects_credential_references_bound_to_another_account() {
 /// Reuse the isolated vault dependency for connection composition tests only.
 pub(crate) fn use_isolated_vault(accounts: &mut Accounts) {
     accounts.vault = Arc::new(FakeVault::default());
+}
+
+/// Shares one in-memory vault across Engine instances, so restart tests keep their credentials.
+pub(crate) fn use_shared_vault(accounts: &mut Accounts, vault: Arc<FakeVault>) {
+    accounts.vault = vault;
 }

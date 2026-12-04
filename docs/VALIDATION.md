@@ -26,6 +26,8 @@ cargo doc --workspace --no-deps --document-private-items --offline
 cargo test --workspace --doc --offline
 ```
 
+Use the offline [Engine Test Harness](ENGINE_TEST_HARNESS.md) for controlled functional, recovery and public-contract regressions. Its known-issue reproductions are separate from passing-suite acceptance.
+
 Use isolated fixtures and explicit consent for real-account tests. Record actual outcomes and ignored tests; do not infer acceptance from test counts.
 
 
