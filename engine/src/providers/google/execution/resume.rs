@@ -1,4 +1,4 @@
-//! Recover initial uploads through fresh progress or an expired-session replacement with the same reserved identity.
+//! Recover initial uploads through fresh progress, or replace expired/unrecorded sessions under the same reserved identity.
 use super::*;
 use crate::inventory::models::RecoveryIssue;
 impl GoogleOperator {
@@ -17,14 +17,14 @@ impl GoogleOperator {
         if fs.check(&record.local).is_err() {
             return unknown(RecoveryIssue::SourceChanged);
         }
-        let (Some(transfer), Some(parent), Some(name)) = (
-            &record.transfer,
-            &record.command.parent_id,
-            &record.command.name,
-        ) else {
+        let (Some(parent), Some(name)) = (&record.command.parent_id, &record.command.name) else {
             return unknown(RecoveryIssue::MissingCommand);
         };
-        if record.local.size != Evidence::Known(transfer.total_bytes) {
+        if record
+            .transfer
+            .as_ref()
+            .is_some_and(|t| record.local.size != Evidence::Known(t.total_bytes))
+        {
             return unknown(RecoveryIssue::SourceChanged);
         }
         if self
@@ -44,6 +44,13 @@ impl GoogleOperator {
         {
             return unknown(RecoveryIssue::ParentChanged);
         }
+        let transfer = match &record.transfer {
+            Some(transfer) => transfer.clone(),
+            None => match self.replace_session(record, fs, journal, session).await {
+                Ok(transfer) => transfer,
+                Err(issue) => return unknown(issue),
+            },
+        };
         let mut upload = GoogleUploadSession {
             session_uri: transfer.session_uri.clone(),
             total_bytes: Some(transfer.total_bytes),
@@ -84,10 +91,7 @@ impl GoogleOperator {
                 offset
             }
             Err(error) if error.kind == GoogleApiError::ExpiredUploadSession => {
-                let replacement = match self
-                    .replace_expired_session(record, fs, journal, session)
-                    .await
-                {
+                let replacement = match self.replace_session(record, fs, journal, session).await {
                     Ok(transfer) => transfer,
                     Err(issue) => return unknown(issue),
                 };
@@ -171,7 +175,7 @@ impl GoogleOperator {
         }
         unreachable!()
     }
-    async fn replace_expired_session(
+    async fn replace_session(
         &self,
         record: &RecoveryRecord,
         fs: &Filesystem,
@@ -234,8 +238,13 @@ impl GoogleOperator {
             total_bytes: total,
             confirmed_offset: 0,
         };
+        let checkpoint = if journal.record().transfer.is_some() {
+            RecoveryCheckpoint::RestartTransfer(transfer.clone())
+        } else {
+            RecoveryCheckpoint::Transfer(transfer.clone())
+        };
         journal
-            .checkpoint(RecoveryCheckpoint::RestartTransfer(transfer.clone()))
+            .checkpoint(checkpoint)
             .map_err(|_| RecoveryIssue::InventoryConflict)?;
         Ok(transfer)
     }

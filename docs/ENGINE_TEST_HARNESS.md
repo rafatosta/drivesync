@@ -144,10 +144,10 @@ erase a violation already recorded.
 
 | Suite | Tests | Purpose |
 | --- | ---: | --- |
-| Regular | 75 | Essential functional and infrastructure regressions |
-| Extended | 32 | Broader recovery, monitoring and concurrent scenarios |
-| Complete | 107 | Disjoint union of regular and extended |
-| Known issues | 2 | Ignored reproductions, excluded from passing suites |
+| Regular | 76 | Essential functional and infrastructure regressions |
+| Extended | 34 | Broader recovery, monitoring and concurrent scenarios |
+| Complete | 110 | Disjoint union of regular and extended |
+| Known issues | 1 | Ignored reproductions, excluded from passing suites |
 | Python helper tests | 23 | Classification, outcomes and process supervision |
 
 The compiled inventory is authoritative. Every passing Harness test has exactly one
@@ -202,14 +202,14 @@ python3 scripts/engine-harness.py extended --threads 8
 python3 scripts/engine-harness.py complete --threads 8
 python3 scripts/engine-harness.py complete --threads 1
 python3 scripts/engine-harness.py scenario local_creation_reaches_the_remote_suite_regular
-python3 scripts/engine-harness.py known F5
+python3 scripts/engine-harness.py known F4
 python3 scripts/engine-harness.py known                 # remaining known issues, each independently
 ```
 
 `--threads` controls native libtest concurrency (default eight, one for serial execution).
 Scenario selection must match exactly one regular/extended test; full native names also work.
-`known F4` and `known F5` select the remaining issues explicitly. The collective known command attempts all
-five even if earlier ones fail, and prints each full test name and outcome. It runs the reproductions
+`known F4` selects the remaining issue explicitly. The collective known command attempts every
+remaining known reproduction even if earlier ones fail, and prints each full test name and outcome. It runs the reproductions
 one at a time so failure evidence and exit statuses stay attributable.
 `--output _build/results.json` retains execution times, statuses and adjacent native output logs.
 `--measure-individual` runs selected tests in separate native invocations to obtain preliminary
@@ -370,29 +370,35 @@ trashed items. Empty-directory identity and current contents remain mandatory; h
 timestamps can change when protected children are removed. Extended coverage exercises nested local
 and remote trash, multiple descendants, persisted tombstones, restart and a lost directory response.
 
+F5's original lost-upload-start reproduction is regular. An unrecorded initial session can be
+continued under its durable reserved ID after source, root, parent and destination revalidation.
+A missing/inaccessible provider result remains Unknown; it is not evidence of NotApplied. A new
+session is checkpointed before sending bytes, and confirmation still requires marker, identity,
+content and stable revision proof. Existing-file updates and destructive actions are not replayed.
+Extended cases cover lost session responses before/after provider processing, empty/multipart files,
+restart, changed-source attention, and recovery of rename/move/trash effects without replay. Ordinary
+interrupted download and provider-outage regressions remain in their existing suites.
+
 ## Known Engine issues
 
-The two ignored reproductions remain available through `known F4` and `known F5`. They express desired
-behavior and are separate from passing-suite acceptance. Integration does not fix these issues.
+The ignored F4 reproduction remains available through `known F4`. It expresses desired
+behavior and is separate from passing-suite acceptance. Passing suites do not establish its correction.
 
 | Issue | Behavior under investigation | Reproduction limit |
 | --- | --- | --- |
 | F4 | Obsolete pending paths after concurrent changes | Probabilistic repeated interleaving; a pass does not establish a fix |
-| F5 | Lost upload start remains unconfirmed without conclusive recovery | A convergence timeout alone is inconclusive; inspect provider phases and durable recovery |
 
 ### Known reproduction outcomes
 
 The helper always preserves non-success for known-issue investigation, including an unexpected pass;
 expected failures are not converted to successful validation. It records the native exit status and:
 
-* `expected_failure`: only the specific published-convergence inequality oracle (F1/F3), or F4's explicit
-  stale-path finding, with no timeout/deadline/infrastructure marker in the captured output. This is
+* `expected_failure`: only F4's explicit stale-path finding, with no timeout/deadline/infrastructure marker in the captured output. This is
   narrowly recognized reproduction evidence; inspect the retained report and timeline before attribution.
 * `unexpected_pass`: native test passed; investigate rather than declaring the issue fixed. In particular,
   F4 repeats an uncontrolled interleaving up to 80 times: a pass means the defect was not observed.
-* `inconclusive`: a completed failing test without the specific evidence above. F5 waits
-  for convergence and can time out; that timeout alone never counts as successful reproduction. Inspect
-  provider phases and unconfirmed recovery records.
+* `inconclusive`: a completed failing test without the specific evidence above. Timeouts alone
+  never count as successful reproduction; inspect the retained material, Inventory and public evidence.
 * `infrastructure_failure`: abnormal native process termination, invalid native completion/count, or
   classification/build/selection failure. A recognized spawn failure or collection failure also requires
   infrastructure investigation rather than defect attribution.

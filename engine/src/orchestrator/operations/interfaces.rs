@@ -48,7 +48,9 @@ pub(super) trait RemoteExecutor: Send + Sync {
             RecoveryAssessment::unknown(crate::inventory::models::RecoveryIssue::UnsupportedAction)
         })
     }
-    /// Continue only a persisted upload session after current progress and source validation.
+    /// Continue a durable initial-upload intent after current source/destination validation.
+    /// Missing or expired sessions may be replaced only under the reserved remote identity,
+    /// with a durable checkpoint before sending bytes.
     fn resume_upload<'a>(
         &'a self,
         _: &'a OperatorConfig,

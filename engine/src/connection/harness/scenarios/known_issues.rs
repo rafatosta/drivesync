@@ -1,7 +1,8 @@
-//! Reproductions of Engine behavior that contradicts its documented guarantees.
+//! Original stability-audit reproductions and permanent regressions.
 //!
-//! These are findings for the stability audit, not corrections: each test states the behavior
-//! the Engine should have and is ignored because it fails today. Run them on demand:
+//! Resolved findings keep their behavioral oracles in regular/extended suites. F4 remains
+//! ignored: passing its uncontrolled loop does not establish a cause or a correction.
+//! Run the remaining investigation on demand:
 //! `cargo test -p drivesync-engine --lib harness::scenarios::known_issues -- --ignored`.
 use super::super::*;
 use crate::sync_view::Convergence;
@@ -179,11 +180,9 @@ async fn a_concurrent_rename_and_addition_leaves_no_stale_pending_item() {
     }
 }
 
-/// F5: a connection lost before the provider applied the upload start is never resolved; the
-/// Engine retries recovery every 15 s forever although the provider holds no trace of the item.
+/// F5: a lost upload start must recover conclusively without losing its durable item identity.
 #[tokio::test]
-#[ignore = "known Engine issue F5: a lost upload start is never recovered"]
-async fn a_lost_upload_start_should_recover_and_converge() {
+async fn a_lost_upload_start_should_recover_and_converge_suite_regular() {
     let content = vec![7u8; 90_000];
     let mut h = Scenario::new("f5")
         .account("a", Seed::new().local_file("lost.bin", &content))

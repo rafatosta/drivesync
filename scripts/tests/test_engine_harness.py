@@ -58,9 +58,9 @@ class OutcomeTests(unittest.TestCase):
         self.assertEqual(harness.shell_status(-9), 137)
         self.assertEqual(harness.outcome_for(-9, False, "", True), "infrastructure_failure")
 
-    def test_specific_oracle_is_expected_failure(self):
+    def test_retired_published_oracle_is_not_a_known_issue(self):
         self.assertEqual(harness.outcome_for(101, True,
-            "assertion `left != right` failed: published Confirmed", True), "expected_failure")
+            "assertion `left != right` failed: published Confirmed", True), "inconclusive")
 
     def test_specific_f4_finding_is_expected_failure(self):
         self.assertEqual(harness.outcome_for(101, True,

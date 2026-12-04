@@ -16,7 +16,6 @@ import time
 PREFIX = "connection::harness::"
 ISSUES = {
     "F4": "a_concurrent_rename_and_addition_leaves_no_stale_pending_item",
-    "F5": "a_lost_upload_start_should_recover_and_converge",
 }
 
 
@@ -56,10 +55,8 @@ def outcome_for(returncode, valid, output, known, issue=None):
     if returncode == 0:
         return "unexpected_pass"
     # Only a specific violated oracle is positive evidence. Timeouts never match.
-    published = "assertion `left != right` failed: published" in output
     pending = "pending item for vanished path" in output
-    specific = ((published and issue in (None, "F1", "F3")) or
-                (pending and issue in (None, "F4")))
+    specific = pending and issue in (None, "F4")
     uncertain = any(marker in output.lower() for marker in (
         "timed out", "timeout", "deadline", "spawn failed", "collection failed",
     ))
