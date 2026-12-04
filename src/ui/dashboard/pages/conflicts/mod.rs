@@ -63,6 +63,18 @@ pub(in crate::ui::dashboard) fn populate(
         let (Some(body), Some(feedback)) = (body.upgrade(), feedback.upgrade()) else {
             return;
         };
+        let group = body
+            .ancestor(adw::PreferencesGroup::static_type())
+            .and_downcast::<adw::PreferencesGroup>();
+        if let Some(group) = &group {
+            group.set_visible(result.as_ref().map_or(true, |rows| !rows.is_empty()) || empty_state);
+            let title = if result.as_ref().is_ok_and(|rows| rows.is_empty()) {
+                String::new()
+            } else {
+                gettext("Synchronization conflicts")
+            };
+            group.set_title(&title);
+        }
         let conflicts = match result {
             Ok(rows) => rows,
             Err(_) => {

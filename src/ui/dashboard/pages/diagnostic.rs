@@ -129,6 +129,7 @@ pub(in crate::ui::dashboard) fn show(
     let group = adw::PreferencesGroup::builder()
         .title(gettext("Synchronization conflicts"))
         .build();
+    group.set_visible(false);
     let body = gtk::Box::new(gtk::Orientation::Vertical, 12);
     let feedback = gtk::Label::builder()
         .label(gettext("Loading conflicts…"))
