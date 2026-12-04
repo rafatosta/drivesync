@@ -72,16 +72,20 @@ impl Views {
     }
     pub(super) fn bind(self: &Arc<Self>, worker: &OrchestratorHandle) {
         let views = Arc::downgrade(self);
-        worker.coordinator.bind_publication(move |root| {
-            if let Some(views) = views.upgrade() {
-                views.publish(AccountSnapshot { root }, false);
-            }
-        });
-        self.publish(
-            AccountSnapshot {
-                root: worker.snapshot(),
+        worker.coordinator.bind_publication(
+            || {
+                self.publish(
+                    AccountSnapshot {
+                        root: worker.snapshot(),
+                    },
+                    true,
+                )
             },
-            true,
+            move |root| {
+                if let Some(views) = views.upgrade() {
+                    views.publish(AccountSnapshot { root }, false);
+                }
+            },
         );
     }
     pub(super) fn final_root(&self, worker: &OrchestratorHandle) {

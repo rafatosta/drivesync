@@ -111,9 +111,14 @@ impl Coordinator {
     /// the worker dispatches the corresponding material effect.
     pub(crate) fn bind_publication(
         &self,
+        initialize: impl FnOnce(),
         publish: impl Fn(Arc<RootSnapshot>) + Send + Sync + 'static,
     ) {
-        *self.publication.lock().unwrap() = Some(Arc::new(publish));
+        let mut publication = self.publication.lock().unwrap();
+        // Initial projection and listener registration share the publication lock. A
+        // snapshot cannot advance between the initial read and the account's binding.
+        initialize();
+        *publication = Some(Arc::new(publish));
     }
 
     /// A closed supervisor cannot acknowledge admission; callers must stop dispatch.
@@ -780,12 +785,13 @@ impl Consolidator {
             inventory,
             analyzer,
         });
+        let publication = self.coordinator.publication.lock().unwrap();
         self.latest = snapshot.clone();
         self.sender.send_replace(snapshot.clone());
-        let publication = self.coordinator.publication.lock().unwrap().clone();
-        if let Some(publish) = publication {
+        if let Some(publish) = publication.as_ref() {
             publish(snapshot.clone());
         }
+        drop(publication);
         if self.trace {
             static WRITER: DiagnosticWriter = DiagnosticWriter::new();
             WRITER.spawn(move || {
