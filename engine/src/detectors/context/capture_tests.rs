@@ -1176,3 +1176,55 @@ fn large_context_batch_reports_real_progress_and_keeps_file_evidence() {
     assert!(channel.inbox().current().is_empty());
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn unassociated_workspace_link_is_an_occupied_slot_not_duplicate_names() {
+    let (context, _directory) = context();
+    let mut doc = remote("doc", "Checklist", "drive-root", false);
+    doc.mime_type = Evidence::Known("application/vnd.google-apps.document".into());
+    doc.size = Evidence::NotApplicable;
+    doc.checksum = Evidence::NotApplicable;
+    context
+        .build_capture(round(
+            &context,
+            1,
+            ObservationCoverage::Complete,
+            CaptureEntries::Remote(vec![doc.clone()]),
+        ))
+        .unwrap();
+    let files = context
+        .build_capture(round(
+            &context,
+            1,
+            ObservationCoverage::Complete,
+            CaptureEntries::Local(vec![local("Checklist.html", 7, false)]),
+        ))
+        .unwrap();
+    let unassociated = files
+        .iter()
+        .find(|file| {
+            file.local.path.as_deref() == Some(std::path::Path::new("Checklist.html"))
+                && file.identity.remote_id.is_none()
+        })
+        .unwrap();
+    assert_eq!(
+        unassociated.environment.projection_issue,
+        Some(crate::SynchronizationProjectionIssue::OccupiedWorkspacePath)
+    );
+    assert!(unassociated.identity.item_id.is_none());
+    let mut other = doc.clone();
+    other.remote_id = Some(RemoteId("other-doc".into()));
+    let files = context
+        .build_capture(round(
+            &context,
+            2,
+            ObservationCoverage::Complete,
+            CaptureEntries::Remote(vec![doc, other]),
+        ))
+        .unwrap();
+    assert!(files
+        .iter()
+        .filter(|file| file.remote.id.is_some())
+        .all(|file| file.environment.projection_issue
+            == Some(crate::SynchronizationProjectionIssue::NameCollision)));
+}

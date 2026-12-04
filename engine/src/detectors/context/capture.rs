@@ -636,7 +636,9 @@ impl Context {
             ) {
                 if view.projected_matches.get(&(parent.clone(),name.clone())).is_some_and(|ids|ids.iter().any(|id|view.remote.get(id).is_some_and(|r|matches!(&r.mime_type,Evidence::Known(m) if kind(m)==RemoteKind::Workspace))))
                     || view.matches.get(&(parent.clone(),name.clone())).is_some_and(|ids|ids.iter().any(|id|view.remote.get(id).is_some_and(|r|matches!(&r.mime_type,Evidence::Known(m) if kind(m)==RemoteKind::Workspace)))) {
-                    file.environment.projection_issue=Some(ProjectionIssue::NameCollision);
+                    // One Workspace document and an unassociated local slot do not
+                    // establish duplicate remote names. Preserve the local file for review.
+                    file.environment.projection_issue=Some(ProjectionIssue::OccupiedWorkspacePath);
                 }
             }
         }
