@@ -733,7 +733,8 @@ impl ExecutionJournal for MemoryJournal {
             RecoveryCheckpoint::LocalTrash(reference) => record.local_trash = Some(reference),
             RecoveryCheckpoint::ConflictArchive(id) => record.conflict_archive = Some(id),
             RecoveryCheckpoint::LocalStage(identity) => record.stage_identity = Some(identity),
-            RecoveryCheckpoint::Transfer(transfer) => record.transfer = Some(transfer),
+            RecoveryCheckpoint::Transfer(transfer)
+            | RecoveryCheckpoint::RestartTransfer(transfer) => record.transfer = Some(transfer),
             RecoveryCheckpoint::RemoteAncestry(ancestors) => {
                 record.remote_ancestry = Some(ancestors)
             }

@@ -34,7 +34,10 @@ impl ExecutionJournal for Journal {
         self.state.lock().unwrap().1.clone()
     }
     fn checkpoint(&self, checkpoint: RecoveryCheckpoint) -> Result<(), OperatorError> {
-        let phase = if matches!(&checkpoint, RecoveryCheckpoint::Transfer(_)) {
+        let phase = if matches!(
+            &checkpoint,
+            RecoveryCheckpoint::Transfer(_) | RecoveryCheckpoint::RestartTransfer(_)
+        ) {
             Phase::CheckpointTransfer
         } else {
             Phase::Checkpoint
@@ -63,7 +66,10 @@ impl ExecutionJournal for Journal {
                 RecoveryCheckpoint::LocalTrash(reference) => state.1.local_trash = Some(reference),
                 RecoveryCheckpoint::ConflictArchive(id) => state.1.conflict_archive = Some(id),
                 RecoveryCheckpoint::LocalStage(identity) => state.1.stage_identity = Some(identity),
-                RecoveryCheckpoint::Transfer(transfer) => state.1.transfer = Some(transfer),
+                RecoveryCheckpoint::Transfer(transfer)
+                | RecoveryCheckpoint::RestartTransfer(transfer) => {
+                    state.1.transfer = Some(transfer)
+                }
                 RecoveryCheckpoint::RemoteAncestry(ancestors) => {
                     state.1.remote_ancestry = Some(ancestors)
                 }

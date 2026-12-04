@@ -403,7 +403,11 @@ fn apply_effect(snapshot: &mut InventorySnapshot, request: &InventoryWrite) -> b
                         .applied_effect
                         .as_ref()
                         .is_some_and(|effect| effect.verified)
-                    && matches!(checkpoint, super::models::RecoveryCheckpoint::Transfer(_)))
+                    && matches!(
+                        checkpoint,
+                        super::models::RecoveryCheckpoint::Transfer(_)
+                            | super::models::RecoveryCheckpoint::RestartTransfer(_)
+                    ))
             {
                 return false;
             }
@@ -448,6 +452,20 @@ fn apply_effect(snapshot: &mut InventorySnapshot, request: &InventoryWrite) -> b
                         return false;
                     }
                     record.stage_identity = Some(identity.clone());
+                }
+                super::models::RecoveryCheckpoint::RestartTransfer(transfer) => {
+                    if record.command.action != super::models::OperationAction::Upload
+                        || record.reserved_remote_id.is_none()
+                        || transfer.confirmed_offset != 0
+                        || transfer.session_uri.is_empty()
+                        || !record.transfer.as_ref().is_some_and(|old| {
+                            old.session_uri != transfer.session_uri
+                                && old.total_bytes == transfer.total_bytes
+                        })
+                    {
+                        return false;
+                    }
+                    record.transfer = Some(transfer.clone());
                 }
                 super::models::RecoveryCheckpoint::Transfer(transfer) => {
                     if transfer.confirmed_offset > transfer.total_bytes

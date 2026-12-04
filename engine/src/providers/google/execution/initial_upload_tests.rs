@@ -17,6 +17,7 @@ use std::sync::{
 struct Backend {
     google: GoogleOperator,
     interrupt: bool,
+    reject_restart: bool,
 }
 struct Interrupt<'a>(&'a dyn ExecutionJournal);
 impl ExecutionJournal for Interrupt<'_> {
@@ -29,6 +30,18 @@ impl ExecutionJournal for Interrupt<'_> {
             return Err(filesystem::stale().uncertain());
         }
         Ok(())
+    }
+}
+struct RejectRestart<'a>(&'a dyn ExecutionJournal);
+impl ExecutionJournal for RejectRestart<'_> {
+    fn record(&self) -> RecoveryRecord {
+        self.0.record()
+    }
+    fn checkpoint(&self, checkpoint: RecoveryCheckpoint) -> Result<(), OperatorError> {
+        if matches!(checkpoint, RecoveryCheckpoint::RestartTransfer(_)) {
+            return Err(filesystem::stale().uncertain());
+        }
+        self.0.checkpoint(checkpoint)
     }
 }
 impl RemoteExecutor for Backend {
@@ -85,8 +98,19 @@ impl RemoteExecutor for Backend {
         journal: &'a dyn ExecutionJournal,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = RecoveryAssessment> + Send + 'a>> {
         Box::pin(async move {
+            let reject = RejectRestart(journal);
             self.google
-                .continue_upload(c, r, fs, journal, &GoogleSession::new("test", "synthetic"))
+                .continue_upload(
+                    c,
+                    r,
+                    fs,
+                    if self.reject_restart {
+                        &reject
+                    } else {
+                        journal
+                    },
+                    &GoogleSession::new("test", "synthetic"),
+                )
                 .await
         })
     }
@@ -103,11 +127,15 @@ fn upload_request(executor: &PersistingOperator) -> ExecuteOperationRequest {
 }
 
 #[tokio::test]
-async fn upload_reopens_after_first_block_and_never_restarts_a_create() {
+async fn upload_reopens_and_replaces_expired_sessions_with_the_same_reserved_id() {
     for case in [
         "resume",
         "settling",
         "expired",
+        "expired-source-changed",
+        "expired-collision",
+        "expired-lost-final",
+        "expired-checkpoint-failed",
         "source-changed",
         "change-during",
         "regressed",
@@ -126,15 +154,18 @@ async fn upload_reopens_after_first_block_and_never_restarts_a_create() {
         let resumed = interrupted.clone();
         let expected = content.clone();
         let source_path = executor.config.local_root.join("file");
+        let starts = std::sync::atomic::AtomicUsize::new(0);
         let readbacks = std::sync::atomic::AtomicUsize::new(0);
         let server=endpoint(move |r| {
             let lower=r.to_ascii_lowercase();
             if r.starts_with("POST ") {
-                return (200,String::new(),vec![("Location".into(),format!("{}/upload/drive/v3/files?upload_id=session",location.lock().unwrap()))]);
+                let start = starts.fetch_add(1, Ordering::SeqCst);
+                assert!(r.contains("created") && r.contains("drivesyncExecution") && r.contains("execution"));
+                return (200,String::new(),vec![("Location".into(),format!("{}/upload/drive/v3/files?upload_id=session{start}",location.lock().unwrap()))]);
             }
             if r.starts_with("PUT ") {
                 if lower.contains("content-range: bytes */") {
-                    if case=="expired" {return (404,"{}".into(),vec![]);}
+                    if case.starts_with("expired") {return (404,"{}".into(),vec![]);}
                     return (308,String::new(),vec![("Range".into(),if case=="regressed" {"bytes=0-131071"} else {"bytes=0-262143"}.into())]);
                 }
                 if lower.contains("content-range: bytes 0-262143/300000") {
@@ -144,11 +175,11 @@ async fn upload_reopens_after_first_block_and_never_restarts_a_create() {
                 }
                 assert!(lower.contains("content-range: bytes 262144-299999/300000"));
                 assert!(r.ends_with(&expected[262144..])); state.store(true,Ordering::SeqCst);
-                if case=="lost-final" { return (500,"{}".into(),vec![]); }
+                if matches!(case, "lost-final" | "expired-lost-final") { return (500,"{}".into(),vec![]); }
             }
             if r.contains("/files/remote-root?") { return (200,root(),vec![]); }
             if r.starts_with("GET ") && r.contains("/files?") {
-                let collision=case=="collision" && resumed.load(Ordering::SeqCst);
+                let collision=matches!(case, "collision" | "expired-collision") && resumed.load(Ordering::SeqCst);
                 return (200,serde_json::json!({"files":if collision {vec![serde_json::json!({"id":"foreign"})]} else {vec![]},"incompleteSearch":false}).to_string(),vec![]);
             }
             if !state.load(Ordering::SeqCst) { return (404,"{}".into(),vec![]); }
@@ -161,6 +192,7 @@ async fn upload_reopens_after_first_block_and_never_restarts_a_create() {
         executor.remote = Arc::new(Backend {
             google: operator(&s, server.client.clone()),
             interrupt: case != "lost-final",
+            reject_restart: case == "expired-checkpoint-failed",
         });
         let r = upload_request(&executor);
         let execution_id = r.execution_id.clone();
@@ -193,7 +225,7 @@ async fn upload_reopens_after_first_block_and_never_restarts_a_create() {
         assert_eq!(root.execution.id.as_ref(), Some(&execution_id));
         assert_eq!(result.status, OperationResultStatus::Unconfirmed, "{case}");
         assert!(interrupted.load(Ordering::SeqCst));
-        if case == "source-changed" {
+        if matches!(case, "source-changed" | "expired-source-changed") {
             std::fs::write(
                 executor.config.local_root.join("file"),
                 b"changed and preserved",
@@ -201,6 +233,50 @@ async fn upload_reopens_after_first_block_and_never_restarts_a_create() {
             .unwrap();
         }
         let reopened = reopen(&s, executor);
+        if case == "expired" {
+            let snapshot = reopened
+                .inventory
+                .enumerate(InventoryScopeQuery {
+                    account_id: reopened.config.account_id.clone(),
+                    sync_root_id: reopened.config.sync_root_id.clone(),
+                })
+                .unwrap()
+                .into_iter()
+                .find(|row| !row.pending_operations.is_empty())
+                .unwrap();
+            for checkpoint in [
+                RecoveryCheckpoint::RestartTransfer(TransferReference {
+                    session_uri: "https://invalid.test/replacement".into(),
+                    total_bytes: 300001,
+                    confirmed_offset: 0,
+                }),
+                RecoveryCheckpoint::RestartTransfer(TransferReference {
+                    session_uri: "https://invalid.test/replacement".into(),
+                    total_bytes: 300000,
+                    confirmed_offset: 1,
+                }),
+                RecoveryCheckpoint::Transfer(TransferReference {
+                    session_uri: "https://invalid.test/replacement".into(),
+                    total_bytes: 300000,
+                    confirmed_offset: 0,
+                }),
+            ] {
+                assert_eq!(
+                    reopened
+                        .inventory
+                        .write(InventoryWrite {
+                            operation_id: execution_id.clone(),
+                            item_id: snapshot.identity.item_id.clone().unwrap(),
+                            identity: snapshot.identity.clone(),
+                            expected_revision: Some(snapshot.revision),
+                            effect: PersistedEffect::RecoveryCheckpoint(checkpoint),
+                            recorded_at: now(),
+                        })
+                        .status,
+                    WriteStatus::Rejected
+                );
+            }
+        }
         let recovered = inbox.observe(reopened.recover()).await.unwrap();
         let records = inbox.take_updates();
         let attempt = records
@@ -246,7 +322,10 @@ async fn upload_reopens_after_first_block_and_never_restarts_a_create() {
                 sync_root_id: reopened.config.sync_root_id.clone(),
             })
             .unwrap();
-        if matches!(case, "resume" | "lost-final" | "settling") {
+        if matches!(
+            case,
+            "resume" | "lost-final" | "settling" | "expired" | "expired-lost-final"
+        ) {
             assert_eq!(
                 recovered[0].assessment.outcome,
                 ExecutionEffect::Applied,
@@ -283,7 +362,14 @@ async fn upload_reopens_after_first_block_and_never_restarts_a_create() {
         let calls = server.requests.lock().unwrap();
         assert_eq!(
             calls.iter().filter(|r| r.starts_with("POST ")).count(),
-            1,
+            if matches!(
+                case,
+                "expired" | "expired-lost-final" | "expired-checkpoint-failed"
+            ) {
+                2
+            } else {
+                1
+            },
             "{case}"
         );
         assert_eq!(
@@ -293,7 +379,11 @@ async fn upload_reopens_after_first_block_and_never_restarts_a_create() {
                     .to_ascii_lowercase()
                     .contains("content-range: bytes 0-262143/300000"))
                 .count(),
-            1,
+            if matches!(case, "expired" | "expired-lost-final") {
+                2
+            } else {
+                1
+            },
             "{case}"
         );
         assert_eq!(
@@ -303,7 +393,10 @@ async fn upload_reopens_after_first_block_and_never_restarts_a_create() {
                     .to_ascii_lowercase()
                     .contains("content-range: bytes 262144-299999/300000"))
                 .count(),
-            usize::from(matches!(case, "resume" | "lost-final" | "settling")),
+            usize::from(matches!(
+                case,
+                "resume" | "lost-final" | "settling" | "expired" | "expired-lost-final"
+            )),
             "{case}"
         );
     }
@@ -347,6 +440,7 @@ async fn a_remote_collision_prevents_upload_session_creation_and_preserves_the_s
     executor.remote = Arc::new(Backend {
         google: operator(&s, server.client.clone()),
         interrupt: false,
+        reject_restart: false,
     });
     let r = upload_request(&executor);
     let result = executor.execute(r).await;

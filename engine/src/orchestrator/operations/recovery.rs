@@ -1,4 +1,4 @@
-//! Reconcile durable dispatch intent through current facts. Recovery never replays a command.
+//! Reconcile durable intents through current facts; initial uploads may replace expired sessions under the same reserved identity.
 use super::*;
 use crate::synchronization::SynchronizationItem;
 
@@ -353,13 +353,15 @@ impl PersistingOperator {
                 }
             },
         };
-        if assessment.issue == Some(RecoveryIssue::TransferIncomplete)
-            && (pending.state == OperationState::Running
-                || (pending.state == OperationState::AppliedUnconfirmed
-                    && !pending
-                        .applied_effect
-                        .as_ref()
-                        .is_some_and(|effect| effect.verified)))
+        if matches!(
+            assessment.issue,
+            Some(RecoveryIssue::TransferIncomplete | RecoveryIssue::TransferExpired)
+        ) && (pending.state == OperationState::Running
+            || (pending.state == OperationState::AppliedUnconfirmed
+                && !pending
+                    .applied_effect
+                    .as_ref()
+                    .is_some_and(|effect| effect.verified)))
         {
             if let Some(record) = pending
                 .recovery

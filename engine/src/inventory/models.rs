@@ -518,6 +518,8 @@ pub(crate) enum RecoveryCheckpoint {
     LocalStage(LocalIdentity),
     LocalTrash(TrashReference),
     Transfer(TransferReference),
+    /// Replace an expired initial-upload session while preserving its reserved remote identity.
+    RestartTransfer(TransferReference),
     RemoteAncestry(Vec<RemoteState>),
     ConflictArchive(Id),
 }

@@ -1,4 +1,4 @@
-//! Recovery continues the same upload only from fresh server progress and a committed checkpoint.
+//! Recover initial uploads through fresh progress or an expired-session replacement with the same reserved identity.
 use super::*;
 use crate::inventory::models::RecoveryIssue;
 impl GoogleOperator {
@@ -34,50 +34,68 @@ impl GoogleOperator {
         {
             return unknown(RecoveryIssue::DestinationChanged);
         }
-        let upload = GoogleUploadSession {
+        if fs.validate_root().is_err()
+            || fs.root_identity().ok().as_ref() != Some(&record.root_identity)
+            || record
+                .command
+                .local_path
+                .as_ref()
+                .is_none_or(|path| fs.parent_identity(path).ok() != record.parent_identity)
+        {
+            return unknown(RecoveryIssue::ParentChanged);
+        }
+        let mut upload = GoogleUploadSession {
             session_uri: transfer.session_uri.clone(),
             total_bytes: Some(transfer.total_bytes),
         };
-        let progress = match activity::request(
+        let offset = match activity::request(
             Phase::Resume,
             self.client.query_upload_progress(session, &upload),
         )
         .await
         {
-            Ok(progress) => progress,
-            Err(error) => {
-                return unknown(if error.kind == GoogleApiError::ExpiredUploadSession {
-                    RecoveryIssue::TransferExpired
-                } else {
-                    RecoveryIssue::RemoteInconclusive
-                })
-            }
-        };
-        let offset = match progress {
-            GoogleUploadProgress::Complete { .. } => {
+            Ok(GoogleUploadProgress::Complete { .. }) => {
                 report_resume(transfer.total_bytes, transfer.total_bytes);
                 return self.probe_recovery(config, record, fs, session).await;
             }
-            GoogleUploadProgress::Incomplete {
-                received_range: None,
-            } => 0,
-            GoogleUploadProgress::Incomplete {
-                received_range: Some(range),
-            } if range.start == 0 => {
-                let Some(end) = range.end_inclusive.and_then(|end| end.checked_add(1)) else {
-                    return unknown(RecoveryIssue::RemoteInconclusive);
+            Ok(progress) => {
+                let offset = match progress {
+                    GoogleUploadProgress::Incomplete {
+                        received_range: None,
+                    } => 0,
+                    GoogleUploadProgress::Incomplete {
+                        received_range: Some(range),
+                    } if range.start == 0 => {
+                        let Some(offset) = range.end_inclusive.and_then(|end| end.checked_add(1))
+                        else {
+                            return unknown(RecoveryIssue::RemoteInconclusive);
+                        };
+                        offset
+                    }
+                    _ => return unknown(RecoveryIssue::RemoteInconclusive),
                 };
-                end
+                if offset < transfer.confirmed_offset
+                    || offset > transfer.total_bytes
+                    || (offset == transfer.total_bytes && offset != 0)
+                    || offset % (256 * 1024) != 0
+                {
+                    return unknown(RecoveryIssue::TransferIncomplete);
+                }
+                offset
             }
-            _ => return unknown(RecoveryIssue::RemoteInconclusive),
+            Err(error) if error.kind == GoogleApiError::ExpiredUploadSession => {
+                let replacement = match self
+                    .replace_expired_session(record, fs, journal, session)
+                    .await
+                {
+                    Ok(transfer) => transfer,
+                    Err(issue) => return unknown(issue),
+                };
+                upload.session_uri = replacement.session_uri;
+                0
+            }
+            Err(_) => return unknown(RecoveryIssue::RemoteInconclusive),
         };
-        if offset < transfer.confirmed_offset
-            || offset > transfer.total_bytes
-            || (offset == transfer.total_bytes && offset != 0)
-            || offset % (256 * 1024) != 0
-        {
-            return unknown(RecoveryIssue::TransferIncomplete);
-        }
         report_resume(offset, transfer.total_bytes);
         if fs.validate_root().is_err()
             || fs.root_identity().ok().as_ref() != Some(&record.root_identity)
@@ -92,7 +110,7 @@ impl GoogleOperator {
         // The account OS lease excludes competing execution; this CAS rejects stale Inventory facts.
         if journal
             .checkpoint(RecoveryCheckpoint::Transfer(TransferReference {
-                session_uri: transfer.session_uri.clone(),
+                session_uri: upload.session_uri.clone(),
                 total_bytes: transfer.total_bytes,
                 confirmed_offset: offset,
             }))
@@ -124,11 +142,12 @@ impl GoogleOperator {
             .await
             .is_err()
         {
-            return unknown(if fs.check(&record.local).is_err() {
-                RecoveryIssue::SourceChanged
-            } else {
-                RecoveryIssue::TransferIncomplete
-            });
+            if fs.check(&record.local).is_err() {
+                return unknown(RecoveryIssue::SourceChanged);
+            }
+            // A lost final response may hide successful completion of the replacement.
+            let current = journal.record();
+            return self.probe_recovery(config, &current, fs, session).await;
         }
         // Completion can precede stable readback metadata. Retry observations only, never content.
         for attempt in 0..3 {
@@ -151,6 +170,74 @@ impl GoogleOperator {
             retry.finish(Outcome::Complete);
         }
         unreachable!()
+    }
+    async fn replace_expired_session(
+        &self,
+        record: &RecoveryRecord,
+        fs: &Filesystem,
+        journal: &dyn ExecutionJournal,
+        session: &GoogleSession,
+    ) -> Result<TransferReference, RecoveryIssue> {
+        fs.check(&record.local)
+            .map_err(|_| RecoveryIssue::SourceChanged)?;
+        let id = record
+            .reserved_remote_id
+            .as_ref()
+            .ok_or(RecoveryIssue::MissingCommand)?;
+        let total = match record.local.size {
+            Evidence::Known(total) => total,
+            _ => return Err(RecoveryIssue::SourceChanged),
+        };
+        // The same reserved ID prevents a second file even if a previous completion
+        // was not observable. Do not replace sessions for updates to existing files.
+        let metadata = GoogleFileWrite {
+            id: Some(FileId(id.0.clone())),
+            name: GooglePatch::Set(
+                record
+                    .command
+                    .name
+                    .clone()
+                    .ok_or(RecoveryIssue::MissingCommand)?,
+            ),
+            parents: GooglePatch::Set(vec![FileId(
+                record
+                    .command
+                    .parent_id
+                    .as_ref()
+                    .ok_or(RecoveryIssue::MissingCommand)?
+                    .0
+                    .clone(),
+            )]),
+            app_properties: GooglePatch::Set(std::collections::BTreeMap::from([(
+                "drivesyncExecution".into(),
+                record.execution_id.0.clone(),
+            )])),
+            ..Default::default()
+        };
+        let upload = activity::request(
+            Phase::PrepareUpload,
+            self.client.start_resumable_create(
+                session,
+                metadata,
+                FileCreateOptions {
+                    fields: Some(FieldMask(FIELDS.into())),
+                    supports_all_drives: Some(true),
+                    ..Default::default()
+                },
+                Some(total),
+            ),
+        )
+        .await
+        .map_err(|_| RecoveryIssue::RemoteInconclusive)?;
+        let transfer = TransferReference {
+            session_uri: upload.session_uri,
+            total_bytes: total,
+            confirmed_offset: 0,
+        };
+        journal
+            .checkpoint(RecoveryCheckpoint::RestartTransfer(transfer.clone()))
+            .map_err(|_| RecoveryIssue::InventoryConflict)?;
+        Ok(transfer)
     }
 }
 
