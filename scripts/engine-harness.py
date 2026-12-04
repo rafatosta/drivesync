@@ -16,7 +16,6 @@ import time
 PREFIX = "connection::harness::"
 ISSUES = {
     "F2": "emptied_directory_trash_should_converge",
-    "F3": "published_convergence_is_withdrawn_during_an_unresolved_conflict",
     "F4": "a_concurrent_rename_and_addition_leaves_no_stale_pending_item",
     "F5": "a_lost_upload_start_should_recover_and_converge",
 }

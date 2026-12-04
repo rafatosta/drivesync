@@ -607,7 +607,13 @@ pub(crate) fn project_root(root: &c::RootSnapshot, previous: Option<&RootView>) 
         intervention: work.intervention || work.recovery_required,
         unconfirmed_effects: unconfirmed,
     };
-    let busy = actions.iter().any(|a| rank(a) <= 1)
+    // A conflict decision invalidates convergence before its durable write. Persisting
+    // facts is distinct from monitoring and from a material operation on either replica.
+    let busy = root
+        .coordination
+        .as_ref()
+        .is_some_and(|c| c.phase == c::Phase::ConflictPersistence)
+        || actions.iter().any(|a| rank(a) <= 1)
         || work.plan.is_some()
         || root.queued_commands.is_some_and(|n| n > 0);
     let convergence = if !available

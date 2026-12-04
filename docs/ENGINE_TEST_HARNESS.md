@@ -144,10 +144,10 @@ erase a violation already recorded.
 
 | Suite | Tests | Purpose |
 | --- | ---: | --- |
-| Regular | 72 | Essential functional and infrastructure regressions |
-| Extended | 29 | Broader recovery, monitoring and concurrent scenarios |
-| Complete | 101 | Disjoint union of regular and extended |
-| Known issues | 4 | Ignored reproductions, excluded from passing suites |
+| Regular | 73 | Essential functional and infrastructure regressions |
+| Extended | 30 | Broader recovery, monitoring and concurrent scenarios |
+| Complete | 103 | Disjoint union of regular and extended |
+| Known issues | 3 | Ignored reproductions, excluded from passing suites |
 | Python helper tests | 23 | Classification, outcomes and process supervision |
 
 The compiled inventory is authoritative. Every passing Harness test has exactly one
@@ -202,13 +202,13 @@ python3 scripts/engine-harness.py extended --threads 8
 python3 scripts/engine-harness.py complete --threads 8
 python3 scripts/engine-harness.py complete --threads 1
 python3 scripts/engine-harness.py scenario local_creation_reaches_the_remote_suite_regular
-python3 scripts/engine-harness.py known F3
+python3 scripts/engine-harness.py known F2
 python3 scripts/engine-harness.py known                 # remaining known issues, each independently
 ```
 
 `--threads` controls native libtest concurrency (default eight, one for serial execution).
 Scenario selection must match exactly one regular/extended test; full native names also work.
-`known F2` through `known F5` select the remaining issues explicitly. The collective known command attempts all
+`known F2`, `known F4` and `known F5` select the remaining issues explicitly. The collective known command attempts all
 five even if earlier ones fail, and prints each full test name and outcome. It runs the reproductions
 one at a time so failure evidence and exit statuses stay attributable.
 `--output _build/results.json` retains execution times, statuses and adjacent native output logs.
@@ -354,15 +354,19 @@ coverage holds update, rename, move and download responses. Functional publicati
 before material dispatch; progress sampling does not delay this boundary. Routine monitoring remains
 independent of material dispatch and does not by itself invalidate a valid proof.
 
+F3's original divergent-content reproduction is a regular regression. Conflict persistence withdraws
+confirmation before recording the decision, and command completion publishes durable attention.
+Extended coverage checks multiple conflicts, account isolation, restart, explicit resolution and
+retirement after equivalent current observations. Historical resolved records do not block proof.
+
 ## Known Engine issues
 
-The four ignored reproductions remain available through `known F2` to `known F5`. They express desired
+The three ignored reproductions remain available through `known F2`, `known F4` and `known F5`. They express desired
 behavior and are separate from passing-suite acceptance. Integration does not fix these issues.
 
 | Issue | Behavior under investigation | Reproduction limit |
 | --- | --- | --- |
 | F2 | Directory trash blocked by descendant tombstones | A convergence timeout alone is inconclusive; inspect deferred operations and tombstones |
-| F3 | Confirmed convergence despite unresolved conflicts | Inspect persisted conflicts, material differences and the captured public view |
 | F4 | Obsolete pending paths after concurrent changes | Probabilistic repeated interleaving; a pass does not establish a fix |
 | F5 | Lost upload start remains unconfirmed without conclusive recovery | A convergence timeout alone is inconclusive; inspect provider phases and durable recovery |
 

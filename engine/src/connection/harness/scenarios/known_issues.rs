@@ -123,8 +123,7 @@ async fn published_convergence_is_withdrawn_while_an_upload_is_in_flight_suite_r
 
 /// F3: an unresolved conflict, with different content on each side, is published as converged.
 #[tokio::test]
-#[ignore = "known Engine issue F3: convergence is published as Confirmed during an unresolved conflict"]
-async fn published_convergence_is_withdrawn_during_an_unresolved_conflict() {
+async fn published_convergence_is_withdrawn_during_an_unresolved_conflict_suite_regular() {
     let h = Scenario::new("f3")
         .account("a", Seed::new().local_file("f.txt", b"base"))
         .launch(Mode::Plain)
@@ -136,6 +135,15 @@ async fn published_convergence_is_withdrawn_during_an_unresolved_conflict() {
     h.settle("a").await;
     h.observe_cycles("a", 5).await;
     assert_eq!(h.unresolved_conflicts("a"), ["f.txt"]);
+    assert_eq!(h.local("a").read("f.txt"), b"local edit");
+    assert_eq!(
+        h.remote("a").read(&h.remote_id("a", "f.txt")),
+        b"remote edit"
+    );
+    assert_ne!(
+        h.engine.synchronization_view().state.convergence,
+        Convergence::Confirmed
+    );
     let view = h.view("a").unwrap();
     assert_ne!(
         view.state.convergence,
@@ -327,5 +335,80 @@ async fn simultaneous_held_uploads_do_not_confirm_either_account_suite_extended(
     );
     b.release();
     h.converge("b").await;
+    h.finish().await;
+}
+
+/// Durable conflicts survive restart, remain account-scoped and retire only with proof.
+#[tokio::test]
+async fn conflict_counts_survive_restart_and_retire_after_resolution_suite_extended() {
+    use crate::conflicts::{ConflictChoice, ResolveConflictRequest};
+    let mut h = Scenario::new("f3-restart-resolution")
+        .account(
+            "a",
+            Seed::new()
+                .local_file("f.txt", b"base")
+                .local_file("g.txt", b"base"),
+        )
+        .account("b", Seed::new().local_file("safe.txt", b"safe"))
+        .launch(Mode::Plain)
+        .await;
+    h.converge("a").await;
+    h.converge("b").await;
+    for path in ["f.txt", "g.txt"] {
+        h.local("a").write(path, b"local edit");
+        h.remote("a")
+            .modify(&h.remote_id("a", path), b"remote edit");
+    }
+    h.wait_until("two durable conflicts", |h| {
+        h.unresolved_conflicts("a").len() == 2
+    })
+    .await;
+    h.observe_cycles("a", 2).await;
+    assert_eq!(h.view("a").unwrap().state.attention.conflicts, 2);
+    assert_eq!(h.view("b").unwrap().state.attention.conflicts, 0);
+    assert_eq!(
+        h.view("b").unwrap().state.convergence,
+        Convergence::Confirmed
+    );
+    assert_ne!(
+        h.engine.synchronization_view().state.convergence,
+        Convergence::Confirmed
+    );
+    h.restart_engine().await;
+    h.observe_cycles("a", 2).await;
+    assert_eq!(h.unresolved_conflicts("a").len(), 2);
+    assert_eq!(h.view("a").unwrap().state.attention.conflicts, 2);
+    let account = h.acct("a").account.id.clone();
+    let conflict = h
+        .engine
+        .list_conflicts(account.clone())
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|c| c.local_path.as_ref().is_some_and(|p| p.ends_with("f.txt")))
+        .unwrap();
+    h.engine
+        .resolve_conflict(ResolveConflictRequest {
+            account_id: account,
+            conflict_id: conflict.id,
+            expected_revision: conflict.revision,
+            choice: ConflictChoice::KeepLocal,
+        })
+        .await
+        .unwrap();
+    h.wait_until("manual resolution preserves selected content", |h| {
+        h.remote("a").read(&h.remote_id("a", "f.txt")) == b"local edit"
+            && h.unresolved_conflicts("a") == ["g.txt"]
+    })
+    .await;
+    // Equivalent new observations can retire the remaining conflict without consent to overwrite.
+    h.remote("a")
+        .modify(&h.remote_id("a", "g.txt"), b"local edit");
+    h.converge("a").await;
+    h.converge("b").await;
+    assert!(h.unresolved_conflicts("a").is_empty());
+    assert_eq!(h.view("a").unwrap().state.attention.conflicts, 0);
+    assert_eq!(h.local("a").read("f.txt"), b"local edit");
+    assert_eq!(h.local("b").read("safe.txt"), b"safe");
     h.finish().await;
 }

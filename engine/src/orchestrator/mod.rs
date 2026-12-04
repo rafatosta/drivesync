@@ -1158,6 +1158,9 @@ impl Orchestrator {
             let coordination = self
                 .coordinator
                 .begin(Phase::ConflictPersistence, correlation.clone());
+            if !self.coordinator.publish_boundary().await {
+                return outcome;
+            }
             let result = self
                 .operation_activities
                 .observe_with_context(
