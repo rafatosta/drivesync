@@ -243,7 +243,19 @@ async fn public_operation_view_scopes_a_held_upload_and_exposes_stage_progress_s
         h.engine
             .account_synchronization_view(&id)
             .and_then(|view| view.root.clone())
-            .is_some_and(|root| root.actions.iter().any(|a| a.kind == ActionKind::Upload))
+            .is_some_and(|root| {
+                root.actions.iter().any(|a| {
+                    a.kind == ActionKind::Upload
+                        && a.steps.iter().any(|step| {
+                            step.kind == StepKind::Transfer
+                                && step
+                                    .progress
+                                    .quantities
+                                    .iter()
+                                    .any(|q| q.unit == Unit::BytesSubmitted)
+                        })
+                })
+            })
     })
     .await;
     let view = h.engine.account_synchronization_view(&id).unwrap();
@@ -354,7 +366,13 @@ async fn public_operation_view_scopes_a_held_download_and_confirms_received_byte
         h.engine
             .account_synchronization_view(&id)
             .and_then(|v| v.root.clone())
-            .is_some_and(|root| root.actions.iter().any(|a| a.kind == ActionKind::Download))
+            .is_some_and(|root| {
+                root.actions.iter().any(|a| {
+                    a.kind == ActionKind::Download
+                        && a.current_step()
+                            .is_some_and(|step| step.kind == StepKind::PrepareTransfer)
+                })
+            })
     })
     .await;
     let view = h.engine.account_synchronization_view(&id).unwrap();

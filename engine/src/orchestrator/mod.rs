@@ -137,6 +137,7 @@ impl OrchestratorHandle {
     pub(crate) fn status(&self) -> SynchronizationStatus {
         self.status.borrow().clone()
     }
+    #[cfg(test)]
     pub(crate) fn subscribe_snapshots(&self) -> Snapshots {
         self.snapshots.clone()
     }
@@ -473,6 +474,7 @@ impl Orchestrator {
                     let requested = requests.iter().map(|(time, _)| *time).max()
                         .unwrap_or_else(std::time::Instant::now);
                     let result = self.run_audit(requested).await;
+                    if !self.coordinator.publish_boundary().await { break; }
                     for (_, reply) in requests { let _ = reply.send(result.clone()); }
                     continue;
                 },
@@ -555,6 +557,9 @@ impl Orchestrator {
                 }
             }
             self.coordinator.update(self, None);
+            if !self.coordinator.publish_boundary().await {
+                break;
+            }
         }
         files.close();
         self.audits.requests.clear();
@@ -1513,6 +1518,9 @@ impl Orchestrator {
                         .collect(),
                 }),
             );
+            if !self.coordinator.publish_boundary().await {
+                break;
+            }
             let step = operation.step;
             let expected_id = execution_id.clone();
             let expected_item = operation.item_ref.clone();

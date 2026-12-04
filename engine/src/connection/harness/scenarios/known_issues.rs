@@ -77,8 +77,7 @@ async fn emptied_directory_trash_should_converge() {
 /// F1: the published view says Confirmed/Synchronized while an operation is deterministically in
 /// flight (held after the provider applied it, before any response).
 #[tokio::test]
-#[ignore = "known Engine issue F1: convergence is published as Confirmed while an upload is in flight"]
-async fn published_convergence_is_withdrawn_while_an_upload_is_in_flight() {
+async fn published_convergence_is_withdrawn_while_an_upload_is_in_flight_suite_regular() {
     let h = Scenario::new("f1")
         .account("a", Seed::new().local_file("base.txt", b"base"))
         .launch(Mode::Plain)
@@ -97,7 +96,19 @@ async fn published_convergence_is_withdrawn_while_an_upload_is_in_flight() {
     let running = h
         .status("a")
         .is_some_and(|s| s.state == SynchronizationState::Running);
-    gate.release();
+    let inventory = h.inventory("a");
+    assert!(inventory
+        .iter()
+        .flat_map(|s| &s.pending_operations)
+        .any(|p| { p.state == crate::inventory::models::OperationState::Running }));
+    assert_eq!(
+        h.remote("a").read(&h.remote_id("a", "new.txt")),
+        b"new content"
+    );
+    assert_ne!(
+        h.engine.synchronization_view().state.convergence,
+        Convergence::Confirmed
+    );
     assert!(running, "the upload must be in flight");
     assert_ne!(
         view.state.convergence,
@@ -105,6 +116,8 @@ async fn published_convergence_is_withdrawn_while_an_upload_is_in_flight() {
         "published {:?}",
         view.state
     );
+    gate.release();
+    h.converge("a").await;
     h.finish().await;
 }
 
@@ -177,5 +190,142 @@ async fn a_lost_upload_start_should_recover_and_converge() {
     h.start("a", Mode::Plain).await;
     h.converge("a").await;
     assert_eq!(h.remote("a").read(&h.remote_id("a", "lost.bin")), content);
+    h.finish().await;
+}
+
+/// Material dispatch must withdraw the proof before provider effects, across action kinds.
+#[tokio::test]
+async fn material_dispatch_withdraws_account_and_global_proofs_suite_extended() {
+    for case in ["update", "rename", "move", "download"] {
+        let h = established(
+            Seed::new()
+                .local_file("f.txt", b"base")
+                .local_file("T/keep.txt", b"keep"),
+            Mode::Plain,
+        )
+        .await;
+        let gate = Gate::new();
+        let endpoint = match case {
+            "update" => Endpoint::UploadChunk,
+            "download" => Endpoint::Download,
+            _ => Endpoint::Update,
+        };
+        h.inject("a", endpoint, Fault::HoldAfterApply(gate.clone()), Some(1));
+        match case {
+            "update" => h.local("a").write("f.txt", b"changed"),
+            "rename" => h.local("a").rename("f.txt", "renamed.txt"),
+            "move" => h.local("a").rename("f.txt", "T/f.txt"),
+            "download" => h.remote("a").modify(&h.remote_id("a", "f.txt"), b"remote"),
+            _ => unreachable!(),
+        }
+        h.refresh("a").await;
+        h.wait_gate(&gate).await;
+        assert_ne!(
+            h.view("a").unwrap().state.convergence,
+            Convergence::Confirmed,
+            "{case}"
+        );
+        assert_ne!(
+            h.engine.synchronization_view().state.convergence,
+            Convergence::Confirmed,
+            "{case}"
+        );
+        assert!(!h.converged("a"));
+        gate.release();
+        h.converge("a").await;
+        h.finish().await;
+    }
+}
+
+#[tokio::test]
+async fn held_trash_response_cannot_confirm_convergence_suite_regular() {
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::held_trash_response_cannot_confirm_convergence_suite_regular"
+        ),
+        async {
+            let h = established(
+                Seed::new().local_file("f.txt", b"protected"),
+                Mode::TrashPropagation,
+            )
+            .await;
+            let id = h.remote_id("a", "f.txt");
+            let gate = Gate::new();
+            h.inject(
+                "a",
+                Endpoint::Update,
+                Fault::HoldAfterApply(gate.clone()),
+                Some(1),
+            );
+            h.local("a").trash("f.txt");
+            h.wait_gate(&gate).await;
+            assert!(h.remote("a").is_trashed(&id));
+            assert_ne!(
+                h.view("a").unwrap().state.convergence,
+                Convergence::Confirmed
+            );
+            assert_ne!(
+                h.engine.synchronization_view().state.convergence,
+                Convergence::Confirmed
+            );
+            assert!(h
+                .inventory("a")
+                .iter()
+                .flat_map(|s| &s.pending_operations)
+                .any(|p| p.state == crate::inventory::models::OperationState::Running));
+            gate.release();
+            h.converge("a").await;
+            h.finish().await;
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn simultaneous_held_uploads_do_not_confirm_either_account_suite_extended() {
+    let h = Scenario::new("f1-simultaneous")
+        .account("a", Seed::new().local_file("base.txt", b"a"))
+        .account("b", Seed::new().local_file("base.txt", b"b"))
+        .launch(Mode::Plain)
+        .await;
+    h.converge("a").await;
+    h.converge("b").await;
+    let a = Gate::new();
+    let b = Gate::new();
+    for (label, gate) in [("a", &a), ("b", &b)] {
+        h.inject(
+            label,
+            Endpoint::UploadChunk,
+            Fault::HoldAfterApply(gate.clone()),
+            Some(1),
+        );
+        h.local(label).write("new.txt", label.as_bytes());
+    }
+    h.wait_gate(&a).await;
+    h.wait_gate(&b).await;
+    for label in ["a", "b"] {
+        assert_ne!(
+            h.view(label).unwrap().state.convergence,
+            Convergence::Confirmed
+        );
+        assert!(!h.data_converged(label));
+    }
+    assert_ne!(
+        h.engine.synchronization_view().state.convergence,
+        Convergence::Confirmed
+    );
+    a.release();
+    h.converge("a").await;
+    assert_ne!(
+        h.view("b").unwrap().state.convergence,
+        Convergence::Confirmed
+    );
+    assert_ne!(
+        h.engine.synchronization_view().state.convergence,
+        Convergence::Confirmed
+    );
+    b.release();
+    h.converge("b").await;
     h.finish().await;
 }

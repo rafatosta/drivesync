@@ -62,6 +62,8 @@ struct Journal {
     revision: u64,
 }
 
+type Publication = Arc<dyn Fn(Arc<RootSnapshot>) + Send + Sync>;
+
 pub(crate) struct Coordinator {
     scope: Scope,
     session: u64,
@@ -71,6 +73,8 @@ pub(crate) struct Coordinator {
     pub(crate) horizon: std::sync::OnceLock<Arc<AtomicU64>>,
     pub(crate) audit: Mutex<AuditState>,
     active: AtomicBool,
+    publication: Mutex<Option<Publication>>,
+    publication_requests: Mutex<Option<mpsc::UnboundedSender<tokio::sync::oneshot::Sender<()>>>>,
     pub(super) ready: tokio::sync::Notify,
 }
 
@@ -96,8 +100,30 @@ impl Coordinator {
             epoch: Arc::default(),
             horizon: Default::default(),
             active: AtomicBool::new(false),
+            publication: Mutex::default(),
+            publication_requests: Mutex::default(),
             ready: tokio::sync::Notify::new(),
         })
+    }
+
+    /// Session-scoped projection is synchronous with snapshot publication. Progress may be
+    /// coalesced, but a functional boundary must reach account and global consumers before
+    /// the worker dispatches the corresponding material effect.
+    pub(crate) fn bind_publication(
+        &self,
+        publish: impl Fn(Arc<RootSnapshot>) + Send + Sync + 'static,
+    ) {
+        *self.publication.lock().unwrap() = Some(Arc::new(publish));
+    }
+
+    /// A closed supervisor cannot acknowledge admission; callers must stop dispatch.
+    pub(super) async fn publish_boundary(&self) -> bool {
+        let (send, receive) = tokio::sync::oneshot::channel();
+        let requests = self.publication_requests.lock().unwrap().clone();
+        let Some(requests) = requests else {
+            return true;
+        };
+        requests.send(send).is_ok() && receive.await.is_ok()
     }
 
     pub(super) fn mark_ready(&self) {
@@ -423,6 +449,7 @@ impl Snapshots {
         self.0.borrow().clone()
     }
 
+    #[cfg(test)]
     pub(crate) async fn changed(&mut self) -> Option<Arc<RootSnapshot>> {
         self.0.changed().await.ok()?;
         Some(self.0.borrow_and_update().clone())
@@ -436,6 +463,7 @@ pub(super) struct Consolidator {
     pub(super) inventory: InventoryInbox,
     pub(super) analyzer: AnalyzerInbox,
     sender: watch::Sender<Arc<RootSnapshot>>,
+    publication_requests: mpsc::UnboundedReceiver<tokio::sync::oneshot::Sender<()>>,
     latest: Arc<RootSnapshot>,
     trace: bool,
 }
@@ -448,6 +476,8 @@ impl Consolidator {
         inventory: InventoryInbox,
         analyzer: AnalyzerInbox,
     ) -> (Self, Snapshots) {
+        let (send, publication_requests) = mpsc::unbounded_channel();
+        *coordinator.publication_requests.lock().unwrap() = Some(send);
         let at = Instant::now();
         let latest = Arc::new(RootSnapshot {
             scope: coordinator.scope.clone(),
@@ -483,6 +513,7 @@ impl Consolidator {
                 inventory,
                 analyzer,
                 sender,
+                publication_requests,
                 latest,
                 trace: std::env::var_os("DRIVESYNC_TRACE_ORCHESTRATOR")
                     .is_some_and(|value| value == "1"),
@@ -528,6 +559,17 @@ impl Consolidator {
                         let state = status.borrow().state;
                     self.publish(Lifecycle::Active, queue_depth(), state);
                     }
+                }
+                Some(request) = self.publication_requests.recv() => {
+                    let lifecycle = if stopping {
+                        Lifecycle::Stopping
+                    } else if self.coordinator.is_ready() {
+                        Lifecycle::Active
+                    } else {
+                        Lifecycle::Starting
+                    };
+                    self.publish(lifecycle, queue_depth(), status.borrow().state);
+                    let _ = request.send(());
                 }
                 _ = lookup_promotion.tick() => {
                     self.inventory.promote_slow_lookups();
@@ -740,6 +782,10 @@ impl Consolidator {
         });
         self.latest = snapshot.clone();
         self.sender.send_replace(snapshot.clone());
+        let publication = self.coordinator.publication.lock().unwrap().clone();
+        if let Some(publish) = publication {
+            publish(snapshot.clone());
+        }
         if self.trace {
             static WRITER: DiagnosticWriter = DiagnosticWriter::new();
             WRITER.spawn(move || {

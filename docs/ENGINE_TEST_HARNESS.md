@@ -144,10 +144,10 @@ erase a violation already recorded.
 
 | Suite | Tests | Purpose |
 | --- | ---: | --- |
-| Regular | 70 | Essential functional and infrastructure regressions |
-| Extended | 27 | Broader recovery, monitoring and concurrent scenarios |
-| Complete | 97 | Disjoint union of regular and extended |
-| Known issues | 5 | Ignored reproductions, excluded from passing suites |
+| Regular | 72 | Essential functional and infrastructure regressions |
+| Extended | 29 | Broader recovery, monitoring and concurrent scenarios |
+| Complete | 101 | Disjoint union of regular and extended |
+| Known issues | 4 | Ignored reproductions, excluded from passing suites |
 | Python helper tests | 23 | Classification, outcomes and process supervision |
 
 The compiled inventory is authoritative. Every passing Harness test has exactly one
@@ -202,13 +202,13 @@ python3 scripts/engine-harness.py extended --threads 8
 python3 scripts/engine-harness.py complete --threads 8
 python3 scripts/engine-harness.py complete --threads 1
 python3 scripts/engine-harness.py scenario local_creation_reaches_the_remote_suite_regular
-python3 scripts/engine-harness.py known F1
-python3 scripts/engine-harness.py known                 # F1–F5, each independently
+python3 scripts/engine-harness.py known F3
+python3 scripts/engine-harness.py known                 # remaining known issues, each independently
 ```
 
 `--threads` controls native libtest concurrency (default eight, one for serial execution).
 Scenario selection must match exactly one regular/extended test; full native names also work.
-`known F1` through `known F5` select the issue explicitly. The collective known command attempts all
+`known F2` through `known F5` select the remaining issues explicitly. The collective known command attempts all
 five even if earlier ones fail, and prints each full test name and outcome. It runs the reproductions
 one at a time so failure evidence and exit statuses stay attributable.
 `--output _build/results.json` retains execution times, statuses and adjacent native output logs.
@@ -294,7 +294,7 @@ from wall-clock timestamps. Gate arrival/release state is captured before failur
 Classification is deliberately conservative: invariant violation, timeout, Inventory collection failure
 or undetermined cause. Named invariants and collection errors supply more specific associated evidence.
 Findings are observations for investigation, not automatic attribution to Engine or F1–F5. The known
-issue reproductions remain unchanged: F1/F3 can be compared against actions, status and Inventory;
+issue evidence can be compared against actions, status and Inventory;
 F2 against descendant records and trash operations; F4 against published pending paths and material;
 F5 against request phases, mutations and unconfirmed/recovery records. F4 is still probabilistic.
 
@@ -348,14 +348,19 @@ is retained for the scenario and is not globally bounded; the text limits its re
 entries while JSON retains the full request evidence. Large Inventory/material trees can still make
 files large. These limits are explicit investigation constraints, not approvals of inconclusive runs.
 
+F1's original applied-response barrier is a regular regression. It checks material provider bytes,
+nonterminal Inventory work and account/global convergence before releasing the response. Extended
+coverage holds update, rename, move and download responses. Functional publications are acknowledged
+before material dispatch; progress sampling does not delay this boundary. Routine monitoring remains
+independent of material dispatch and does not by itself invalidate a valid proof.
+
 ## Known Engine issues
 
-The five ignored reproductions remain available through `known F1` to `known F5`. They express desired
+The four ignored reproductions remain available through `known F2` to `known F5`. They express desired
 behavior and are separate from passing-suite acceptance. Integration does not fix these issues.
 
 | Issue | Behavior under investigation | Reproduction limit |
 | --- | --- | --- |
-| F1 | Confirmed convergence published during an in-flight upload | Controlled applied-response barrier; inspect the captured view and Inventory together |
 | F2 | Directory trash blocked by descendant tombstones | A convergence timeout alone is inconclusive; inspect deferred operations and tombstones |
 | F3 | Confirmed convergence despite unresolved conflicts | Inspect persisted conflicts, material differences and the captured public view |
 | F4 | Obsolete pending paths after concurrent changes | Probabilistic repeated interleaving; a pass does not establish a fix |
