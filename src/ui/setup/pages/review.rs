@@ -8,7 +8,7 @@ pub(in crate::ui::setup) struct ReviewPage {
     finish: gtk::Button,
 }
 impl ReviewPage {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let root = super::content();
         root.set_widget_name("setup-review-page");
         let bytes = gtk::glib::Bytes::from_static(include_bytes!(
@@ -52,13 +52,20 @@ impl ReviewPage {
             finish: start,
         }
     }
-    pub fn on_finish(&self, callback: impl Fn() + 'static) {
+    pub(crate) fn on_finish(&self, callback: impl Fn() + 'static) {
         self.finish.connect_clicked(move |_| callback());
     }
-    pub fn widget(&self) -> &impl IsA<gtk::Widget> {
+    pub(crate) fn widget(&self) -> &impl IsA<gtk::Widget> {
         &self.root
     }
-    pub fn update(&self, provider: &str, account: &str, local: &str, remote: &str, enabled: bool) {
+    pub(crate) fn update(
+        &self,
+        provider: &str,
+        account: &str,
+        local: &str,
+        remote: &str,
+        enabled: bool,
+    ) {
         self.summary.set_details(provider, account, local, remote);
         self.finish.set_sensitive(enabled);
     }

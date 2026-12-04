@@ -3,6 +3,7 @@
 //! A denied or unavailable portal never silently hides the application. Automatic
 //! startup is requested through the same portal and always uses a hidden mode.
 use crate::services::background as portal;
+use portal::publish_status;
 mod startup;
 pub(crate) use startup::{configure_application, install_startup};
 
@@ -10,11 +11,8 @@ use adw::{
     gtk::{gio, glib},
     prelude::*,
 };
-use std::{cell::Cell, collections::HashMap, rc::Rc};
+use std::{cell::Cell, rc::Rc};
 
-const PORTAL: &str = "org.freedesktop.portal.Desktop";
-const PATH: &str = "/org/freedesktop/portal/desktop";
-const INTERFACE: &str = "org.freedesktop.portal.Background";
 const NOTICE: &str = "background";
 
 /// Installs application actions and intercepts close until background permission
@@ -89,28 +87,6 @@ pub(crate) fn install(app: &adw::Application, window: &adw::ApplicationWindow) {
             }
         });
         glib::Propagation::Stop
-    });
-}
-
-fn publish_status() {
-    glib::spawn_future_local(async move {
-        let Ok(bus) = gio::bus_get_future(gio::BusType::Session).await else {
-            return;
-        };
-        let message = "Manage connected accounts";
-        let options = HashMap::from([("message", message.to_variant())]);
-        let _ = bus
-            .call_future(
-                Some(PORTAL),
-                PATH,
-                INTERFACE,
-                "SetStatus",
-                Some(&(options,).to_variant()),
-                None,
-                gio::DBusCallFlags::NONE,
-                2_000,
-            )
-            .await;
     });
 }
 

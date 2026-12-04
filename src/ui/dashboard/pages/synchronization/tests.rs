@@ -1,5 +1,36 @@
 use super::*;
 use drivesync_engine::sync_view::Convergence;
+
+#[test]
+#[ignore = "Requires an isolated GTK display"]
+fn problem_indicator_remains_independent_of_operations() {
+    use drivesync_engine::sync_view::*;
+    adw::init().unwrap();
+    let page = SynchronizationView::new(Rc::default());
+    let mut state = State {
+        functional: Functional::Checking,
+        lifecycle: Lifecycle::Active,
+        operational: Operational::Working,
+        convergence: Convergence::Pending,
+        available: true,
+        attention: Attention::default(),
+        summary: Summary::Checking,
+    };
+    state.attention.pending = 1;
+    state.attention.unconfirmed_effects = true;
+    update_problem_indicator(&page.problem_indicator, &state);
+    assert!(!page.problem_indicator.is_visible());
+    state.attention.failures = 1;
+    update_problem_indicator(&page.problem_indicator, &state);
+    assert!(page.problem_indicator.is_visible());
+    state.attention.failures = 0;
+    state.attention.conflicts = 1;
+    update_problem_indicator(&page.problem_indicator, &state);
+    assert!(page.problem_indicator.is_visible());
+    state.attention.conflicts = 0;
+    update_problem_indicator(&page.problem_indicator, &state);
+    assert!(!page.problem_indicator.is_visible());
+}
 /// Reads a copied account roster without restoring bindings or starting a worker.
 #[test]
 #[ignore = "Requires an isolated GTK display and a copy of the authorized test account"]
@@ -30,8 +61,8 @@ fn public_dashboard_account_selection() {
         let context = Context::default();
         context.engine.replace(Some(engine.clone()));
         let navigation = adw::NavigationView::new();
-        let page = SynchronizationView::new();
-        let global = super::super::overview::build(&context, &navigation);
+        let page = SynchronizationView::new(Rc::default());
+        let global = crate::ui::dashboard::navigation::build(&context, &navigation);
         let global_weak = global.downgrade();
         let original = page.widget.first_child().unwrap();
         let start = std::time::Instant::now();
@@ -117,26 +148,30 @@ fn public_dashboard_two_profiles() {
         let context = Context::default();
         context.engine.replace(Some(engine.clone()));
         let navigation = adw::NavigationView::new();
-        let page = SynchronizationView::new();
+        let page = SynchronizationView::new(Rc::default());
+        assert_eq!(
+            page.health.widget.next_sibling().unwrap(),
+            page.folder_shortcuts.widget
+        );
+        assert_eq!(
+            page.folder_shortcuts.widget.next_sibling().unwrap(),
+            page.activities.widget
+        );
+        assert_eq!(
+            page.activities.widget.next_sibling().unwrap(),
+            page.operations.widget
+        );
         for _ in 0..32 {
             for account in &accounts {
                 page.select(&context, &navigation, Some(account));
                 assert!(page.widget.is_visible());
-                let expected = engine.account_synchronization_view(&account.id).unwrap();
-                assert_eq!(
-                    page.card.summary_text(),
-                    gettextrs::gettext(if expected.state.available {
-                        "Synchronization not started"
-                    } else {
-                        "Please wait"
-                    })
-                );
+                assert!(page.operations.widget.is_visible());
             }
         }
         gtk::glib::timeout_future(std::time::Duration::from_millis(30)).await;
-        assert_eq!(page.card.summary_text(), gettextrs::gettext("Please wait"));
+        assert!(page.operations.widget.is_visible());
         assert_eq!(engine.synchronization_view().accounts.len(), 2);
-        let dashboard = super::super::overview::build(&context, &navigation);
+        let dashboard = crate::ui::dashboard::navigation::build(&context, &navigation);
         navigation.add(&dashboard);
         let toasts = adw::ToastOverlay::new();
         toasts.set_child(Some(&navigation));
@@ -275,7 +310,7 @@ fn dropping_the_owner_cancels_its_subscription() {
 
 #[test]
 #[ignore = "Requires an authorized Google account, fresh isolated event1 root and GTK display"]
-fn real_event1_download_updates_the_selected_account_card() {
+fn real_event1_download_updates_the_selected_account_operations() {
     adw::init().unwrap();
     crate::core::i18n::init();
     gtk::glib::MainContext::default().block_on(async {
@@ -312,7 +347,7 @@ fn real_event1_download_updates_the_selected_account_card() {
         };
         let context = Context::default();
         context.engine.replace(Some(engine.clone()));
-        let page = SynchronizationView::new();
+        let page = SynchronizationView::new(Rc::default());
         let nav = adw::NavigationView::new();
         let window = gtk::Window::builder().child(&page.widget).build();
         window.present();
@@ -330,22 +365,22 @@ fn real_event1_download_updates_the_selected_account_card() {
         let mut download_visible = false;
         let mut synchronized = false;
         for _ in 0..1800 {
-            let title = page.card.summary_text();
-            if title == gettextrs::gettext("Downloading file") {
+            if page.operations.contains_item("Relatório-evento-1.bin") {
                 download_visible |= engine
                     .account_synchronization_view(&account.id)
                     .is_some_and(|v| {
-                        v.featured().is_some_and(|a| {
+                        v.actions().iter().any(|a| {
                             a.kind == drivesync_engine::sync_view::ActionKind::Download
                                 && a.item.as_ref().and_then(|i| i.display_name.as_deref())
                                     == Some("Relatório-evento-1.bin")
                         })
                     });
             }
-            if title == gettextrs::gettext("Synchronized") {
-                synchronized = engine
-                    .account_synchronization_view(&account.id)
-                    .is_some_and(|v| v.state.convergence == Convergence::Confirmed);
+            if engine
+                .account_synchronization_view(&account.id)
+                .is_some_and(|v| v.state.convergence == Convergence::Confirmed)
+            {
+                synchronized = true;
                 break;
             }
             gtk::glib::timeout_future(std::time::Duration::from_millis(100)).await;

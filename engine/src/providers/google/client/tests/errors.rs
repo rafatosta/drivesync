@@ -1,4 +1,4 @@
-//! HTTP error translation (contract: INTERFACES.md §9.4).
+//! HTTP error translation.
 
 use super::super::errors::failure_from_response;
 use crate::providers::google::{GoogleApiError as E, GoogleApiFailure};

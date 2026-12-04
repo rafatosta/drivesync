@@ -12,7 +12,7 @@ pub(in crate::ui::setup) struct FolderSelectionPage {
     choose_remote: gtk::Button,
 }
 impl FolderSelectionPage {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let root = super::content();
         root.set_widget_name("setup-folders-page");
         let icon = crate::ui::components::svg_icon(
@@ -69,10 +69,16 @@ impl FolderSelectionPage {
             choose_remote,
         }
     }
-    pub fn widget(&self) -> &impl IsA<gtk::Widget> {
+    pub(crate) fn widget(&self) -> &impl IsA<gtk::Widget> {
         &self.root
     }
-    pub fn update(&self, path: Option<&str>, remote: Option<&str>, nickname: &str, enabled: bool) {
+    pub(crate) fn update(
+        &self,
+        path: Option<&str>,
+        remote: Option<&str>,
+        nickname: &str,
+        enabled: bool,
+    ) {
         self.updating_nickname.set(true);
         if self.nickname.text() != nickname {
             self.nickname.set_text(nickname);
@@ -84,7 +90,7 @@ impl FolderSelectionPage {
             .set_subtitle(remote.unwrap_or(&gettext("Choose a folder")));
         self.choose_remote.set_sensitive(enabled);
     }
-    pub fn on_nickname(&self, callback: impl Fn(String) + 'static) {
+    pub(crate) fn on_nickname(&self, callback: impl Fn(String) + 'static) {
         let updating = self.updating_nickname.clone();
         self.nickname.connect_changed(move |row| {
             if !updating.get() {
@@ -92,10 +98,10 @@ impl FolderSelectionPage {
             }
         });
     }
-    pub fn on_choose_remote(&self, callback: impl Fn() + 'static) {
+    pub(crate) fn on_choose_remote(&self, callback: impl Fn() + 'static) {
         self.choose_remote.connect_clicked(move |_| callback());
     }
-    pub fn on_choose(&self, callback: impl Fn() + 'static) {
+    pub(crate) fn on_choose(&self, callback: impl Fn() + 'static) {
         self.local.on_choose(callback);
     }
 }

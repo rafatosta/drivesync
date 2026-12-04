@@ -38,11 +38,16 @@ Aplicam-se a todos os agentes de IA que modificam este repositório.
 ## 5. Documentação e idioma
 
 - Escrever commits, comentários, rustdoc e comentários em exemplos de código sempre em inglês.
-- Durante o desenvolvimento, documentar apenas invariantes, riscos e comportamentos não óbvios.
-- Após consolidar um módulo, documentar seus contratos e APIs relevantes com rustdoc.
-- Manter a documentação coerente com a implementação vigente.
-- Evitar comentários triviais, documentação provisória e reprodução desnecessária do código.
-- Consultar referências de rustdoc apenas diante de dúvidas concretas.
+- Usar Markdown para objetivos, tecnologias, diretrizes, responsabilidades arquiteturais, garantias globais, contratos externos e procedimentos operacionais.
+- Atualizar documentação arquitetural somente quando objetivos, responsabilidades, fronteiras ou diretrizes realmente mudarem. Refatorações internas, movimentações de arquivos, correções e mudanças visuais não exigem atualização arquitetural por si só.
+- Usar rustdoc junto ao código para contratos, invariantes, restrições e comportamentos não óbvios; atualizar somente quando a informação documentada mudar.
+- Não replicar árvores de diretórios, assinaturas, algoritmos, estruturas de dados ou inventários de componentes em Markdown.
+- Não transferir documentação redundante para rustdoc. Preferir código autoexplicativo e testes executáveis.
+- Registrar histórico, motivação, refatorações e resultados de validação nos commits ou PRs.
+- Documentar apenas a arquitetura vigente e contratos estabelecidos. Não criar nem manter planos de implementação futura no repositório, mesmo quando solicitados. Recomendar issues ou espaços externos de planejamento, sem publicar sem autorização.
+- Não produzir relatórios permanentes de implementação ou validação sem solicitação explícita.
+- Ler somente a documentação pertinente à tarefa. Não exigir alterações em Markdown para concluir uma tarefa.
+- Preservar contratos externos e garantias de segurança; consultar referências de rustdoc apenas diante de dúvidas concretas.
 
 ## 6. Implementação
 

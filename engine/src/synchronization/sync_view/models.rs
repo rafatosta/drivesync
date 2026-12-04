@@ -1,3 +1,4 @@
+//! Immutable presentation contracts; activity outcomes do not by themselves establish convergence.
 use crate::{
     models::{FileKind, SyncRootId},
     AccountId, SynchronizationItem, SynchronizationPending, SynchronizationWait,

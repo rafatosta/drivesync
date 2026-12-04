@@ -17,7 +17,3 @@ Falhas de autenticação, permissão, rede, limite de taxa, timeout, sessão exp
 ## Submódulos
 
 - [Google](google/README.md) — API do Google Drive e serviços de autenticação Google associados.
-
-## Documentação
-
-[Interfaces](INTERFACES.md) · [Testes](TESTS.md) · [Orientações para agentes](AGENTS.md)

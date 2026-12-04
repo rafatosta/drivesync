@@ -12,6 +12,66 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
+msgid "Home"
+msgstr "Início"
+
+msgid "My accounts"
+msgstr "Minhas contas"
+
+msgid "Folder in Drive"
+msgstr "Pasta no Drive"
+
+msgid "Folder on this computer"
+msgstr "Pasta neste computador"
+
+msgid "No accounts are linked."
+msgstr "Nenhuma conta vinculada."
+
+msgid "Accounts are unavailable."
+msgstr "As contas estão indisponíveis."
+
+msgid "{used} of {total} used"
+msgstr "{used} de {total} utilizados"
+
+msgid "{used} used"
+msgstr "{used} utilizados"
+
+msgid "Everything is in order"
+msgstr "Tudo em ordem"
+
+msgid "Synchronization is working normally."
+msgstr "A sincronização está funcionando normalmente."
+
+msgid "Synchronization issues"
+msgstr "Pendências de sincronização"
+
+msgid "There are issues that need to be resolved."
+msgstr "Existem pendências que precisam ser resolvidas."
+
+msgid "Synchronization could not be confirmed."
+msgstr "Não foi possível confirmar a sincronização."
+
+msgid "First synchronization"
+msgstr "Primeira sincronização"
+
+msgid "Preparing and synchronizing your files for the first time."
+msgstr "Preparando e sincronizando seus arquivos pela primeira vez."
+
+msgid "Select an account to see its synchronization problems."
+msgstr "Selecione uma conta para ver seus problemas de sincronização."
+
+msgid "Synchronization status is unavailable."
+msgstr "O estado da sincronização não está disponível."
+
+msgid "No account problems are currently available."
+msgstr "Não há problemas de contas disponíveis no momento."
+
+msgid "Loading accounts…"
+msgstr "Carregando contas…"
+
+msgid "Select an account to see recent activity."
+msgstr "Selecione uma conta para ver as atividades recentes."
+
 #: src/app/main_menu.rs:10
 msgid "Add Account…"
 msgstr "Adicionar conta…"
@@ -111,14 +171,6 @@ msgstr "Identidade"
 #: src/features/dashboard/components/account_actions.rs:54
 msgid "Configure account"
 msgstr "Configurar conta"
-
-#: src/features/dashboard/components/account_actions.rs:45
-msgid "Open local folder"
-msgstr "Abrir pasta local"
-
-#: src/features/dashboard/components/account_actions.rs:49
-msgid "Open Google Drive folder"
-msgstr "Abrir pasta no Google Drive"
 
 #: src/features/dashboard/components/account_actions.rs:63
 msgid "Sign Out"
@@ -1268,103 +1320,103 @@ msgid_plural "{count} days ago"
 msgstr[0] "há {count} dia"
 msgstr[1] "há {count} dias"
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "Configure folders to prepare synchronization."
 msgstr "Configure as pastas para preparar a sincronização."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "Waiting for observations."
 msgstr "Aguardando observações."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "No pending operations."
 msgstr "Nenhuma operação pendente."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "Synchronization stopped."
 msgstr "Sincronização parada."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "Scanning files…"
 msgstr "Verificando arquivos…"
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "Analyzing changes…"
 msgstr "Analisando alterações…"
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "Uploading…"
 msgstr "Enviando…"
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "Downloading…"
 msgstr "Baixando…"
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "Applying changes…"
 msgstr "Aplicando alterações…"
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "Waiting for more information about this item."
 msgstr "Aguardando mais informações sobre este item."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "A conflict needs resolution before this item can continue."
 msgstr "Um conflito precisa ser resolvido antes de continuar com este item."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "Initial association needs confirmation before this item can continue."
 msgstr "A associação inicial precisa ser confirmada antes de continuar com este item."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "The synchronization information is inconsistent. Refresh observations before continuing."
 msgstr "As informações de sincronização estão inconsistentes. Atualize as observações antes de continuar."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "The item changed before execution. Waiting for a fresh observation."
 msgstr "O item mudou antes da execução. Aguardando uma nova observação."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "An operation needs verification before this item can continue."
 msgstr "Uma operação precisa ser verificada antes de continuar com este item."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "Synchronization could not continue. Stop and restart it before trying again."
 msgstr "Não foi possível continuar a sincronização. Pare e reinicie antes de tentar novamente."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "{completed} of {total} operations"
 msgstr "{completed} de {total} operações"
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "The synchronization folder configuration is invalid."
 msgstr "A configuração das pastas de sincronização é inválida."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "Authorize your account before preparing synchronization."
 msgstr "Autorize sua conta antes de preparar a sincronização."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "Synchronization is not supported for this provider."
 msgstr "A sincronização não é compatível com este provedor."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "Synchronization records could not be accessed. Your files have been kept."
 msgstr "Não foi possível acessar os registros de sincronização. Seus arquivos foram preservados."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "Stop synchronization before changing its folders."
 msgstr "Pare a sincronização antes de alterar suas pastas."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "Synchronization is unavailable. Prepare the account and try again."
 msgstr "A sincronização está indisponível. Prepare a conta e tente novamente."
 
-#: src/core/messages.rs
+#: src/core/error_messages.rs
 msgid "Finish or cancel the pending sign-in before disconnecting."
 msgstr "Conclua ou cancele a entrada pendente antes de desconectar."
 
-#: src/core/messages.rs
+#: src/core/error_messages.rs
 msgid "Choose a local folder separate from other active accounts."
 msgstr "Escolha uma pasta local separada das outras contas ativas."
 
@@ -1541,47 +1593,47 @@ msgstr "Mantenha as cópias atuais enquanto o DriveSync verifica o resultado."
 msgid "Item could not be synchronized"
 msgstr "Não foi possível sincronizar o item"
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "A synchronization operation failed."
 msgstr "Uma operação de sincronização falhou."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "{item} — {reason}"
 msgstr "{item} — {reason}"
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "Symbolic links and special files are skipped."
 msgstr "Links simbólicos e arquivos especiais são ignorados."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "This local file name cannot be used for synchronization."
 msgstr "Este nome de arquivo local não pode ser usado na sincronização."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "This Drive file name cannot be represented on this computer."
 msgstr "O nome deste arquivo do Drive não pode ser usado neste computador."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "Drive shortcuts are skipped."
 msgstr "Atalhos do Drive são ignorados."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "This Google Drive file type cannot be synchronized."
 msgstr "O DriveSync não sincroniza este tipo de arquivo do Google Drive."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "Multiple items would use the same name. Rename one of them to continue."
 msgstr "Vários itens usariam o mesmo nome. Renomeie um deles para continuar."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "An existing local file occupies the Google Workspace shortcut path."
 msgstr "Um arquivo local já ocupa o caminho do atalho do Google Workspace."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "Drive did not provide the information needed to verify a download. The local file was kept."
 msgstr "O Drive não forneceu os dados necessários para verificar o download. A cópia local foi preservada."
 
-#: src/services/synchronization.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "DriveSync cannot apply this change. Existing copies were kept."
 msgstr "O DriveSync não conseguiu aplicar esta alteração. As cópias existentes foram preservadas."
 
@@ -1840,6 +1892,9 @@ msgstr "Ignorada"
 
 msgid "Interrupted"
 msgstr "Interrompida"
+
+msgid "Unconfirmed"
+msgstr "Não confirmada"
 
 msgid "Awaiting confirmation"
 msgstr "Aguardando confirmação"
@@ -2211,6 +2266,70 @@ msgstr[1] "{count} itens verificados"
 msgid "Activity in progress"
 msgstr "Atividade em andamento"
 
+msgid "Synchronization activities"
+msgstr "Atividades de sincronização"
+
+msgid "Synchronization operations"
+msgstr "Operações de sincronização"
+
+msgid "No operations at the moment."
+msgstr "Nenhuma operação no momento."
+
+msgid "Transfer progress"
+msgstr "Progresso da transferência"
+
+msgid "Verifying integrity"
+msgstr "Verificando integridade"
+
+msgid "Hashing file"
+msgstr "Calculando resumo do arquivo"
+
+msgid "Applying change"
+msgstr "Aplicando alteração"
+
+msgid "Publishing"
+msgstr "Publicando"
+
+msgid "Saving information"
+msgstr "Salvando informações"
+
+msgid "Confirming change"
+msgstr "Confirmando alteração"
+
+msgid "Local files"
+msgstr "Arquivos locais"
+
+msgid "Remote files"
+msgstr "Arquivos remotos"
+
+msgid "Change analysis"
+msgstr "Análise de alterações"
+
+msgid "Information unavailable"
+msgstr "Informação indisponível"
+
+msgid "Waiting for activity information"
+msgstr "Aguardando informações da atividade"
+
+msgid "Activity completed"
+msgstr "Atividade concluída"
+
+msgid "Activity interrupted or blocked"
+msgstr "Atividade interrompida ou impedida"
+
+msgid "Partial: {count}"
+msgstr "Parcial: {count}"
+
+msgid "{count} item visited"
+msgid_plural "{count} items visited"
+msgstr[0] "{count} item visitado"
+msgstr[1] "{count} itens visitados"
+
+msgid "{count} item processed"
+msgid_plural "{count} items processed"
+msgstr[0] "{count} item processado"
+msgstr[1] "{count} itens processados"
+
 msgid "Waiting for activity"
 msgstr "Aguardando atividade"
 
@@ -2345,3 +2464,33 @@ msgstr "Aguardando informações da sincronização"
 
 msgid "Analyzing local and remote files"
 msgstr "Analisando arquivos locais e remotos"
+
+msgid "Desktop Integration"
+msgstr "Integração com o desktop"
+
+msgid "DriveSync publishes read-only synchronization status on the session bus. Details already received by other applications cannot be revoked."
+msgstr "O DriveSync publica o estado da sincronização somente para leitura no barramento da sessão. Os detalhes já recebidos por outros aplicativos não podem ser revogados."
+
+msgid "Share Synchronization Details"
+msgstr "Compartilhar detalhes da sincronização"
+
+msgid "Allow desktop extensions to see file names and account labels"
+msgstr "Permitir que extensões do desktop vejam nomes de arquivos e identificações das contas"
+
+msgid "Finishing sign-in before closing…"
+msgstr "Concluindo a conexão antes de fechar…"
+
+msgid "Account connected. Continue to choose folders."
+msgstr "Conta conectada. Continue para escolher as pastas."
+
+msgid "This account is already configured. Change its folders in Preferences."
+msgstr "Esta conta já está configurada. Altere suas pastas nas Preferências."
+
+msgid "Choose folders"
+msgstr "Escolher pastas"
+
+msgid "Folder choices are saved when you finish setup. Closing this window keeps your connected account."
+msgstr "As pastas escolhidas são salvas ao concluir a configuração. Fechar esta janela mantém sua conta conectada."
+
+msgid "Your account and folder choices will be saved. You can change them later in Preferences."
+msgstr "Sua conta e as pastas escolhidas serão salvas. Você poderá alterá-las depois nas Preferências."

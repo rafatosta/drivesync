@@ -1,10 +1,11 @@
 //! Main application destinations and startup presentation.
+mod components;
+mod navigation;
 mod pages;
+mod presentation;
 pub(crate) mod restoration;
-pub(crate) use pages::overview::build;
 pub(crate) mod window;
-
+pub(crate) use navigation::build;
 #[cfg(test)]
-pub(crate) use pages::overview::fixture;
-
-pub(crate) mod sync;
+pub(crate) use navigation::fixture;
+mod subscription;

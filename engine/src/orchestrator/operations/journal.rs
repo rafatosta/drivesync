@@ -2,6 +2,7 @@
 use super::*;
 use std::sync::Mutex;
 
+/// Durable execution evidence; checkpoint failure must prevent dependent effects.
 pub(super) trait ExecutionJournal: Send + Sync {
     fn record(&self) -> RecoveryRecord;
     fn checkpoint(&self, checkpoint: RecoveryCheckpoint) -> Result<(), OperatorError>;

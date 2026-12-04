@@ -144,7 +144,7 @@ pub(crate) fn reload_accounts(
                 &owner,
                 &nav,
                 &toasts,
-                &crate::core::messages::engine_error(&error),
+                &crate::core::error_messages::engine_error(&error),
             ),
         }
     });

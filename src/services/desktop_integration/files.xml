@@ -1,0 +1,12 @@
+<node>
+  <interface name="com.rtosta.DriveSync.Files1">
+    <method name="GetSyncRoots">
+      <arg name="revision" type="t" direction="out"/>
+      <arg name="roots" type="as" direction="out"/>
+    </method>
+    <signal name="SyncRootsChanged">
+      <arg name="revision" type="t"/>
+      <arg name="roots" type="as"/>
+    </signal>
+  </interface>
+</node>

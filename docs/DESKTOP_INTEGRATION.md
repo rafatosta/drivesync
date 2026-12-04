@@ -25,7 +25,7 @@ The bus name is the native application identity plus `.Desktop`. The object path
 interface are shared by both profiles. There is no service activation, autostart entry or
 second process. Consumers see the interface only while DriveSync is running.
 
-The interface exposes two standard read-only properties. It defines no methods and no
+The Desktop1 interface exposes two standard read-only properties. It defines no methods and no
 private signals. `org.freedesktop.DBus.Properties` and
 `org.freedesktop.DBus.Introspectable` are provided by GDBus.
 
@@ -67,6 +67,7 @@ mean "not available or not shared", never zero or false unless the field itself 
 | `revision` | `t` | Monotonic publication revision for this process lifetime. Increases only when semantic content changes. |
 | `updated_at_ms` | `t` | Publication time in milliseconds since the Unix epoch. |
 | `state` | `s` | Engine-wide summary classification. |
+| `health` | `s` | Functional health, shared with the Home card. |
 | `progress` | `s` | Engine-wide progress coverage. |
 | `accounts` | `aa{sv}` | Every account known to the Engine, ordered by opaque account ID. |
 | `active_accounts` | `u` | Engine counter: accounts with a started lifecycle (starting, active or stopping). |
@@ -89,6 +90,7 @@ or reclassify accounts.
 | `provider` | `s` | Optional provider kind such as `google`. Not a user identity. |
 | `configured` | `b` | Whether the account currently has a configured synchronization root. |
 | `state` | `s` | Account summary classification. |
+| `health` | `s` | Functional health, shared with the Home account indicator. |
 | `convergence` | `s` | Engine convergence classification. |
 | `featured` | `a{sv}` | Optional Engine-selected action for this account. |
 | `actions` | `aa{sv}` | Current actions published by this account. |
@@ -170,6 +172,10 @@ in a future release without changing the interface version.
 | `Stopping` | `stopped` |
 | `Stopped` | `stopped` |
 | `Unavailable` | `unavailable` |
+
+### Functional health
+
+`health` is `healthy`, `pending`, or `needs-attention`. It uses the same classification as the Home view, independently of routine activity and current convergence. Older producers may omit this additive field; consumers must treat missing or unknown values as unavailable, not as healthy or failed. Audit evidence remains private.
 
 ### Convergence
 
@@ -256,91 +262,31 @@ Applications that already received a snapshot cannot have that copy revoked. The
 preference dialog states this limitation.
 
 The adapter never publishes credentials, tokens, email addresses, provider user IDs,
-absolute paths, remote IDs, file contents, Inventory records, authenticated URLs, raw
+absolute paths in Desktop1, remote IDs, file contents, Inventory records, authenticated URLs, raw
 provider responses, internal errors or SQL. `provider` is the provider kind (for example
 `google`), not a user identity. `id` is an opaque random account identifier.
 
+## Files1: managed synchronization roots
+
+The same profile bus name exposes `/com/rtosta/DriveSync/Files`, interface
+`com.rtosta.DriveSync.Files1`. `GetSyncRoots() → (t, as)` returns the current
+revision and complete sorted, deduplicated list of absolute UTF-8 local root paths.
+`SyncRootsChanged(t, as)` carries the replacement list when it changes.
+Revisions are independent of Desktop1 and scoped to the bus owner.
+
+Roots come from completed local configuration restored or saved by the application,
+filtered against the current Engine account roster. The adapter performs no filesystem
+scan or provider query. The emblem indicates management, not synchronization health.
+Paths are exposed only when **Share Synchronization Details** is enabled; disabling
+it publishes an empty list. Any application with access to the session bus may read
+the shared paths; this is not authentication of Nautilus. Desktop1 remains path-free.
+Non-UTF-8 paths are omitted rather than converted lossily.
+
 ## Publication and lifecycle
 
-One process-wide adapter is created after `Engine::open` and `list_accounts` during startup.
-It lives in the application `Context`, so closing a window does not stop it. The service
-follows the process lifetime and is released during application shutdown.
+The service follows the application process, not the window. Semantic changes advance the publication revision. Consumers may briefly observe an earlier sample during startup; publication is not an atomic cross-process snapshot guarantee.
 
-The adapter:
-
-1. subscribes to the global Engine view before its first asynchronous step;
-2. establishes a private session-bus connection;
-3. reconciles the newest Engine view into the snapshot before exporting the object;
-4. exports the object and requests the profile name with `DO_NOT_QUEUE`, never
-   replacing another owner;
-5. reconciles again after name acquisition and publishes the updated initial snapshot;
-6. continues consuming the same global subscription, comparing semantic content and
-   incrementing the publication revision only when that content changes.
-
-The pre-export reconciliation includes changes received while connecting. Name acquisition
-is asynchronous: a consumer can briefly observe the pre-acquisition sample if the Engine
-changes during `RequestName`, before the post-acquisition continuation runs. This is not
-an atomic cross-process snapshot guarantee. Both reconciliations use the current privacy
-choice and reject older Engine revisions; no Engine lock is taken.
-
-Roster changes allow a local account-list refresh. Account renames that do not alter the
-Engine view are followed by an explicit metadata refresh from the current UI flows.
-Functional state is published immediately, without waiting for optional labels/providers.
-The automatic policy is event-driven and bounded:
-
-- Only one automatic task runs at a time; it performs at most two queries.
-- An error or a response adding no metadata for a currently present account stops the task.
-- Even a partial response does not retry merely because metadata is still missing.
-- One complementary query is allowed only if the first response adds metadata and the
-  roster changed while it was pending. Further changes during the complement are consumed
-  without extending the task.
-- The examined roster is remembered, including the current roster when a task stops.
-  Publications changing only progress, state, counters or revisions cannot retry it.
-  A subsequent account-set change permits a new attempt when metadata is missing.
-- Explicit refresh requests remain available independently of the automatic gate.
-
-There is no polling, timer or automatic backoff. Sequence tokens discard replies older
-than an applied result or authoritative update. Every accepted response is filtered through
-the current Engine roster and projected with current privacy, so removed accounts cannot
-be restored by delayed metadata. Shutdown aborts the automatic task and rejects late replies.
-
-### Resource lifecycle and name ownership
-
-Registering the object and requesting the name are two steps of one initialization. Until
-the bus gives a definitive `RequestName` reply, a guard owns the exported object and any
-name the bus might have granted. If initialization fails, times out, is cancelled, the
-bus refuses the name, or the task is dropped before the reply is processed, the guard
-unregisters the object and — only when ownership was still uncertain — asynchronously
-releases the name. A definitive refusal (the name is already owned) never triggers a
-release request, since this connection never held it. Ownership and the exported object
-are transferred to the running `DbusService` only once acquisition is confirmed.
-
-### Privacy, name loss and shutdown
-
-Updating the in-memory snapshot, applying the privacy preference, and the object's
-availability on the bus are independent concerns. Disabling **Share Synchronization
-Details** immediately removes labels and file names from the in-memory snapshot and, when
-the service currently owns its name, publishes the change; it never depends on bus
-ownership to take effect. Losing the well-known name is treated as a loss of availability:
-the object is unregistered and its signal subscription is cancelled immediately, so no
-client reached through the previous well-known name — or through this connection's own
-unique name — can still read the old snapshot. A production connection is private to this
-adapter, so losing the name also closes the connection; a connection supplied by a test
-harness only has its object and name released, which never disturbs another owner.
-
-Shutdown — whether from a losing the name, application quit, or an explicit stop — never
-performs a blocking D-Bus call on the calling thread. The object and its signal
-subscription are released synchronously and locally; releasing the acquired name (or
-closing a private connection) is requested without waiting for a reply, using GIO's
-non-blocking APIs. Cleanup is idempotent: repeating it after the resources are already
-gone is a no-op. A subscription to the Engine's global view is cancelled by dropping its
-cursor; no background task survives the adapter.
-
-A second DriveSync process cannot take the name. If the name is already owned, the adapter
-logs and leaves the existing owner in place. If the session bus is unavailable at startup,
-the adapter logs and returns without affecting synchronization or the GUI. If the name is
-lost later, it stops emitting and does not attempt aggressive recovery. The interface
-becomes available again only after a restart.
+Privacy changes apply immediately, including when the bus name is unavailable. Removed accounts cannot reappear through delayed metadata. The service never replaces another owner. Name loss removes access to the object and stops publication; availability resumes after restart. Shutdown releases resources without blocking the caller.
 
 ## Flatpak
 
@@ -370,6 +316,7 @@ not significant.
   'revision': <uint64 3>,
   'updated_at_ms': <uint64 1700000000000>,
   'state': <'syncing'>,
+  'health': <'pending'>,
   'progress': <'partial'>,
   'active_accounts': <uint32 1>,
   'working_accounts': <uint32 1>,
@@ -402,6 +349,7 @@ not significant.
       'provider': <'google'>,
       'configured': <true>,
       'state': <'syncing'>,
+      'health': <'pending'>,
       'convergence': <'pending'>,
       'featured': <{
         'id': <'1.2.3.4.5'>,
@@ -478,22 +426,6 @@ gdbus monitor --session --dest com.rtosta.DriveSync.Desktop
 
 Replace the bus name with `com.rtosta.DriveSync.Devel.Desktop` for the Devel profile.
 
-## Validation
-
-Deterministic tests cover the XML contract, GVariant model, privacy stripping, semantic
-revisioning, classification mappings, unit mappings and item-name sanitization. An ignored
-integration test creates an isolated `GTestDBus` bus, registers the object, calls
-`Properties.Get` and `Properties.GetAll`, reads `Introspect`, emits a changed snapshot and
-observes `PropertiesChanged`:
-
-```sh
-cargo test --offline --bin drivesync \
-  serves_properties_and_publishes_changes_on_an_isolated_bus -- --ignored
-```
-
-The isolated test does not prove installed Flatpak permissions, a live GNOME extension or
-real-provider synchronization.
-
 ## Limitations
 
 - The API exists only while DriveSync is running. There is no autostart or activation.
@@ -505,8 +437,5 @@ real-provider synchronization.
 - `provider` is always visible. It identifies the provider kind, not the account.
 - The snapshot is not paginated. A very large number of concurrent actions is bounded only
   by the Engine and D-Bus message limits.
-- Account rename refreshes depend on the current UI mutation paths. A future mutation path
-  must call the same metadata refresh.
 - Name loss or a missing session bus at startup is not retried until the next process start.
-- No installed Flatpak, live GNOME Shell extension or real-account acceptance has been
-  performed for this interface.
+- Isolated bus tests do not establish installed Flatpak or live desktop acceptance.

@@ -1,4 +1,4 @@
-//! Native account-management application entry point.
+//! Native DriveSync desktop application entry point.
 mod application;
 mod core;
 mod services;

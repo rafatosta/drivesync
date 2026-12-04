@@ -1,5 +1,6 @@
 //! Native application startup and shutdown, focused on account connections.
-use super::{background, main_menu, restoration, Context};
+use super::{background, Context};
+use crate::ui::{components::main_menu, dashboard::restoration};
 use crate::{core::i18n, ui::preferences};
 use adw::prelude::*;
 use drivesync_engine::{CancelGoogleSignInRequest, EngineConfig};
@@ -48,7 +49,7 @@ pub(crate) fn run() -> adw::gtk::glib::ExitCode {
             &toasts,
         ));
         let window = crate::ui::dashboard::window::build(app, &toasts);
-        super::acceptance::install(app, &window, &context);
+        super::diagnostics::install(app, &window, &context);
         let shutdown_context = context.clone();
         app.connect_shutdown(move |_| {
             if let (Some(engine), Some(id)) = (
@@ -95,4 +96,28 @@ pub(crate) fn run() -> adw::gtk::glib::ExitCode {
         app.set_accels_for_action("app.quit", &["<Primary>q"]);
     });
     app.run()
+}
+
+/// Restores completed synchronization scopes before presenting the saved accounts.
+pub(crate) async fn restore_engine(
+    config: drivesync_engine::EngineConfig,
+    context: &Context,
+) -> drivesync_engine::EngineResult<Vec<drivesync_engine::Account>> {
+    let current = context.engine.borrow().clone();
+    let engine = match current {
+        Some(engine) => engine,
+        None => drivesync_engine::Engine::open(config).await?,
+    };
+    let result = engine
+        .list_accounts(drivesync_engine::ListAccountsRequest { provider: None })
+        .await?;
+    crate::services::desktop_integration::attach(
+        &context.desktop,
+        &engine,
+        &result.accounts,
+        APP_ID,
+    );
+    crate::services::configuration::restore_synchronization(&engine, &result.accounts).await;
+    *context.engine.borrow_mut() = Some(engine);
+    Ok(result.accounts)
 }

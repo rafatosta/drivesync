@@ -5,4 +5,6 @@ mod widgets;
 pub(crate) use widgets::{content, row, scroll, svg_icon};
 pub(crate) mod confirmation;
 
+pub(crate) mod folder_shortcuts;
+
 pub(crate) mod remote_folder_picker;

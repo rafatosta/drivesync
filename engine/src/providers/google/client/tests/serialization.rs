@@ -1,4 +1,4 @@
-//! Decoding of `File` resources (contract: INTERFACES.md §9.1 and §9.3).
+//! Decoding of `File` resources, preserving partial response semantics.
 
 use crate::providers::google::{
     parse_file, FileId, GoogleApiError, GoogleFile, MimeType, PermissionId,

@@ -48,7 +48,13 @@ fn run_before_request_hook() {
     });
 }
 
-type Registration = Rc<RefCell<Option<gio::RegistrationId>>>;
+type Registration = Rc<RefCell<Vec<gio::RegistrationId>>>;
+
+fn unregister(bus: &gio::DBusConnection, registrations: &Registration) {
+    for registration in registrations.borrow_mut().drain(..) {
+        let _ = bus.unregister_object(registration);
+    }
+}
 
 /// One registered object and the bus name owned by this process.
 pub(crate) struct DbusService {
@@ -64,8 +70,18 @@ pub(crate) struct DbusService {
 impl DbusService {
     /// Connects a private session-bus connection, exports the interface and requests
     /// the profile name.
+    #[cfg(test)]
     pub(crate) async fn connect(
         snapshot: Rc<RefCell<Snapshot>>,
+        name: String,
+        reconcile: impl FnOnce(),
+    ) -> Result<Self, glib::Error> {
+        Self::connect_with_roots(snapshot, super::files::empty(), name, reconcile).await
+    }
+
+    pub(crate) async fn connect_with_roots(
+        snapshot: Rc<RefCell<Snapshot>>,
+        roots: super::files::Roots,
         name: String,
         reconcile: impl FnOnce(),
     ) -> Result<Self, glib::Error> {
@@ -81,7 +97,7 @@ impl DbusService {
         // No await separates reconciliation from registration. The registration
         // guard takes over before the next cancellation point (RequestName).
         reconcile();
-        Self::register_on(bus, snapshot, name, true).await
+        Self::register_on(bus, snapshot, roots, name, true).await
     }
 
     /// Exports the interface on an existing bus connection and requests the profile name.
@@ -91,12 +107,13 @@ impl DbusService {
         snapshot: Rc<RefCell<Snapshot>>,
         name: String,
     ) -> Result<Self, glib::Error> {
-        Self::register_on(bus, snapshot, name, false).await
+        Self::register_on(bus, snapshot, super::files::empty(), name, false).await
     }
 
     async fn register_on(
         bus: gio::DBusConnection,
         snapshot: Rc<RefCell<Snapshot>>,
+        roots: super::files::Roots,
         name: String,
         dedicated: bool,
     ) -> Result<Self, glib::Error> {
@@ -105,20 +122,48 @@ impl DbusService {
             glib::Error::new(gio::IOErrorEnum::InvalidData, "missing desktop interface")
         })?;
         let current = snapshot.clone();
-        let registration = Rc::new(RefCell::new(Some(
-            bus.register_object(OBJECT_PATH, &interface)
-                .property(move |_bus, _sender, _path, interface_name, property_name| {
-                    if interface_name != INTERFACE {
-                        return false.to_variant();
-                    }
-                    match property_name {
-                        "ApiVersion" => API_VERSION.to_variant(),
-                        "Snapshot" => current.borrow().to_variant(),
-                        _ => false.to_variant(),
-                    }
-                })
-                .build()?,
-        )));
+        let registration = Rc::new(RefCell::new(vec![bus
+            .register_object(OBJECT_PATH, &interface)
+            .property(move |_bus, _sender, _path, interface_name, property_name| {
+                if interface_name != INTERFACE {
+                    return false.to_variant();
+                }
+                match property_name {
+                    "ApiVersion" => API_VERSION.to_variant(),
+                    "Snapshot" => current.borrow().to_variant(),
+                    _ => false.to_variant(),
+                }
+            })
+            .build()?]));
+        let files_registration = (|| {
+            let node = gio::DBusNodeInfo::for_xml(super::files::XML)?;
+            let interface = node
+                .lookup_interface(super::files::INTERFACE)
+                .ok_or_else(|| {
+                    glib::Error::new(gio::IOErrorEnum::InvalidData, "missing files interface")
+                })?;
+            bus.register_object(super::files::PATH, &interface)
+                .method_call(
+                    move |_bus, _sender, _path, _interface, method, _parameters, invocation| {
+                        if method == "GetSyncRoots" {
+                            invocation.return_value(Some(&roots.borrow().to_variant()));
+                        } else {
+                            invocation.return_dbus_error(
+                                "org.freedesktop.DBus.Error.UnknownMethod",
+                                "Unknown method",
+                            );
+                        }
+                    },
+                )
+                .build()
+        })();
+        match files_registration {
+            Ok(id) => registration.borrow_mut().push(id),
+            Err(error) => {
+                unregister(&bus, &registration);
+                return Err(error);
+            }
+        }
         let owned = Rc::new(Cell::new(false));
         let available = Rc::new(Cell::new(false));
 
@@ -138,9 +183,7 @@ impl DbusService {
             move |_signal| {
                 lost_owned.set(false);
                 lost_available.set(false);
-                if let Some(registration) = lost_registration.borrow_mut().take() {
-                    let _ = lost_bus.unregister_object(registration);
-                }
+                unregister(&lost_bus, &lost_registration);
                 if dedicated {
                     // Closing the private connection also prevents access through
                     // its unique name once the well-known name is gone.
@@ -192,7 +235,7 @@ impl DbusService {
                 "desktop bus name is owned by another process",
             ));
         }
-        if registration.borrow().is_none() {
+        if registration.borrow().is_empty() {
             return Err(glib::Error::new(
                 gio::IOErrorEnum::Failed,
                 "desktop bus name was lost during registration",
@@ -238,6 +281,23 @@ impl DbusService {
         result
     }
 
+    pub(super) fn emit_roots(&self, parameters: &glib::Variant) {
+        if self.is_available()
+            && self
+                .bus
+                .emit_signal(
+                    None,
+                    super::files::PATH,
+                    super::files::INTERFACE,
+                    "SyncRootsChanged",
+                    Some(parameters),
+                )
+                .is_err()
+        {
+            glib::g_debug!("DriveSync", "Could not publish synchronization roots");
+        }
+    }
+
     /// Whether this process currently owns the profile bus name and can serve it.
     #[cfg(test)]
     pub(crate) fn is_owned(&self) -> bool {
@@ -250,7 +310,7 @@ impl DbusService {
             self.available.set(false);
             return false;
         }
-        self.owned.get() && self.available.get() && self.registration.borrow().is_some()
+        self.owned.get() && self.available.get() && !self.registration.borrow().is_empty()
     }
 
     /// Releases the object, signal subscription and acquired name without blocking.
@@ -262,10 +322,7 @@ impl DbusService {
     pub(crate) async fn shutdown(&mut self) {
         self.available.set(false);
         self.name_lost.take();
-        let registration = self.registration.borrow_mut().take();
-        if let Some(registration) = registration {
-            let _ = self.bus.unregister_object(registration);
-        }
+        unregister(&self.bus, &self.registration);
         if !self.owned.get() {
             return;
         }
@@ -302,10 +359,7 @@ impl Drop for DbusService {
     fn drop(&mut self) {
         self.available.set(false);
         self.name_lost.take();
-        let registration = self.registration.borrow_mut().take();
-        if let Some(registration) = registration {
-            let _ = self.bus.unregister_object(registration);
-        }
+        unregister(&self.bus, &self.registration);
         if !self.owned.replace(false) {
             return;
         }
@@ -343,10 +397,7 @@ impl Drop for RegistrationGuard {
         self.owned.set(false);
         self.available.set(false);
         self.name_lost.take();
-        let registration = self.registration.borrow_mut().take();
-        if let Some(registration) = registration {
-            let _ = self.bus.unregister_object(registration);
-        }
+        unregister(&self.bus, &self.registration);
         if !self.request_sent || !self.may_own {
             return;
         }

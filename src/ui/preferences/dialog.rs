@@ -174,7 +174,7 @@ fn build_with_context(
     let share = adw::SwitchRow::builder()
         .title(gettext("Share Synchronization Details"))
         .subtitle(gettext(
-            "Allow desktop extensions to see file names and account labels",
+            "Allow session-bus applications to see file names, account labels and synchronization folder paths",
         ))
         .active(current.share_synchronization_details)
         .build();

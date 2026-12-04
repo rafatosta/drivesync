@@ -23,6 +23,7 @@ pub(crate) fn valid_checksum(checksum: &Checksum) -> bool {
     supported_checksum(checksum) && valid_digest(&checksum.value)
 }
 
+/// Missing capability flags are uncollected evidence, not explicit denials.
 pub(crate) fn capabilities(value: Option<&GoogleFileCapabilities>) -> Evidence<RemoteCapabilities> {
     let Some(c) = value else {
         return Evidence::NotCollected;
@@ -51,6 +52,7 @@ pub(crate) fn kind(mime: &str) -> RemoteKind {
     }
 }
 
+/// Streaming SHA-256 replica evidence, independent of provider transport checksums.
 pub(crate) struct ContentDigest(sha2::Sha256);
 
 impl ContentDigest {

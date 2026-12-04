@@ -2,14 +2,14 @@
 use super::model::*;
 #[derive(Default)]
 pub(super) struct Navigation {
-    pub history: Vec<Vec<RemoteFolder>>,
-    pub cursor: usize,
+    pub(crate) history: Vec<Vec<RemoteFolder>>,
+    pub(crate) cursor: usize,
 }
 impl Navigation {
-    pub fn path(&self) -> Vec<RemoteFolder> {
+    pub(crate) fn path(&self) -> Vec<RemoteFolder> {
         self.history[self.cursor].clone()
     }
-    pub fn visit(&mut self, path: Vec<RemoteFolder>) {
+    pub(crate) fn visit(&mut self, path: Vec<RemoteFolder>) {
         if self.history.get(self.cursor) == Some(&path) {
             return;
         }
@@ -17,7 +17,7 @@ impl Navigation {
         self.history.push(path);
         self.cursor = self.history.len() - 1;
     }
-    pub fn step(&mut self, forward: bool) {
+    pub(crate) fn step(&mut self, forward: bool) {
         if forward && self.cursor + 1 < self.history.len() {
             self.cursor += 1;
         } else if !forward {

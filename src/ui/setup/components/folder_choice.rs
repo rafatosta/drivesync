@@ -7,7 +7,7 @@ pub(in crate::ui::setup) struct FolderChoice {
     choose: gtk::Button,
 }
 impl FolderChoice {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let root = adw::PreferencesGroup::builder()
             .title(gettext("Local folder"))
             .build();
@@ -31,15 +31,15 @@ impl FolderChoice {
             choose,
         }
     }
-    pub fn widget(&self) -> &impl IsA<gtk::Widget> {
+    pub(crate) fn widget(&self) -> &impl IsA<gtk::Widget> {
         &self.root
     }
-    pub fn set_location(&self, path: Option<&str>, enabled: bool) {
+    pub(crate) fn set_location(&self, path: Option<&str>, enabled: bool) {
         self.location
             .set_subtitle(path.unwrap_or(&gettext("Choose a folder")));
         self.choose.set_sensitive(enabled);
     }
-    pub fn on_choose(&self, callback: impl Fn() + 'static) {
+    pub(crate) fn on_choose(&self, callback: impl Fn() + 'static) {
         self.choose.connect_clicked(move |_| callback());
     }
 }

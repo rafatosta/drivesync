@@ -1,12 +1,12 @@
 //! Conversion from public Engine views to the external contract.
 //!
-//! This module applies only field selection and privacy rules. It never derives
-//! synchronization state, convergence or action focus beyond the Engine's own
-//! published classification.
+//! This module applies field selection, privacy rules and the shared functional health
+//! classification. Engine convergence and action focus remain unchanged.
 use super::contract::{
     AccountMeta, AccountSnapshot, ActionSnapshot, AttentionSnapshot, Content, ProgressSnapshot,
     StepSnapshot,
 };
+use crate::services::sync_health::{self, SyncHealth};
 use drivesync_engine::{
     sync_view::{
         AccountView, Action, ActivityState, Attention, Convergence, Coverage, Direction,
@@ -40,6 +40,7 @@ pub(crate) fn project(
 ) -> Content {
     Content {
         state: summary_key(view.state.summary).to_owned(),
+        health: health_key(sync_health::global(view)).to_owned(),
         progress: coverage_key(view.progress).to_owned(),
         accounts: view
             .accounts
@@ -72,6 +73,7 @@ fn project_account(
         provider: meta.map(|meta| meta.provider.clone()),
         configured,
         state: account_state(view, configured).to_owned(),
+        health: health_key(sync_health::account(view)).to_owned(),
         convergence: convergence_key(view.state.convergence).to_owned(),
         featured: view
             .featured()
@@ -281,5 +283,14 @@ pub(crate) fn unit_key(unit: Unit) -> &'static str {
         Unit::Queries => "queries",
         Unit::Analyses => "analyses",
         Unit::PlanOperations => "plan-operations",
+    }
+}
+
+/// Stable functional health keys shared with the Home classification.
+pub(crate) fn health_key(health: SyncHealth) -> &'static str {
+    match health {
+        SyncHealth::Healthy => "healthy",
+        SyncHealth::Pending => "pending",
+        SyncHealth::NeedsAttention | SyncHealth::InitialSync => "needs-attention",
     }
 }

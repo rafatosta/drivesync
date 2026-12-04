@@ -9,7 +9,7 @@ The Engine owns account-scoped synchronization and exposes public application co
 | [Providers](providers/README.md) | Provider-specific external APIs |
 | [Detectors and Context](../OBSERVATION_SOURCES.md) | Scoped observations and inventory-enriched File models |
 | [Inventory](../INVENTORY.md) | Account-isolated persistence, typed activity reporting, baselines and operation evidence |
-| Analyzer | Pure decisions from File evidence; no I/O |
+| [Analyzer](../ANALYZER.md) | Pure decisions from File evidence; no I/O |
 | [Orchestrator](../ORCHESTRATOR.md) | Coordinates analysis, execution, recovery and public status |
 | [Operations](../OPERATIONS.md) | Verified effects, preconditions and persistence |
 

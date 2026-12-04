@@ -10,7 +10,6 @@ Folder setup and preferences remain application services. Remote folder selectio
 
 A missing OAuth configuration prevents sign-in but does not reset or remove saved accounts. Closing setup preserves registered accounts; account removal requires the explicit confirmed sign-out action.
 
-[Interfaces](INTERFACES.md) · [Tests](TESTS.md) · [Orientações](AGENTS.md)
 
 The validated loopback callback displays an HTML page with a user-initiated return
 link. The `drivesync://return` scheme (`drivesync-devel://return` in development)

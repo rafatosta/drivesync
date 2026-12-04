@@ -9,7 +9,7 @@ pub(in crate::ui::setup) struct Summary {
     remote: adw::ActionRow,
 }
 impl Summary {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let root = adw::PreferencesGroup::new();
         let provider = crate::ui::row(&gettext("Provider"), "", "folder-remote-symbolic");
         let account = crate::ui::row(&gettext("Connected account"), "", "avatar-default-symbolic");
@@ -29,10 +29,10 @@ impl Summary {
             remote,
         }
     }
-    pub fn widget(&self) -> &impl IsA<gtk::Widget> {
+    pub(crate) fn widget(&self) -> &impl IsA<gtk::Widget> {
         &self.root
     }
-    pub fn set_details(&self, provider: &str, account: &str, local: &str, remote: &str) {
+    pub(crate) fn set_details(&self, provider: &str, account: &str, local: &str, remote: &str) {
         self.provider.set_subtitle(provider);
         self.account.set_subtitle(account);
         self.local.set_subtitle(local);
