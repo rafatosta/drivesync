@@ -145,8 +145,8 @@ erase a violation already recorded.
 | Suite | Tests | Purpose |
 | --- | ---: | --- |
 | Regular | 73 | Essential functional and infrastructure regressions |
-| Extended | 30 | Broader recovery, monitoring and concurrent scenarios |
-| Complete | 103 | Disjoint union of regular and extended |
+| Extended | 31 | Broader recovery, monitoring and concurrent scenarios |
+| Complete | 104 | Disjoint union of regular and extended |
 | Known issues | 3 | Ignored reproductions, excluded from passing suites |
 | Python helper tests | 23 | Classification, outcomes and process supervision |
 
@@ -296,7 +296,10 @@ or undetermined cause. Named invariants and collection errors supply more specif
 Findings are observations for investigation, not automatic attribution to Engine or F1–F5. The known
 issue evidence can be compared against actions, status and Inventory;
 F2 against descendant records and trash operations; F4 against published pending paths and material;
-F5 against request phases, mutations and unconfirmed/recovery records. F4 is still probabilistic.
+F5 against request phases, mutations and unconfirmed/recovery records. F4’s original loop is still probabilistic. A separate causal extended regression holds an old
+changes response until an anonymous old-path wait exists, then exercises successive renames, a move,
+an atomic replacement, restart and reuse of the old path by a distinct identity. Passing these
+controlled cases does not establish a cause or a fix for the original F4 finding.
 
 ### Temporal evidence
 
