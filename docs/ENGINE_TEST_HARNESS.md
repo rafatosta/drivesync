@@ -227,7 +227,7 @@ Native alternatives remain available:
 ```sh
 cargo test -p drivesync-engine --lib --offline -- _suite_regular --test-threads=8
 cargo test -p drivesync-engine --lib --offline -- _suite_extended --test-threads=8
-cargo test -p drivesync-engine --lib --offline harness --test-threads=8
+cargo test -p drivesync-engine --lib --offline harness -- --test-threads=8
 cargo test -p drivesync-engine --lib --offline harness::scenarios::known_issues -- --ignored
 ```
 
