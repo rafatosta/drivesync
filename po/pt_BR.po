@@ -2494,3 +2494,6 @@ msgstr "As pastas escolhidas são salvas ao concluir a configuração. Fechar es
 
 msgid "Your account and folder choices will be saved. You can change them later in Preferences."
 msgstr "Sua conta e as pastas escolhidas serão salvas. Você poderá alterá-las depois nas Preferências."
+
+msgid "Waiting for synchronization verification."
+msgstr "Aguardando a verificação da sincronização."

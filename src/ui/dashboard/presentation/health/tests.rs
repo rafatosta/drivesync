@@ -150,12 +150,12 @@ fn global_precedence_and_insufficient_evidence() {
     absent.root = None;
     assert_eq!(account(&absent), SyncHealth::NeedsAttention);
     absent.state.lifecycle = Lifecycle::Starting;
-    assert_eq!(account(&absent), SyncHealth::NeedsAttention);
+    assert_eq!(account(&absent), SyncHealth::Checking);
     absent.state.convergence = Convergence::CannotConfirm;
     assert_eq!(global(&aggregate(vec![absent])), SyncHealth::NeedsAttention);
     let mut no_audit = sample("new");
     Arc::make_mut(no_audit.root.as_mut().unwrap()).audit = None;
-    assert_eq!(account(&no_audit), SyncHealth::NeedsAttention);
+    assert_eq!(account(&no_audit), SyncHealth::Checking);
 }
 
 #[test]
@@ -191,4 +191,38 @@ fn roster_join_keeps_order_and_missing_evidence_is_not_healthy() {
     activity.state.convergence = Convergence::Pending;
     activity.state.attention.pending = 3;
     assert_eq!(accounts(&roster, Some(&aggregate(vec![activity]))), result);
+}
+
+#[test]
+fn verification_without_an_audit_is_neutral_until_problems_or_confirmation() {
+    let mut view = sample("recovering");
+    Arc::make_mut(view.root.as_mut().unwrap()).audit = None;
+    for lifecycle in [Lifecycle::Starting, Lifecycle::Active] {
+        view.state.lifecycle = lifecycle;
+        assert_eq!(account(&view), SyncHealth::Checking);
+        assert!(!account(&view).presentation().4);
+    }
+    for reverse in [false, true] {
+        let mut views = vec![sample("healthy"), view.clone()];
+        if reverse {
+            views.reverse();
+        }
+        assert_eq!(global(&aggregate(views)), SyncHealth::Checking);
+        let mut problem = sample("blocked");
+        problem.state.attention.intervention = true;
+        let mut views = vec![view.clone(), problem];
+        if reverse {
+            views.reverse();
+        }
+        assert_eq!(global(&aggregate(views)), SyncHealth::Pending);
+    }
+    view.state.attention.failures = 1;
+    assert_eq!(account(&view), SyncHealth::NeedsAttention);
+    view.state.attention = Attention::default();
+    view.state.convergence = Convergence::CannotConfirm;
+    assert_eq!(account(&view), SyncHealth::NeedsAttention);
+    view.state.convergence = Convergence::Confirmed;
+    Arc::make_mut(view.root.as_mut().unwrap()).audit =
+        sample("confirmed").root.as_ref().unwrap().audit.clone();
+    assert_eq!(account(&view), SyncHealth::Healthy);
 }

@@ -5,6 +5,7 @@ use drivesync_engine::sync_view::{AccountView, Convergence, EngineView, Lifecycl
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SyncHealth {
     Healthy,
+    Checking,
     Pending,
     NeedsAttention,
     #[allow(
@@ -19,14 +20,17 @@ pub(crate) fn account(view: &AccountView) -> SyncHealth {
     let state = &view.state;
     if !state.available
         || state.attention.failures > 0
-        || view.root.is_none()
-        || state.lifecycle != Lifecycle::Active
+        || (view.root.is_none() && state.lifecycle != Lifecycle::Starting)
+        || !matches!(state.lifecycle, Lifecycle::Active | Lifecycle::Starting)
         || state.convergence == Convergence::CannotConfirm
     {
         return SyncHealth::NeedsAttention;
     }
     if state.attention.conflicts > 0 || state.attention.intervention {
         return SyncHealth::Pending;
+    }
+    if state.lifecycle == Lifecycle::Starting {
+        return SyncHealth::Checking;
     }
     // A prior successful audit establishes that this active scope has worked;
     // its horizon need not remain current during normal changes and transfers.
@@ -41,7 +45,7 @@ pub(crate) fn account(view: &AccountView) -> SyncHealth {
                 && audit.unconfirmed_operations == 0
         })
     {
-        return SyncHealth::NeedsAttention;
+        return SyncHealth::Checking;
     }
     SyncHealth::Healthy
 }
@@ -56,7 +60,8 @@ pub(crate) fn global(view: &EngineView) -> SyncHealth {
         match account(view) {
             SyncHealth::NeedsAttention => return SyncHealth::NeedsAttention,
             SyncHealth::Pending => health = SyncHealth::Pending,
-            SyncHealth::Healthy | SyncHealth::InitialSync => {}
+            SyncHealth::Checking if health == SyncHealth::Healthy => health = SyncHealth::Checking,
+            SyncHealth::Checking | SyncHealth::Healthy | SyncHealth::InitialSync => {}
         }
     }
     health

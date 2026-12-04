@@ -198,11 +198,12 @@ fn show_problems(navigation: &adw::NavigationView, engine: &Engine) {
         let view = engine.synchronization_view();
         let mut count = 0;
         for account in result.accounts {
-            if view
-                .accounts
-                .get(&account.id)
-                .is_none_or(|v| health_adapter::account(v) == SyncHealth::Healthy)
-            {
+            if view.accounts.get(&account.id).is_none_or(|v| {
+                !matches!(
+                    health_adapter::account(v),
+                    SyncHealth::Pending | SyncHealth::NeedsAttention
+                )
+            }) {
                 continue;
             }
             count += 1;

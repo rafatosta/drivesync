@@ -290,6 +290,7 @@ pub(crate) fn unit_key(unit: Unit) -> &'static str {
 pub(crate) fn health_key(health: SyncHealth) -> &'static str {
     match health {
         SyncHealth::Healthy => "healthy",
+        SyncHealth::Checking => "checking",
         SyncHealth::Pending => "pending",
         SyncHealth::NeedsAttention | SyncHealth::InitialSync => "needs-attention",
     }

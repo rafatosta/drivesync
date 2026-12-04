@@ -175,7 +175,7 @@ in a future release without changing the interface version.
 
 ### Functional health
 
-`health` is `healthy`, `pending`, or `needs-attention`. It uses the same classification as the Home view, independently of routine activity and current convergence. Older producers may omit this additive field; consumers must treat missing or unknown values as unavailable, not as healthy or failed. Audit evidence remains private.
+`health` is `healthy`, `checking`, `pending`, or `needs-attention`. `checking` indicates an initializing session or verification without a successful audit yet, with no reported problem requiring intervention. It uses the same classification as the Home view, independently of routine activity and current convergence. Older producers may omit this additive field; consumers must treat missing or unknown values as unavailable, not as healthy or failed. Audit evidence remains private.
 
 ### Convergence
 

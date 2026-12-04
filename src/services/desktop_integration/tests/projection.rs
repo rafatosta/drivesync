@@ -270,6 +270,10 @@ fn activity_state_names_preserve_outcomes() {
 fn functional_health_keys_are_stable() {
     use crate::services::sync_health::SyncHealth;
     assert_eq!(projection_impl::health_key(SyncHealth::Healthy), "healthy");
+    assert_eq!(
+        projection_impl::health_key(SyncHealth::Checking),
+        "checking"
+    );
     assert_eq!(projection_impl::health_key(SyncHealth::Pending), "pending");
     assert_eq!(
         projection_impl::health_key(SyncHealth::NeedsAttention),

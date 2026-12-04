@@ -23,6 +23,7 @@ fn sync_health_card_visual_fixture() {
             (SyncHealth::Pending, true),
             (SyncHealth::NeedsAttention, true),
             (SyncHealth::InitialSync, false),
+            (SyncHealth::Checking, false),
             (SyncHealth::Healthy, false),
         ] {
             card.update(state);

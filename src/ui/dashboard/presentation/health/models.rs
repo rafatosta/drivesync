@@ -13,6 +13,13 @@ impl SyncHealth {
                 "success",
                 false,
             ),
+            Self::Checking => (
+                "Verifying synchronization",
+                "Waiting for synchronization verification.",
+                "view-refresh-symbolic",
+                "",
+                false,
+            ),
             Self::Pending => (
                 "Synchronization issues",
                 "There are issues that need to be resolved.",
