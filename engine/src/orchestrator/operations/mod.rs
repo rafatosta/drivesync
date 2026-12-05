@@ -673,6 +673,37 @@ impl Operator for PersistingOperator {
     ) -> interfaces::RecoveryFuture<'a> {
         self.recover_future(checking)
     }
+    fn execute_controlled<'a>(
+        &'a self,
+        r: ExecuteOperationRequest,
+        guard: crate::orchestrator::observations::Guard,
+    ) -> OperationFuture<'a> {
+        Box::pin(async move {
+            let same_scope = r.identity.account_id == self.config.account_id
+                && r.identity.sync_root_id == self.config.sync_root_id
+                && r.identity.item_id.as_ref() == Some(&r.operation.item_ref);
+            let mut span = if same_scope {
+                Span::execution(
+                    &self.config,
+                    Kind::Execute(r.operation.action),
+                    Some(&r.execution_id),
+                    Some(&r.operation.item_ref),
+                    Phase::Receive,
+                )
+            } else {
+                Span::default()
+            };
+            let result = span
+                .within(self.execute_observed_controlled(r, &span, Some(guard)))
+                .await;
+            span.finish(match result.status {
+                OperationResultStatus::Succeeded => Outcome::Complete,
+                OperationResultStatus::Unconfirmed => Outcome::Unconfirmed,
+                _ => Outcome::Failed,
+            });
+            result
+        })
+    }
     fn execute<'a>(&'a self, r: ExecuteOperationRequest) -> OperationFuture<'a> {
         Box::pin(async move {
             let same_scope = r.identity.account_id == self.config.account_id
@@ -703,6 +734,14 @@ impl Operator for PersistingOperator {
 
 impl PersistingOperator {
     async fn execute_observed(&self, r: ExecuteOperationRequest, span: &Span) -> OperationResult {
+        self.execute_observed_controlled(r, span, None).await
+    }
+    async fn execute_observed_controlled(
+        &self,
+        r: ExecuteOperationRequest,
+        span: &Span,
+        guard: Option<crate::orchestrator::observations::Guard>,
+    ) -> OperationResult {
         span.phase(Phase::Acquire, State::Waiting(Wait::OperatorGate));
         let _guard = self.gate.lock().await;
         let mut result = OperationResult {
@@ -792,7 +831,8 @@ impl PersistingOperator {
             r.clone(),
             receipt.revision.unwrap(),
             record,
-        );
+        )
+        .controlled(guard);
         span.phase(Phase::Dispatch, State::Running);
         span.effect(Effect::Uncertain, false);
         let effect = self

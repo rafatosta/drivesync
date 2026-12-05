@@ -543,6 +543,9 @@ impl Filesystem {
         };
         let mut publication = Span::start(phase, State::Running);
         let result = publication.within_sync(|| {
+            if let Some(journal) = journal {
+                journal.check_current().map_err(OperatorError::uncertain)?;
+            }
             if request.operation.action == OperationAction::UpdateLocalContent {
                 self.check(&request.local)?;
                 let trash = prepare(&stage, &self.absolute.join(path))?;

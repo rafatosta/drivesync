@@ -28,6 +28,13 @@ pub(crate) trait Operator: Send + Sync {
         self.recover_with(&|_| {})
     }
     fn execute<'a>(&'a self, request: ExecuteOperationRequest) -> OperationFuture<'a>;
+    fn execute_controlled<'a>(
+        &'a self,
+        request: ExecuteOperationRequest,
+        _guard: crate::orchestrator::observations::Guard,
+    ) -> OperationFuture<'a> {
+        self.execute(request)
+    }
 }
 /// Dispatches exclusively by the provider of the configured account.
 pub(crate) trait OperatorFactory: Send + Sync {

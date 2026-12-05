@@ -68,14 +68,34 @@ pub(crate) fn start(
         cancel: cancel.clone(),
         local: local_session.publisher(),
         remote: remote_session.publisher(),
+        local_mailbox: tokio::sync::watch::channel(Mailbox::default()).0,
+        remote_mailbox: tokio::sync::watch::channel(Mailbox::default()).0,
     });
+    let local_delivery = supervise_delivery(
+        tokio::spawn(delivery_loop(
+            worker.clone(),
+            Source::Local,
+            worker.local_mailbox.subscribe(),
+        )),
+        worker.clone(),
+        Source::Local,
+    );
+    let remote_delivery = supervise_delivery(
+        tokio::spawn(delivery_loop(
+            worker.clone(),
+            Source::Remote,
+            worker.remote_mailbox.subscribe(),
+        )),
+        worker.clone(),
+        Source::Remote,
+    );
     let local_worker = tokio::spawn(local(worker.clone()));
     let remote_worker = tokio::spawn(remote(worker.clone(), accounts, client, ownership));
     let local = supervise(local_worker, worker.clone(), Source::Local, local_session);
     let remote = supervise(remote_worker, worker, Source::Remote, remote_session);
     SourceTasks {
         cancel,
-        tasks: Mutex::new(vec![local, remote]),
+        tasks: Mutex::new(vec![local, remote, local_delivery, remote_delivery]),
     }
 }
 struct SourceWorker {
@@ -85,6 +105,8 @@ struct SourceWorker {
     cancel: CancellationToken,
     local: ActivityPublisher,
     remote: ActivityPublisher,
+    local_mailbox: tokio::sync::watch::Sender<Mailbox>,
+    remote_mailbox: tokio::sync::watch::Sender<Mailbox>,
 }
 
 impl SourceWorker {
@@ -104,27 +126,47 @@ impl SourceWorker {
         self.publisher(source).scan(ScanUpdate::State(state, items));
     }
 
-    async fn health(&self, source: Source, scanning: bool, problem: bool) {
-        tokio::select! {
-            biased;
-            _ = cancelled(&self.cancel) => {},
-            _ = async {
-                self.scan_state(source, if scanning {
-                    ScanState::Reading
-                } else if problem {
-                    ScanState::RetryScheduled
-                } else {
-                    ScanState::Complete
-                }, None);
-                self.handle.source_status(source, scanning, problem.then(|| issue(source))).await
-            } => {},
+    fn mailbox(&self, source: Source) -> &tokio::sync::watch::Sender<Mailbox> {
+        match source {
+            Source::Local => &self.local_mailbox,
+            Source::Remote => &self.remote_mailbox,
         }
+    }
+    async fn health(&self, source: Source, scanning: bool, problem: bool) {
+        self.scan_state(
+            source,
+            if scanning {
+                ScanState::Reading
+            } else if problem {
+                ScanState::RetryScheduled
+            } else {
+                ScanState::Complete
+            },
+            None,
+        );
+        self.mailbox(source).send_modify(|m| {
+            m.scanning = scanning;
+            m.problem = problem;
+        });
     }
 
     async fn failed(&self, source: Source) {
         self.scan_state(source, ScanState::Failed, None);
         report_failure(&self.handle, source, &self.cancel).await;
     }
+}
+
+fn supervise_delivery(
+    task: JoinHandle<()>,
+    worker: Arc<SourceWorker>,
+    source: Source,
+) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        let _ = task.await;
+        if !worker.cancel.is_cancelled() && !worker.handle.is_finished() {
+            report_failure(&worker.handle, source, &worker.cancel).await;
+        }
+    })
 }
 
 fn supervise(
@@ -157,7 +199,73 @@ fn issue(source: Source) -> SynchronizationIssue {
         retryable: true,
     }
 }
+/// Coalesced full captures keep collection independent of a busy functional queue. A
+/// skipped generation is replaced by newer complete evidence, never replayed as old events.
+#[derive(Clone, Default)]
+struct Mailbox {
+    capture: Option<ScopeCapture>,
+    scanning: bool,
+    problem: bool,
+}
+async fn delivery_loop(
+    worker: Arc<SourceWorker>,
+    source: Source,
+    mut input: tokio::sync::watch::Receiver<Mailbox>,
+) {
+    let mut delivered = 0;
+    while !worker.cancel.is_cancelled() && !worker.handle.is_finished() {
+        tokio::select! { biased;
+            _ = cancelled(&worker.cancel) => break,
+            changed = input.changed() => if changed.is_err() { break; },
+        }
+        let next = input.borrow_and_update().clone();
+        tokio::select! { biased;
+            _ = cancelled(&worker.cancel) => break,
+            result = worker.handle.source_status(source, next.scanning, next.problem.then(|| issue(source))) => if result.is_err() { break; },
+        }
+        if let Some(capture) = next.capture.filter(|c| c.generation > delivered) {
+            delivered = capture.generation;
+            let activity = worker.begin(source, Phase::Deliver, State::Running);
+            if !deliver_now(
+                &worker,
+                vec![Observation::Capture(Box::new(capture))],
+                &activity,
+            )
+            .await
+            {
+                break;
+            }
+            activity.finish(State::Complete);
+        }
+    }
+}
 async fn deliver(
+    worker: &SourceWorker,
+    observations: Vec<Observation>,
+    _round: &ActivityGuard,
+) -> bool {
+    for observation in observations {
+        let Observation::Capture(capture) = observation else {
+            return false;
+        };
+        let source = match &capture.entries {
+            CaptureEntries::Local(entries) => {
+                worker.handle.observations.local(entries, capture.coverage);
+                Source::Local
+            }
+            CaptureEntries::Remote(entries) => {
+                worker.handle.observations.remote(entries, capture.coverage);
+                Source::Remote
+            }
+        };
+        worker
+            .mailbox(source)
+            .send_modify(|m| m.capture = Some((*capture).clone()));
+    }
+    !worker.cancel.is_cancelled() && !worker.handle.is_finished()
+}
+
+async fn deliver_now(
     worker: &SourceWorker,
     observations: Vec<Observation>,
     round: &ActivityGuard,

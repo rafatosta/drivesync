@@ -63,6 +63,7 @@ pub(crate) struct OperationFailure {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OperatorErrorKind {
+    ObservationInvalidated,
     UnsupportedProvider,
     UnsupportedOperation,
     InvalidRequest,

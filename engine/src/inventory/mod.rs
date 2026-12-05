@@ -107,6 +107,20 @@ impl Inventory {
         })
     }
 
+    /// Persists the initial remote-priority pass for an exact account/root incarnation.
+    /// Missing scope facts initialize this policy, including on an existing item database;
+    /// they never imply that its historical baselines were unsynchronized.
+    pub(crate) fn initial_scope(
+        &self,
+        root: &crate::models::SyncRootId,
+        identity: &crate::models::LocalIdentity,
+        complete: bool,
+    ) -> Result<bool, InventoryError> {
+        self.database()
+            .map_err(|_| InventoryError::Unavailable)?
+            .initial_scope(root, identity, complete)
+    }
+
     /// Holds an OS lease on this account database while Operations dispatches or recovers effects.
     /// Closing the descriptor releases ownership after cancellation or process exit.
     pub(crate) fn execution_lease(&self) -> Result<std::fs::File, InventoryError> {

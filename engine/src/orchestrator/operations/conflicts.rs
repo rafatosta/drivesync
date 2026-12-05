@@ -16,21 +16,6 @@ impl PersistingOperator {
         {
             return Err(filesystem::stale());
         }
-        if file.identity.item_id.is_some()
-            && (matches!(
-                file.local.state,
-                FileState::Unknown | FileState::Unavailable
-            ) || matches!(
-                file.remote.state,
-                FileState::Unknown | FileState::Unavailable
-            ))
-        {
-            return if file.prior_conflict.is_some() {
-                Ok(())
-            } else {
-                Err(filesystem::stale())
-            };
-        }
         let _lease = activity::measured_context(
             Phase::Acquire,
             State::Waiting(Wait::Inventory),
@@ -52,6 +37,32 @@ impl PersistingOperator {
             identity.item_id = file.registration_id.clone();
             identity.local_identity = local.identity.clone();
             identity.remote_id = remote.id.clone();
+        }
+        // Registration reserves the remote identity before its first download. A new
+        // occupant can conflict with that destination before any baseline exists. Bind the
+        // unique observed pair only in the transaction recording its unresolved conflict.
+        // This establishes conflict identity, never equivalence or overwrite permission.
+        if file.baseline.state == BaselineState::NeverSynced
+            && !matches!(identity.local_identity, Evidence::Known(_))
+            && file.association_candidates.len() == 1
+        {
+            let candidate = &file.association_candidates[0];
+            if candidate.parents_correspond == Evidence::Known(true)
+                && candidate.remote.id == identity.remote_id
+            {
+                local = candidate.local.clone();
+                remote = candidate.remote.clone();
+                identity.local_identity = local.identity.clone();
+            }
+        }
+        if matches!(local.state, FileState::Unknown | FileState::Unavailable)
+            || matches!(remote.state, FileState::Unknown | FileState::Unavailable)
+        {
+            return if file.prior_conflict.is_some() {
+                Ok(())
+            } else {
+                Err(filesystem::stale())
+            };
         }
         let item = identity.item_id.clone().ok_or_else(filesystem::stale)?;
         if file.prior_conflict.as_ref().is_some_and(|c| {

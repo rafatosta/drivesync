@@ -167,6 +167,8 @@ pub(super) fn direct(operator: Box<dyn Operator>) -> (Orchestrator, watch::Sende
     let (stop, rx) = watch::channel(false);
     (
         Orchestrator {
+            initial_sync: super::initial_sync::InitialSync::default(),
+            observations: Arc::default(),
             admission: Default::default(),
             audits: Default::default(),
             operation_counts: Default::default(),
