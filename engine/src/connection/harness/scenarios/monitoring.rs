@@ -63,7 +63,25 @@ async fn converged_state_stays_quiet_across_autonomous_provider_polls_suite_exte
     assert_eq!(h.inventory("a"), before_inventory);
     assert_eq!(h.requests("a", Endpoint::Download), before_downloads);
     assert!(h.api_mutations("a").is_empty());
-    let after = h.engine.account_synchronization_view(&id).unwrap();
+    // A completed provider request can precede publication of the settled observation.
+    // Capture the idle sample itself instead of racing the final poll's continuation.
+    let mut after = None;
+    h.wait_until("the final autonomous poll to settle", |h| {
+        let sample = h.engine.account_synchronization_view(&id).unwrap();
+        if sample.root.as_ref().is_some_and(|root| {
+            matches!(
+                root.state.operational,
+                Operational::Idle | Operational::Waiting
+            )
+        }) {
+            after = Some(sample);
+            true
+        } else {
+            false
+        }
+    })
+    .await;
+    let after = after.unwrap();
     let after_root = after
         .root
         .as_ref()
