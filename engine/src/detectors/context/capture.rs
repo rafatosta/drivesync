@@ -198,8 +198,40 @@ impl Context {
         *trace
             .wait(Resource::Context, || self.cache.lock())
             .map_err(|_| ContextError::InvalidCapture)? = cache::Cache::default();
+        let files = self.assemble(&captures, &snapshots, trace)?;
+        captures.consolidated = (captures.local.is_some() && captures.remote.is_some())
+            .then(|| (snapshots, files.clone()));
+        Ok(files)
+    }
+
+    /// Read-only projection input. No collection, audit, dispatch or baseline write occurs.
+    pub(crate) fn current_files(&self) -> Result<(u64, bool, Vec<File>), ContextError> {
+        let _round = self
+            .rounds
+            .lock()
+            .map_err(|_| ContextError::InvalidCapture)?;
+        let before = self.snapshots_with(Trace::default())?;
+        let captures = self
+            .captures
+            .lock()
+            .map_err(|_| ContextError::InvalidCapture)?;
+        let files = self.assemble(&captures, &before, Trace::default())?;
+        let stable = before == self.snapshots_with(Trace::default())?;
+        Ok((
+            self.horizon.load(std::sync::atomic::Ordering::SeqCst),
+            stable,
+            files,
+        ))
+    }
+
+    fn assemble(
+        &self,
+        captures: &Captures,
+        snapshots: &[InventorySnapshot],
+        trace: Trace<'_>,
+    ) -> Result<Vec<File>, ContextError> {
         let observations = captures.observations(trace);
-        let view = View::new(&captures, &snapshots, &self.config.remote_root_id, trace);
+        let view = View::new(captures, snapshots, &self.config.remote_root_id, trace);
         let queries = std::cell::Cell::new(0);
         let building = trace.count_lookups(&queries);
         let mut batch = building.batch(Work::Build, observations.len());
@@ -227,7 +259,7 @@ impl Context {
         deduplicating.finish();
         // Reopened Inventory records are revisited even when neither capture lists them.
         let mut revisiting = trace.batch(Work::InventoryRecords, snapshots.len());
-        for snapshot in &snapshots {
+        for snapshot in snapshots {
             revisiting.advance();
             if snapshot
                 .identity
@@ -282,8 +314,6 @@ impl Context {
                 file.identity.item_id.is_none(),
             )
         });
-        captures.consolidated = (captures.local.is_some() && captures.remote.is_some())
-            .then(|| (snapshots, files.clone()));
         Ok(files)
     }
 

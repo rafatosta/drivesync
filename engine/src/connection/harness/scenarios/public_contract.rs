@@ -498,3 +498,153 @@ async fn public_audit_rejects_an_unconfirmed_effect_then_confirms_recovered_oper
     assert_eq!(audit.local_entries, audit.inventory_items);
     h.finish().await;
 }
+
+#[tokio::test]
+async fn per_item_states_preserve_independent_proofs_and_aggregate_folders_suite_regular() {
+    use crate::sync_view::ItemState;
+    let h = Scenario::new("per-item-conflicts")
+        .account(
+            "a",
+            Seed::new()
+                .local_file("d/conflict.txt", b"base")
+                .local_file("d/safe.txt", b"safe"),
+        )
+        .account("b", Seed::new().local_file("other.txt", b"other"))
+        .launch(Mode::Plain)
+        .await;
+    h.converge("a").await;
+    h.converge("b").await;
+    let account = h.acct("a").account.id.clone();
+    let initial = h
+        .engine
+        .item_synchronization_states(account.clone())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(initial.stable);
+    assert!(
+        initial
+            .items
+            .iter()
+            .all(|i| i.state == ItemState::Synchronized),
+        "{initial:?}"
+    );
+    h.local("a").write("d/conflict.txt", b"local");
+    h.remote("a")
+        .modify(&h.remote_id("a", "d/conflict.txt"), b"remote");
+    h.settle("a").await;
+    h.observe_cycles("a", 3).await;
+    // A subscription boundary is not an atomic per-item catalog sample. Wait for the
+    // unchanged sibling's current evidence; a transient Unverified sample is correct.
+    let view = tokio::time::timeout_at(h.deadline, async {
+        loop {
+            let sample = h
+                .engine
+                .item_synchronization_states(account.clone())
+                .await
+                .unwrap()
+                .unwrap();
+            if sample.items.iter().any(|i| {
+                i.item.local_path.as_deref() == Some(std::path::Path::new("d/safe.txt"))
+                    && i.state == ItemState::Synchronized
+            }) {
+                break sample;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("current independent item proof within the Harness deadline");
+    let get = |path: &str| {
+        view.items
+            .iter()
+            .find(|i| {
+                i.item
+                    .local_path
+                    .as_ref()
+                    .is_some_and(|p| p == std::path::Path::new(path))
+            })
+            .unwrap()
+    };
+    assert_eq!(get("d/conflict.txt").state, ItemState::Conflict);
+    assert_eq!(get("d/safe.txt").state, ItemState::Synchronized);
+    assert_eq!(get("d").subtree_state, Some(ItemState::Conflict));
+    assert!(view.items.iter().all(|i| i.identity.account_id == account));
+    let other = h
+        .engine
+        .item_synchronization_states(h.acct("b").account.id.clone())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(other
+        .items
+        .iter()
+        .all(|i| i.state == ItemState::Synchronized));
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn per_item_query_is_passive_and_never_confirms_a_running_effect_suite_regular() {
+    use crate::sync_view::ItemState;
+    let mut h = Scenario::new("per-item-held-effect")
+        .account("a", Seed::new().local_file("safe.txt", b"safe"))
+        .prepare()
+        .await;
+    let account = h.acct("a").account.id.clone();
+    assert!(h
+        .engine
+        .item_synchronization_states(account.clone())
+        .await
+        .unwrap()
+        .is_none());
+    h.start("a", Mode::Plain).await;
+    h.converge("a").await;
+    let gate = Gate::new();
+    h.inject(
+        "a",
+        Endpoint::UploadChunk,
+        Fault::HoldAfterApply(gate.clone()),
+        Some(1),
+    );
+    h.local("a").write("new.txt", b"new");
+    h.wait_gate(&gate).await;
+    h.stop_sources("a").await;
+    let before = h.sim.log().len();
+    let view = h
+        .engine
+        .item_synchronization_states(account.clone())
+        .await
+        .unwrap()
+        .unwrap();
+    let item = view
+        .items
+        .iter()
+        .find(|i| {
+            i.item
+                .local_path
+                .as_ref()
+                .is_some_and(|p| p.ends_with("new.txt"))
+        })
+        .unwrap();
+    assert_eq!(item.state, ItemState::Synchronizing, "{view:?}");
+    assert_eq!(
+        h.sim.log().len(),
+        before,
+        "status query must not contact the provider"
+    );
+    gate.release();
+    h.restart_engine().await;
+    h.converge("a").await;
+    h.stop("a").await;
+    let stopped = h
+        .engine
+        .item_synchronization_states(account)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(stopped
+        .items
+        .iter()
+        .all(|i| i.state != ItemState::Synchronized));
+    h.finish().await;
+}

@@ -73,6 +73,8 @@ pub(crate) struct Coordinator {
     pub(crate) horizon: std::sync::OnceLock<Arc<AtomicU64>>,
     pub(crate) audit: Mutex<AuditState>,
     active: AtomicBool,
+    item_pending: Mutex<Vec<SynchronizationPending>>,
+    pub(crate) initial_remote: AtomicBool,
     publication: Mutex<Option<Publication>>,
     publication_requests: Mutex<Option<mpsc::UnboundedSender<tokio::sync::oneshot::Sender<()>>>>,
     pub(super) ready: tokio::sync::Notify,
@@ -100,6 +102,8 @@ impl Coordinator {
             epoch: Arc::default(),
             horizon: Default::default(),
             active: AtomicBool::new(false),
+            item_pending: Mutex::default(),
+            initial_remote: AtomicBool::new(false),
             publication: Mutex::default(),
             publication_requests: Mutex::default(),
             ready: tokio::sync::Notify::new(),
@@ -188,7 +192,16 @@ impl Coordinator {
         self.horizon.get().map_or(0, |r| r.load(Ordering::SeqCst))
     }
 
+    pub(crate) fn item_pending(&self) -> Vec<SynchronizationPending> {
+        self.item_pending.lock().unwrap().clone()
+    }
+
     pub(super) fn update(&self, worker: &Orchestrator, plan: Option<Plan>) {
+        *self.item_pending.lock().unwrap() = worker.pending.values().cloned().collect();
+        self.initial_remote.store(
+            worker.initial_sync.phase == super::initial_sync::Phase::Remote,
+            Ordering::Release,
+        );
         let mut conflicts = 0;
         let mut failures = 0;
         let mut intervention = false;

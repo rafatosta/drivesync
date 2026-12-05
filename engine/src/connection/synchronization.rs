@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use std::{os::unix::ffi::OsStrExt, path::PathBuf};
 
 pub(super) struct Session {
-    detectors: Arc<Detectors>,
+    pub(super) detectors: Arc<Detectors>,
     views: Arc<super::views::Views>,
     pub(super) orchestrator: Arc<OrchestratorHandle>,
     sources: Option<crate::detectors::sources::SourceTasks>,

@@ -144,9 +144,9 @@ erase a violation already recorded.
 
 | Suite | Tests | Purpose |
 | --- | ---: | --- |
-| Regular | 76 | Essential functional and infrastructure regressions |
-| Extended | 35 | Broader recovery, monitoring and concurrent scenarios |
-| Complete | 111 | Disjoint union of regular and extended |
+| Regular | 78 | Essential functional and infrastructure regressions |
+| Extended | 41 | Broader recovery, monitoring and concurrent scenarios |
+| Complete | 119 | Disjoint union of regular and extended |
 | Known issues | 1 | Ignored reproductions, excluded from passing suites |
 | Python helper tests | 23 | Classification, outcomes and process supervision |
 
@@ -438,3 +438,10 @@ is relaxed or corrected here.
   benchmarks are deliberately deferred. `scripts/engine-harness-validation.py` retains optional
   bounded repeated/load campaign support; it is not a routine acceptance requirement. The next
   project priority is functional Engine investigation using real-use findings and these reproductions.
+
+Initial synchronization regressions hold download responses while applying independent local
+creations, parent renames, moves into new local ancestors, destination collisions and parent
+trash. The obsolete response stays held until reanalysis has progressed; its later release must
+not recreate paths, overwrite user content, duplicate remote identities or delete unseen data.
+The per-item contract is checked against real Inventory conflicts, unaffected files, folder
+aggregation, account isolation and running effects. Queries must not initiate provider requests.

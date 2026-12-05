@@ -29,3 +29,7 @@ pub use models::*;
 mod projection;
 mod semantics;
 pub(crate) use projection::project_root;
+
+mod items;
+pub(crate) use items::{aggregate_folders, project_items};
+pub use items::{ItemCatalog, ItemReason, ItemState, ItemView};
