@@ -54,4 +54,3 @@ modules:
           - target
           - _build
           - .flatpak-builder
-          - .git

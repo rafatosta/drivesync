@@ -8,6 +8,10 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 
+# Directory-source builds need Git metadata to embed the source revision.
+for manifest in (root / 'flatpak').glob('com.rtosta.DriveSync*.yml'):
+    assert '          - .git' not in manifest.read_text().splitlines(), manifest
+
 
 def run(args, cwd, **kwargs):
     return subprocess.run(args, cwd=cwd, check=True, capture_output=True,
