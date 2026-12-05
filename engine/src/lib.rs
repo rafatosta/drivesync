@@ -11,6 +11,7 @@ mod inventory;
 pub mod models;
 #[allow(dead_code)] // Some operation and recovery policies are still deliberately unsupported.
 mod orchestrator;
+pub mod placeholder;
 mod projections;
 pub mod providers;
 pub use models::{AccountId, ProviderId, Timestamp};
