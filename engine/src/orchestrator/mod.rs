@@ -1723,11 +1723,14 @@ impl Orchestrator {
                 }
                 self.local_refresh.notify_one();
                 self.remote_refresh.notify_one();
-                let kind = if result
-                    .error
-                    .as_ref()
-                    .is_some_and(|e| e.code == "ObservationInvalidated")
-                {
+                // Only a proven non-applied cancellation is an ordinary refresh wait.
+                // A staged or otherwise uncertain effect still requires recovery attention.
+                let invalidated = result.status == OperationResultStatus::Failed
+                    && result
+                        .error
+                        .as_ref()
+                        .is_some_and(|error| error.code == "ObservationInvalidated");
+                let kind = if invalidated {
                     SynchronizationIssueKind::DeferredFor(SynchronizationWait::FreshObservations)
                 } else if public_operation.trash.is_some() {
                     match kind {
@@ -1739,10 +1742,6 @@ impl Orchestrator {
                 } else {
                     kind
                 };
-                let invalidated = result
-                    .error
-                    .as_ref()
-                    .is_some_and(|error| error.code == "ObservationInvalidated");
                 if invalidated {
                     self.retries.resolved(&item);
                 }
