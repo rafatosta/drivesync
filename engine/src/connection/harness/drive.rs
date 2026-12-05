@@ -113,6 +113,8 @@ pub(crate) struct Logged {
     pub started_causal: u64,
     /// Provider change-feed revision observed by a successful changes request.
     pub observed_revision: Option<u64>,
+    /// Synthetic numeric cursor only; arbitrary provider query values stay redacted.
+    pub requested_cursor: Option<u64>,
     pub at_ms: u128,
     pub subject: Option<String>,
     pub endpoint: Endpoint,
@@ -580,6 +582,9 @@ impl DriveSim {
             seq,
             started_causal: result.started_causal,
             observed_revision: result.observed_revision,
+            requested_cursor: (result.endpoint == Endpoint::Changes)
+                .then(|| request.param("pageToken").and_then(|v| v.parse().ok()))
+                .flatten(),
             at_ms,
             subject: result.subject,
             endpoint: result.endpoint,

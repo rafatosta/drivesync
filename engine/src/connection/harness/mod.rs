@@ -1468,3 +1468,94 @@ async fn callback(begin: &BeginGoogleSignInResult, subject: &str) {
 
 #[allow(dead_code)]
 fn _state(_: SynchronizationState, _: &Entry) {}
+
+/// The cursor contract uses DriveSim routing rather than a global FIFO of HTTP replies:
+/// metadata verification and independent source polling have no shared request order.
+pub(super) async fn download_cursor_contract() {
+    let bytes = "download fixture";
+    let mut h = Scenario::new("download-cursor-contract")
+        .account("a", Seed::new().remote_file("file", bytes.as_bytes()))
+        .prepare()
+        .await;
+    let account = h.acct("a").account.id.clone();
+    let initial = h.remote("a").revision() + 1;
+    h.start("a", Mode::Plain).await;
+    let worker = h.engine.inner.synchronizations.lock().await[&account]
+        .orchestrator
+        .clone();
+    let mut updates = worker.subscribe_snapshots();
+    let confirmed = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        let mut snapshot = updates.latest();
+        loop {
+            if snapshot.queued_commands == Some(0)
+                && snapshot
+                    .audit
+                    .as_ref()
+                    .is_some_and(|proof| proof.audit.initial_complete)
+            {
+                break snapshot;
+            }
+            snapshot = updates.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("positive audit was not consolidated");
+    assert_eq!(confirmed.audit.as_ref().unwrap().audit.converged_items, 1);
+    let mut views = h.engine.subscribe_synchronization_view();
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        while views.current().state.convergence != crate::sync_view::Convergence::Confirmed {
+            views.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("consumer did not receive the audited horizon");
+    assert_eq!(
+        views.current().accounts[&account]
+            .root
+            .as_ref()
+            .unwrap()
+            .audit
+            .as_ref()
+            .unwrap()
+            .converged_items,
+        1
+    );
+    let mut stale = (*worker.snapshot()).clone();
+    stale.horizon += 1;
+    let stale_view = crate::sync_view::project_root(&stale, None);
+    assert_eq!(
+        stale_view.state.convergence,
+        crate::sync_view::Convergence::Stale
+    );
+    let proof = stale_view.audit.unwrap();
+    assert!(proof.complete && !proof.current);
+    stale.audit_running = true;
+    assert_eq!(
+        crate::sync_view::project_root(&stale, None)
+            .state
+            .convergence,
+        crate::sync_view::Convergence::Checking
+    );
+    // Observe a genuine changes poll; a repeated capture can satisfy an audit before
+    // the next provider request. Polling must retain the original cursor.
+    h.observe_autonomous_cycles("a", 1).await;
+    h.engine
+        .stop_synchronization(account.clone())
+        .await
+        .unwrap();
+
+    let requests = h.sim.log();
+    assert!(
+        confirmed
+            .audit
+            .as_ref()
+            .is_some_and(|proof| proof.audit.converged_items == 1),
+        "{requests:?}"
+    );
+    assert_eq!(h.local("a").read("file"), bytes.as_bytes());
+    assert_eq!(h.requests("a", Endpoint::StartToken), 1);
+    assert!(requests
+        .iter()
+        .any(|r| r.endpoint == Endpoint::Changes && r.requested_cursor == Some(initial)));
+    h.finish().await;
+}
