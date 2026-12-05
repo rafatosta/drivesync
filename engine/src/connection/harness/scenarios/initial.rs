@@ -1,5 +1,6 @@
 //! Initial synchronization scenarios.
 use super::{super::*, bytes};
+use crate::conflicts::{ConflictChoice, ResolveConflictRequest};
 
 const CHUNK: usize = 256 * 1024;
 
@@ -138,5 +139,229 @@ async fn equivalent_files_on_both_sides_are_associated_only_when_authorized_suit
         "association must not transfer equivalent files"
     );
     assert_eq!(h.remote("a").tree(&h.remote_root("a")).len(), 1);
+    h.finish().await;
+}
+
+/// An unrelated creation is deferred; it cannot cancel an existing remote transfer.
+#[tokio::test]
+async fn initial_remote_pass_defers_independent_local_work_suite_extended() {
+    let mut h = Scenario::new("initial-remote-priority")
+        .account("a", Seed::new().remote_file("remote.bin", b"remote"))
+        .prepare()
+        .await;
+    let gate = Gate::new();
+    h.inject("a", Endpoint::Download, Fault::Hold(gate.clone()), Some(1));
+    h.start("a", Mode::Plain).await;
+    h.wait_gate(&gate).await;
+    h.local("a").write("independent.txt", b"local");
+    h.observe_cycles("a", 3).await;
+    assert!(!h.remote_has("a", "independent.txt"));
+    assert!(!h.local("a").exists("remote.bin"));
+    assert_eq!(gate.arrivals(), 1);
+    gate.release();
+    h.converge("a").await;
+    assert_eq!(h.local("a").read("remote.bin"), b"remote");
+    assert!(h.remote_has("a", "independent.txt"));
+    h.finish().await;
+}
+
+/// The old GET stays held until the renamed tree has converged. Releasing it afterward
+/// must not recreate the old path or duplicate any remote identity.
+#[tokio::test]
+async fn initial_download_replans_a_renamed_parent_before_old_response_suite_extended() {
+    let mut h = Scenario::new("initial-parent-rename")
+        .account(
+            "a",
+            Seed::new().remote_file("original/file.bin", b"payload"),
+        )
+        .prepare()
+        .await;
+    let parent = h.remote_id("a", "original");
+    let child = h.remote_id("a", "original/file.bin");
+    let gate = Gate::new();
+    h.inject("a", Endpoint::Download, Fault::Hold(gate.clone()), Some(1));
+    h.start("a", Mode::Plain).await;
+    h.wait_gate(&gate).await;
+    assert!(h.local("a").exists("original"));
+    // More unrelated entries than the functional queue can hold must not stall collection.
+    for n in 0..40 {
+        h.local("a")
+            .write(&format!("independent-{n}.txt"), b"local");
+    }
+    h.wait_until(
+        "the local source observes the larger scope while GET is held",
+        |h| {
+            h.status("a")
+                .and_then(|s| s.work.local)
+                .is_some_and(|s| s.items >= 41)
+        },
+    )
+    .await;
+    h.local("a").rename("original", "renamed");
+    h.converge("a").await;
+    assert!(!gate.is_released());
+    assert_eq!(h.local("a").read("renamed/file.bin"), b"payload");
+    assert_eq!(h.remote_id("a", "renamed"), parent);
+    assert_eq!(h.remote_id("a", "renamed/file.bin"), child);
+    gate.release();
+    h.observe_cycles("a", 2).await;
+    h.converge("a").await;
+    assert!(!h.local("a").exists("original"));
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn initial_download_follows_a_move_into_a_new_local_parent_suite_extended() {
+    let mut h = Scenario::new("initial-parent-move")
+        .account("a", Seed::new().remote_file("source/file.bin", b"payload"))
+        .prepare()
+        .await;
+    let parent = h.remote_id("a", "source");
+    let child = h.remote_id("a", "source/file.bin");
+    let gate = Gate::new();
+    h.inject("a", Endpoint::Download, Fault::Hold(gate.clone()), Some(1));
+    h.start("a", Mode::Plain).await;
+    h.wait_gate(&gate).await;
+    h.local("a").rename("source", "new/source");
+    h.converge("a").await;
+    assert_eq!(h.local("a").read("new/source/file.bin"), b"payload");
+    assert_eq!(h.remote_id("a", "new/source"), parent);
+    assert_eq!(h.remote_id("a", "new/source/file.bin"), child);
+    gate.release();
+    h.observe_cycles("a", 2).await;
+    h.converge("a").await;
+    assert!(!h.local("a").exists("source"));
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn initial_download_never_overwrites_a_new_local_occupant_suite_extended() {
+    let mut h = Scenario::new("initial-local-occupant")
+        .account("a", Seed::new().remote_file("file.bin", b"remote"))
+        .prepare()
+        .await;
+    let remote = h.remote_id("a", "file.bin");
+    let gate = Gate::new();
+    h.inject("a", Endpoint::Download, Fault::Hold(gate.clone()), Some(1));
+    h.start("a", Mode::Plain).await;
+    h.wait_gate(&gate).await;
+    h.local("a").write("file.bin", b"user edit");
+    h.wait_until(
+        "a persisted conflict before releasing obsolete media",
+        |h| !h.unresolved_conflicts("a").is_empty(),
+    )
+    .await;
+    assert_eq!(h.local("a").read("file.bin"), b"user edit");
+    assert_eq!(h.remote("a").read(&remote), b"remote");
+    gate.release();
+    h.observe_cycles("a", 2).await;
+    assert_eq!(h.local("a").read("file.bin"), b"user edit");
+    assert_eq!(h.remote("a").read(&remote), b"remote");
+    assert!(!h.converged("a"));
+    let persisted = h
+        .inventory("a")
+        .into_iter()
+        .find(|s| {
+            s.identity
+                .remote_id
+                .as_ref()
+                .is_some_and(|id| id.0 == remote)
+        })
+        .unwrap();
+    assert_eq!(
+        persisted.baseline.state,
+        crate::inventory::models::BaselineState::NeverSynced,
+        "a collision cannot establish a synchronized baseline"
+    );
+    assert!(persisted.prior_conflict.is_some_and(|c| !c.resolved));
+    h.restart_engine().await;
+    h.wait_until("the collision remains visible after restart", |h| {
+        !h.unresolved_conflicts("a").is_empty()
+    })
+    .await;
+    assert_eq!(h.local("a").read("file.bin"), b"user edit");
+    assert_eq!(h.remote("a").read(&remote), b"remote");
+    let account = h.acct("a").account.id.clone();
+    let conflict = h
+        .engine
+        .list_conflicts(account.clone())
+        .await
+        .unwrap()
+        .into_iter()
+        .next()
+        .unwrap();
+    h.engine
+        .resolve_conflict(ResolveConflictRequest {
+            account_id: account,
+            conflict_id: conflict.id,
+            expected_revision: conflict.revision,
+            choice: ConflictChoice::KeepLocal,
+        })
+        .await
+        .unwrap();
+    h.converge("a").await;
+    assert_eq!(h.remote("a").read(&remote), b"user edit");
+    assert_eq!(h.remote_id("a", "file.bin"), remote);
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn initial_parent_trash_preserves_unseen_children_and_releases_independent_work_suite_extended(
+) {
+    super::super::run_isolated_trash_test(concat!(module_path!(), "::initial_parent_trash_preserves_unseen_children_and_releases_independent_work_suite_extended"), async {
+        let mut h = Scenario::new("initial-parent-trash")
+            .account("a", Seed::new().remote_file("folder/unseen.bin", b"remote"))
+            .prepare().await;
+        let folder = h.remote_id("a", "folder");
+        let child = h.remote_id("a", "folder/unseen.bin");
+        let gate = Gate::new();
+        h.inject("a", Endpoint::Download, Fault::Hold(gate.clone()), Some(1));
+        h.start("a", Mode::TrashPropagation).await;
+        h.wait_gate(&gate).await;
+        h.local("a").trash("folder");
+        h.local("a").write("independent.txt", b"local");
+        h.wait_until("unsafe tree removal attention and independent local progress", |h| {
+            h.blocker("a") == Some(crate::SynchronizationIssueKind::TrashRefused)
+                && h.remote_has("a", "independent.txt")
+        }).await;
+        assert!(!h.remote("a").is_trashed(&folder));
+        assert!(!h.remote("a").is_trashed(&child));
+        assert!(!h.local("a").exists("folder"));
+        gate.release();
+        h.observe_cycles("a", 2).await;
+        assert!(!h.local("a").exists("folder"));
+        assert_eq!(h.remote("a").read(&child), b"remote");
+        assert!(!h.converged("a"));
+        h.finish().await;
+    }).await;
+}
+
+/// A definitive refusal is attention, not an endless first-pass barrier for unrelated work.
+#[tokio::test]
+async fn initial_download_refusal_releases_independent_uploads_suite_extended() {
+    let mut h = Scenario::new("initial-download-refusal")
+        .account(
+            "a",
+            Seed::new()
+                .remote_file("remote.bin", b"remote")
+                .local_file("local.txt", b"local"),
+        )
+        .prepare()
+        .await;
+    h.inject("a", Endpoint::Download, Fault::Status(403), None);
+    h.start("a", Mode::Plain).await;
+    h.wait_until("local progress despite a refused download", |h| {
+        h.remote_has("a", "local.txt")
+    })
+    .await;
+    assert!(!h.local("a").exists("remote.bin"));
+    assert_eq!(
+        h.remote("a").read(&h.remote_id("a", "remote.bin")),
+        b"remote"
+    );
+    assert!(!h.converged("a"));
+    h.clear_faults();
+    h.restart_engine().await;
+    h.converge("a").await;
     h.finish().await;
 }

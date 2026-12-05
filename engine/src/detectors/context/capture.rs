@@ -198,8 +198,40 @@ impl Context {
         *trace
             .wait(Resource::Context, || self.cache.lock())
             .map_err(|_| ContextError::InvalidCapture)? = cache::Cache::default();
+        let files = self.assemble(&captures, &snapshots, trace)?;
+        captures.consolidated = (captures.local.is_some() && captures.remote.is_some())
+            .then(|| (snapshots, files.clone()));
+        Ok(files)
+    }
+
+    /// Read-only projection input. No collection, audit, dispatch or baseline write occurs.
+    pub(crate) fn current_files(&self) -> Result<(u64, bool, Vec<File>), ContextError> {
+        let _round = self
+            .rounds
+            .lock()
+            .map_err(|_| ContextError::InvalidCapture)?;
+        let before = self.snapshots_with(Trace::default())?;
+        let captures = self
+            .captures
+            .lock()
+            .map_err(|_| ContextError::InvalidCapture)?;
+        let files = self.assemble(&captures, &before, Trace::default())?;
+        let stable = before == self.snapshots_with(Trace::default())?;
+        Ok((
+            self.horizon.load(std::sync::atomic::Ordering::SeqCst),
+            stable,
+            files,
+        ))
+    }
+
+    fn assemble(
+        &self,
+        captures: &Captures,
+        snapshots: &[InventorySnapshot],
+        trace: Trace<'_>,
+    ) -> Result<Vec<File>, ContextError> {
         let observations = captures.observations(trace);
-        let view = View::new(&captures, &snapshots, &self.config.remote_root_id, trace);
+        let view = View::new(captures, snapshots, &self.config.remote_root_id, trace);
         let queries = std::cell::Cell::new(0);
         let building = trace.count_lookups(&queries);
         let mut batch = building.batch(Work::Build, observations.len());
@@ -227,7 +259,7 @@ impl Context {
         deduplicating.finish();
         // Reopened Inventory records are revisited even when neither capture lists them.
         let mut revisiting = trace.batch(Work::InventoryRecords, snapshots.len());
-        for snapshot in &snapshots {
+        for snapshot in snapshots {
             revisiting.advance();
             if snapshot
                 .identity
@@ -282,8 +314,6 @@ impl Context {
                 file.identity.item_id.is_none(),
             )
         });
-        captures.consolidated = (captures.local.is_some() && captures.remote.is_some())
-            .then(|| (snapshots, files.clone()));
         Ok(files)
     }
 
@@ -529,8 +559,9 @@ impl Context {
             let path = file.local.path.as_ref();
             let id = file.identity.remote_id.as_ref();
             Evidence::Known(!view.local.keys().any(|p| path.is_some_and(|root| p != root && p.starts_with(root)))
-                && !view.remote.values().any(|r| matches!(&r.parents, Evidence::Known(parents) if id.is_some_and(|id| parents.contains(id))))
-                && !view.snapshots.iter().any(|s| s.identity.item_id != file.identity.item_id && (
+                && !view.remote.iter().any(|(child_id, r)| matches!(&r.parents, Evidence::Known(parents) if id.is_some_and(|id| parents.contains(id)))
+                    && !view.snapshots.iter().any(|s| s.identity.remote_id.as_ref() == Some(child_id) && view.retired_tombstone(s)))
+                && !view.snapshots.iter().any(|s| s.identity.item_id != file.identity.item_id && !view.retired_tombstone(s) && (
                     s.local_path.as_ref().is_some_and(|p| path.is_some_and(|root| p != root && p.starts_with(root)))
                     || s.baseline.remote.as_ref().is_some_and(|r| matches!(&r.parents, Evidence::Known(parents) if id.is_some_and(|id| parents.contains(id)))))))
         } else {
@@ -671,6 +702,36 @@ struct View<'a> {
     remote_complete: bool,
 }
 impl<'a> View<'a> {
+    /// History is not an active descendant only when both complete captures still prove
+    /// its confirmed trash baseline. Unknown effects, conflicts, restored identities and
+    /// reused paths remain blockers. Mere absence or tombstone age is never sufficient.
+    fn retired_tombstone(&self, snapshot: &InventorySnapshot) -> bool {
+        if !self.local_complete || !self.remote_complete || !snapshot.confirmed_trash_tombstone() {
+            return false;
+        }
+        let (Some(local), Some(remote), Some(id)) = (
+            &snapshot.baseline.local,
+            &snapshot.baseline.remote,
+            &snapshot.identity.remote_id,
+        ) else {
+            return false;
+        };
+        local.state == FileState::Absent
+            && remote.state == FileState::Absent
+            && remote.trashed == Evidence::Known(true)
+            && snapshot
+                .local_path
+                .as_ref()
+                .is_some_and(|p| !self.local.contains_key(p))
+            && !self
+                .local
+                .values()
+                .any(|l| l.identity == snapshot.identity.local_identity)
+            && self.remote.get(id).is_some_and(|r| {
+                crate::conflicts::remote_matches(remote, &remote_state((*r).clone()))
+            })
+    }
+
     fn locate(
         &self,
         identity: &Evidence<crate::models::LocalIdentity>,

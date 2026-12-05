@@ -1,4 +1,4 @@
-//! Reconcile durable intents through current facts; initial uploads may replace expired sessions under the same reserved identity.
+//! Reconcile durable intents; initial uploads retain reserved identity across expired or unrecorded sessions.
 use super::*;
 use crate::synchronization::SynchronizationItem;
 

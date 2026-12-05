@@ -1,5 +1,6 @@
 //! Application account connection lifecycle, independent of GTK.
 mod conflicts;
+mod items;
 mod models;
 pub(crate) mod remote_folders;
 mod scope;

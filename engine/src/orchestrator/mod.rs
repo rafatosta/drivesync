@@ -2,6 +2,8 @@
 mod analyzer;
 mod audit;
 pub(crate) mod consolidation;
+mod initial_sync;
+pub(crate) mod observations;
 use consolidation::{Consolidator, Coordinator, OperationCounts, Phase, Plan, Snapshots};
 
 mod models;
@@ -62,6 +64,7 @@ pub(crate) struct OrchestratorHandle {
     status: watch::Receiver<SynchronizationStatus>,
     snapshots: Snapshots,
     pub(crate) coordinator: Arc<Coordinator>,
+    pub(crate) observations: Arc<observations::Observations>,
     #[cfg(test)]
     analyzer_activities: AnalyzerInbox,
     detector_activities: ActivityInbox,
@@ -137,6 +140,7 @@ impl OrchestratorHandle {
     pub(crate) fn status(&self) -> SynchronizationStatus {
         self.status.borrow().clone()
     }
+    #[cfg(test)]
     pub(crate) fn subscribe_snapshots(&self) -> Snapshots {
         self.snapshots.clone()
     }
@@ -246,6 +250,7 @@ pub(crate) fn open(
         )
         .map_err(|_| SynchronizationErrorKind::InventoryUnavailable)?,
     );
+    let initial_sync = initial_sync::InitialSync::open(inventory.clone(), &config)?;
     let operator = operations::DefaultOperatorFactory::new(accounts, inventory, client)
         .create(OperatorConfig {
             expected_root_identity: config.expected_root_identity.clone(),
@@ -268,6 +273,7 @@ pub(crate) fn open(
         ownership,
         QUEUE_CAPACITY,
         Some(writer),
+        initial_sync,
         ActivityChannels {
             detectors: detector_activities,
             inventory: inventory_activities,
@@ -295,6 +301,7 @@ fn start(
         ownership,
         capacity,
         None,
+        initial_sync::InitialSync::default(),
         ActivityChannels {
             detectors: inbox,
             inventory,
@@ -307,6 +314,7 @@ fn start_guarded(
     ownership: Arc<RwLock<()>>,
     capacity: usize,
     writer: Option<Arc<dyn Send + Sync>>,
+    initial_sync: initial_sync::InitialSync,
     activity_channels: ActivityChannels,
 ) -> OrchestratorHandle {
     let ActivityChannels {
@@ -323,6 +331,7 @@ fn start_guarded(
     let (finished, finished_rx) = watch::channel(false);
     let (files, files_rx) = mpsc::channel(capacity);
     let coordinator = Coordinator::new(&config);
+    let observations = Arc::new(observations::Observations::default());
     let capture_epoch = coordinator.epoch.clone();
     let local_refresh = Arc::new(tokio::sync::Notify::new());
     let remote_refresh = Arc::new(tokio::sync::Notify::new());
@@ -343,6 +352,8 @@ fn start_guarded(
     );
     let admission = Arc::new(tokio::sync::Mutex::new(()));
     let mut worker = Orchestrator {
+        initial_sync,
+        observations: observations.clone(),
         admission: admission.clone(),
         audits: Default::default(),
         coordinator: coordinator.clone(),
@@ -389,6 +400,7 @@ fn start_guarded(
         status: status_rx,
         snapshots,
         coordinator,
+        observations,
         #[cfg(test)]
         analyzer_activities,
         detector_activities,
@@ -412,6 +424,8 @@ enum Command {
     RoundCompleted(pending::CompletedRound),
 }
 struct Orchestrator {
+    observations: Arc<observations::Observations>,
+    initial_sync: initial_sync::InitialSync,
     admission: Arc<tokio::sync::Mutex<()>>,
     audits: audit::Audits,
     coordinator: Arc<Coordinator>,
@@ -473,6 +487,7 @@ impl Orchestrator {
                     let requested = requests.iter().map(|(time, _)| *time).max()
                         .unwrap_or_else(std::time::Instant::now);
                     let result = self.run_audit(requested).await;
+                    if !self.coordinator.publish_boundary().await { break; }
                     for (_, reply) in requests { let _ = reply.send(result.clone()); }
                     continue;
                 },
@@ -505,13 +520,21 @@ impl Orchestrator {
                     self.audits.requests.push((requested, reply));
                 }
                 Command::File(file, correlation) => {
-                    self.process_correlated(*file, correlation).await;
+                    let input = (*file).clone();
+                    let result = self.process_correlated(*file, correlation).await;
+                    self.initial_sync.assessed(
+                        &input,
+                        &result,
+                        self.capture_epoch.load(std::sync::atomic::Ordering::SeqCst),
+                        &self.blockers,
+                    );
                 }
                 Command::Capture(source, epoch) => {
                     let _update = self.coordinator.begin(Phase::SourceUpdate, None);
                     self.record_capture(source, epoch);
                 }
                 Command::RoundCompleted(round) => {
+                    self.initial_sync.seal(round.source, round.epoch.is_some());
                     self.reconciliation.complete(round);
                     self.reconcile_pending();
                     self.settle();
@@ -554,7 +577,11 @@ impl Orchestrator {
                     self.settle();
                 }
             }
+            self.advance_initial_sync();
             self.coordinator.update(self, None);
+            if !self.coordinator.publish_boundary().await {
+                break;
+            }
         }
         files.close();
         self.audits.requests.clear();
@@ -640,6 +667,64 @@ impl Orchestrator {
             }
         }
     }
+    fn advance_initial_sync(&mut self) {
+        let epoch = self.capture_epoch.load(std::sync::atomic::Ordering::SeqCst);
+        if !self.reconciliation.current(epoch) {
+            return;
+        }
+        self.initial_sync.observed(epoch);
+        if !self.initial_sync.ready() {
+            return;
+        }
+        let next = epoch + 1;
+        match self.initial_sync.complete(next) {
+            Ok(deferred) => {
+                if self.initial_sync.persistence_failed {
+                    let scope = key(&SynchronizationItem {
+                        item_id: None,
+                        remote_id: None,
+                        local_path: None,
+                        display_name: None,
+                    });
+                    self.pending.remove(&scope);
+                    self.blockers.remove(&scope);
+                    self.initial_sync.persistence_failed = false;
+                }
+                for item in deferred {
+                    if self
+                        .pending
+                        .get(&item)
+                        .is_some_and(|p| p.issue.kind == SynchronizationIssueKind::Deferred)
+                    {
+                        self.pending.remove(&item);
+                        self.blockers.remove(&item);
+                    }
+                }
+                let next = self
+                    .capture_epoch
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                    + 1;
+                self.initial_sync.phase = initial_sync::Phase::Reconcile(next);
+                self.wait_for_refresh(next);
+                self.local_refresh.notify_one();
+                self.remote_refresh.notify_one();
+                self.settle();
+            }
+            Err(()) => {
+                self.initial_sync.persistence_failed = true;
+                self.block(
+                    SynchronizationItem {
+                        item_id: None,
+                        remote_id: None,
+                        local_path: None,
+                        display_name: None,
+                    },
+                    issue(SynchronizationIssueKind::OperationFailed, true),
+                );
+            }
+        }
+    }
+
     fn reconcile_pending(&mut self) {
         if self.recovery_failed
             || self.blockers.values().any(|(_, issue)| {
@@ -1013,6 +1098,13 @@ impl Orchestrator {
             self.settle();
             return outcome;
         }
+        if !self.initial_sync.admit(&file, &item) {
+            self.block(item, issue(SynchronizationIssueKind::Deferred, true));
+            outcome.decision = DecisionStatus::Defer;
+            drop(admission);
+            self.settle();
+            return outcome;
+        }
         if self.recovery_failed
             || self.blockers.values().any(|(blocked, issue)| {
                 same_item(blocked, &item)
@@ -1153,6 +1245,9 @@ impl Orchestrator {
             let coordination = self
                 .coordinator
                 .begin(Phase::ConflictPersistence, correlation.clone());
+            if !self.coordinator.publish_boundary().await {
+                return outcome;
+            }
             let result = self
                 .operation_activities
                 .observe_with_context(
@@ -1185,59 +1280,58 @@ impl Orchestrator {
                 DecisionStatus::Unsupported => Some(SynchronizationIssueKind::Unsupported(
                     file.environment.projection_issue,
                 )),
-                _ => Some(
-                    if decision
-                        .validation
-                        .checks
-                        .iter()
-                        .any(|check| check.code == "operation.pending")
-                    {
-                        if file.pending_operations.iter().any(|op| {
-                            op.state == crate::inventory::models::OperationState::AppliedUnconfirmed
-                                && matches!(
-                                    op.action,
-                                    OperationAction::RemoveLocal | OperationAction::TrashRemote
-                                )
-                        }) {
-                            SynchronizationIssueKind::TrashRecoveryRequired
-                        } else {
-                            SynchronizationIssueKind::RecoveryRequired
-                        }
+                _ => Some(if decision.trash_tree_blocked() {
+                    SynchronizationIssueKind::TrashRefused
+                } else if decision
+                    .validation
+                    .checks
+                    .iter()
+                    .any(|check| check.code == "operation.pending")
+                {
+                    if file.pending_operations.iter().any(|op| {
+                        op.state == crate::inventory::models::OperationState::AppliedUnconfirmed
+                            && matches!(
+                                op.action,
+                                OperationAction::RemoveLocal | OperationAction::TrashRemote
+                            )
+                    }) {
+                        SynchronizationIssueKind::TrashRecoveryRequired
                     } else {
-                        let waits_for = |code| {
-                            decision
-                                .validation
-                                .checks
-                                .iter()
-                                .any(|check| check.code == code)
-                        };
-                        match (
-                            waits_for("observation.local_absence"),
-                            waits_for("observation.remote_absence"),
-                        ) {
-                            (true, true) => SynchronizationIssueKind::DeferredFor(
-                                SynchronizationWait::CompleteObservations,
-                            ),
-                            (true, false) => SynchronizationIssueKind::DeferredFor(
-                                SynchronizationWait::LocalObservation,
-                            ),
-                            (false, true) => SynchronizationIssueKind::DeferredFor(
-                                SynchronizationWait::RemoteObservation,
-                            ),
-                            _ if decision.changeset.status
-                                == analyzer::ComparisonStatus::Blocked
-                                && file.baseline.state
-                                    == crate::inventory::models::BaselineState::Synced =>
-                            {
-                                SynchronizationIssueKind::DeferredFor(item_verification(
-                                    &file,
-                                    &decision.changeset,
-                                ))
-                            }
-                            _ => SynchronizationIssueKind::Deferred,
+                        SynchronizationIssueKind::RecoveryRequired
+                    }
+                } else {
+                    let waits_for = |code| {
+                        decision
+                            .validation
+                            .checks
+                            .iter()
+                            .any(|check| check.code == code)
+                    };
+                    match (
+                        waits_for("observation.local_absence"),
+                        waits_for("observation.remote_absence"),
+                    ) {
+                        (true, true) => SynchronizationIssueKind::DeferredFor(
+                            SynchronizationWait::CompleteObservations,
+                        ),
+                        (true, false) => SynchronizationIssueKind::DeferredFor(
+                            SynchronizationWait::LocalObservation,
+                        ),
+                        (false, true) => SynchronizationIssueKind::DeferredFor(
+                            SynchronizationWait::RemoteObservation,
+                        ),
+                        _ if decision.changeset.status == analyzer::ComparisonStatus::Blocked
+                            && file.baseline.state
+                                == crate::inventory::models::BaselineState::Synced =>
+                        {
+                            SynchronizationIssueKind::DeferredFor(item_verification(
+                                &file,
+                                &decision.changeset,
+                            ))
                         }
-                    },
-                ),
+                        _ => SynchronizationIssueKind::Deferred,
+                    }
+                }),
             };
             if let Some(blocker) = blocker {
                 self.block(item.clone(), issue(blocker, false));
@@ -1513,6 +1607,9 @@ impl Orchestrator {
                         .collect(),
                 }),
             );
+            if !self.coordinator.publish_boundary().await {
+                break;
+            }
             let step = operation.step;
             let expected_id = execution_id.clone();
             let expected_item = operation.item_ref.clone();
@@ -1524,15 +1621,18 @@ impl Orchestrator {
                         parent: Some(execution.identity.clone()),
                         correlation: correlation.clone(),
                     },
-                    self.operator.execute(ExecuteOperationRequest {
-                        operation,
-                        execution_id,
-                        expected_revision: file.inventory_revision,
-                        identity: file.identity.clone(),
-                        local: file.local.clone(),
-                        remote: file.remote.clone(),
-                        completed_steps: completed.clone(),
-                    }),
+                    self.operator.execute_controlled(
+                        ExecuteOperationRequest {
+                            operation,
+                            execution_id,
+                            expected_revision: file.inventory_revision,
+                            identity: file.identity.clone(),
+                            local: file.local.clone(),
+                            remote: file.remote.clone(),
+                            completed_steps: completed.clone(),
+                        },
+                        self.observations.guard(&file),
+                    ),
                 )
                 .await;
             let confirmed = result.operation_id == expected_id
@@ -1623,7 +1723,16 @@ impl Orchestrator {
                 }
                 self.local_refresh.notify_one();
                 self.remote_refresh.notify_one();
-                let kind = if public_operation.trash.is_some() {
+                // Only a proven non-applied cancellation is an ordinary refresh wait.
+                // A staged or otherwise uncertain effect still requires recovery attention.
+                let invalidated = result.status == OperationResultStatus::Failed
+                    && result
+                        .error
+                        .as_ref()
+                        .is_some_and(|error| error.code == "ObservationInvalidated");
+                let kind = if invalidated {
+                    SynchronizationIssueKind::DeferredFor(SynchronizationWait::FreshObservations)
+                } else if public_operation.trash.is_some() {
                     match kind {
                         SynchronizationIssueKind::RecoveryRequired => {
                             SynchronizationIssueKind::TrashRecoveryRequired
@@ -1633,10 +1742,15 @@ impl Orchestrator {
                 } else {
                     kind
                 };
-                if matches!(
-                    result.status,
-                    OperationResultStatus::Failed | OperationResultStatus::Skipped
-                ) {
+                if invalidated {
+                    self.retries.resolved(&item);
+                }
+                if !invalidated
+                    && matches!(
+                        result.status,
+                        OperationResultStatus::Failed | OperationResultStatus::Skipped
+                    )
+                {
                     self.retries.failed(
                         &item,
                         &file,
@@ -1803,7 +1917,7 @@ fn key(item: &SynchronizationItem) -> SynchronizationItem {
     }
 }
 
-fn same_item(a: &SynchronizationItem, b: &SynchronizationItem) -> bool {
+pub(crate) fn same_item(a: &SynchronizationItem, b: &SynchronizationItem) -> bool {
     if let (Some(a), Some(b)) = (&a.item_id, &b.item_id) {
         return a == b;
     }

@@ -292,12 +292,14 @@ async fn held_old_remote_snapshot_interleaves_with_local_addition_and_remote_ren
     assert!(gate.is_released());
 
     h.converge_data("a").await;
-    h.observe_cycles("a", 2).await;
+    h.settle("a").await;
     assert_eq!(h.local("a").read("B/one.txt"), b"1");
     assert_eq!(h.local("a").read("B/two.txt"), b"2");
     assert_eq!(h.remote_id("a", "B/one.txt"), file_id);
     assert_eq!(h.remote("a").read(&h.remote_id("a", "B/two.txt")), b"2");
     assert_eq!(h.inventory("a").len(), h.local("a").tree().len());
+    h.converge("a").await;
+    assert!(h.stale_pending("a").is_none());
     h.finish().await;
 }
 
@@ -349,5 +351,61 @@ async fn a_local_edit_of_a_read_only_remote_file_is_kept_and_not_uploaded_suite_
         h.api_mutations("a").is_empty(),
         "no write may be attempted without permission"
     );
+    h.finish().await;
+}
+
+/// Force an anonymous pre-rename wait, then supersede its path and reuse that path for
+/// another identity. Neither a missing path nor its later reuse proves an old effect.
+#[tokio::test]
+async fn causal_rename_move_atomic_save_and_path_reuse_retire_only_obsolete_waits_suite_extended() {
+    let mut h = Scenario::new("f4-causal-path-reuse")
+        .account(
+            "a",
+            Seed::new().local_file("A/one.txt", b"one").local_dir("T"),
+        )
+        .launch(Mode::Plain)
+        .await;
+    h.converge("a").await;
+    let directory = h.remote_id("a", "A");
+    let original = h.remote_id("a", "A/one.txt");
+    let gate = Gate::new();
+    h.inject(
+        "a",
+        Endpoint::Changes,
+        Fault::HoldAfterApply(gate.clone()),
+        Some(1),
+    );
+    h.refresh("a").await;
+    h.wait_gate(&gate).await;
+    h.local("a").write_atomic("A/two.txt", b"two");
+    h.wait_until("anonymous old-path wait", |h| {
+        h.status("a").and_then(|s| s.pending).is_some_and(|p| {
+            p.item.item_id.is_none() && p.item.local_path.is_some_and(|p| p.ends_with("A/two.txt"))
+        })
+    })
+    .await;
+    h.remote("a").rename(&directory, "B");
+    h.remote("a").rename(&directory, "C");
+    h.remote("a").move_to(&directory, &h.remote_id("a", "T"));
+    gate.release();
+    h.converge_data("a").await;
+    h.settle("a").await;
+    h.converge("a").await;
+    assert!(h.stale_pending("a").is_none());
+    assert_eq!(h.remote_id("a", "T/C/one.txt"), original);
+    let two = h.remote_id("a", "T/C/two.txt");
+    h.local("a")
+        .write_atomic("T/C/two.txt", b"atomic replacement");
+    h.local("a").write("A/reused.txt", b"different identity");
+    h.restart_engine().await;
+    h.converge("a").await;
+    assert_eq!(h.remote_id("a", "T/C/two.txt"), two);
+    assert_ne!(h.remote_id("a", "A"), directory);
+    assert_eq!(h.local("a").read("T/C/two.txt"), b"atomic replacement");
+    assert_eq!(
+        h.remote("a").read(&h.remote_id("a", "A/reused.txt")),
+        b"different identity"
+    );
+    assert!(h.stale_pending("a").is_none());
     h.finish().await;
 }

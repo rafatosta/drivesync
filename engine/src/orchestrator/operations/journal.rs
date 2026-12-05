@@ -5,12 +5,19 @@ use std::sync::Mutex;
 /// Durable execution evidence; checkpoint failure must prevent dependent effects.
 pub(super) trait ExecutionJournal: Send + Sync {
     fn record(&self) -> RecoveryRecord;
+    fn check_current(&self) -> Result<(), OperatorError> {
+        Ok(())
+    }
+    fn observation_guard(&self) -> Option<&crate::orchestrator::observations::Guard> {
+        None
+    }
     fn checkpoint(&self, checkpoint: RecoveryCheckpoint) -> Result<(), OperatorError>;
 }
 pub(super) struct Journal {
     inventory: Arc<Inventory>,
     request: ExecuteOperationRequest,
     state: Mutex<(u64, RecoveryRecord)>,
+    guard: Option<crate::orchestrator::observations::Guard>,
 }
 impl Journal {
     pub(super) fn new(
@@ -23,13 +30,33 @@ impl Journal {
             inventory,
             request,
             state: Mutex::new((revision, record)),
+            guard: None,
         }
+    }
+    pub(super) fn controlled(
+        mut self,
+        guard: Option<crate::orchestrator::observations::Guard>,
+    ) -> Self {
+        self.guard = guard;
+        self
     }
     pub(super) fn revision(&self) -> Option<u64> {
         self.state.lock().ok().map(|state| state.0)
     }
 }
 impl ExecutionJournal for Journal {
+    fn check_current(&self) -> Result<(), OperatorError> {
+        if self.guard.as_ref().is_none_or(|g| g.current()) {
+            Ok(())
+        } else {
+            Err(OperatorError::new(
+                OperatorErrorKind::ObservationInvalidated,
+            ))
+        }
+    }
+    fn observation_guard(&self) -> Option<&crate::orchestrator::observations::Guard> {
+        self.guard.as_ref()
+    }
     fn record(&self) -> RecoveryRecord {
         self.state.lock().unwrap().1.clone()
     }

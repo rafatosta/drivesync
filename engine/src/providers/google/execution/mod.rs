@@ -489,9 +489,15 @@ impl GoogleOperator {
         ) {
             self.trash_guard(config, r, fs, session).await?;
         }
+        if let Some(journal) = journal {
+            journal.check_current()?;
+        }
         self.preserve_conflict(r, fs, session).await?;
         if let (Some(id), Some(journal)) = (&op.conflict_id, journal) {
             journal.checkpoint(RecoveryCheckpoint::ConflictArchive(id.clone()))?;
+        }
+        if let Some(journal) = journal {
+            journal.check_current()?;
         }
         let remote = match op.action {
             OperationAction::RegisterIdentity
@@ -918,38 +924,54 @@ impl GoogleOperator {
                     .as_ref()
                     .and_then(|s| s.parse::<u64>().ok())
                     .ok_or_else(filesystem::stale)?;
-                let mut stream = activity::request(
-                    Phase::DownloadHeaders,
-                    self.client.get_file_bytes(
-                        session,
-                        &FileId(op.remote_id.as_ref().unwrap().0.clone()),
-                        None,
-                    ),
-                )
-                .await
-                .map_err(read_error)?;
-                let mut temp = fs.temporary()?;
-                receive_verified(&mut stream.body, &mut temp, size, expected).await?;
-                let mut after = activity::waiting(
-                    Phase::ValidateVersion,
-                    Wait::Provider,
-                    self.snapshot_metadata(session, op.remote_id.as_ref().unwrap()),
-                )
-                .await?;
-                if after.file.version != snapshot.file.version
-                    || after.file.head_revision_id != snapshot.file.head_revision_id
-                    || after.file.size != snapshot.file.size
-                    || after.file.md5_checksum != snapshot.file.md5_checksum
-                    || after.file.trashed != Some(false)
-                    || after
-                        .file
-                        .sha256_checksum
-                        .as_deref()
-                        .is_some_and(|sha| !sha.eq_ignore_ascii_case(expected))
+                let read = async {
+                    let mut stream = activity::request(
+                        Phase::DownloadHeaders,
+                        self.client.get_file_bytes(
+                            session,
+                            &FileId(op.remote_id.as_ref().unwrap().0.clone()),
+                            None,
+                        ),
+                    )
+                    .await
+                    .map_err(read_error)?;
+                    let mut temp = fs.temporary()?;
+                    receive_verified(&mut stream.body, &mut temp, size, expected).await?;
+                    let mut after = activity::waiting(
+                        Phase::ValidateVersion,
+                        Wait::Provider,
+                        self.snapshot_metadata(session, op.remote_id.as_ref().unwrap()),
+                    )
+                    .await?;
+                    if after.file.version != snapshot.file.version
+                        || after.file.head_revision_id != snapshot.file.head_revision_id
+                        || after.file.size != snapshot.file.size
+                        || after.file.md5_checksum != snapshot.file.md5_checksum
+                        || after.file.trashed != Some(false)
+                        || after
+                            .file
+                            .sha256_checksum
+                            .as_deref()
+                            .is_some_and(|sha| !sha.eq_ignore_ascii_case(expected))
+                    {
+                        return Err(filesystem::stale());
+                    }
+                    after.file.sha256_checksum = Some(expected.to_owned());
+                    Ok::<_, OperatorError>((temp, after))
+                };
+                let (mut temp, after) = if let Some(guard) =
+                    journal.and_then(|j| j.observation_guard())
                 {
-                    return Err(filesystem::stale());
+                    tokio::select! { biased;
+                        _ = guard.invalidated() => return Err(OperatorError::new(OperatorErrorKind::ObservationInvalidated)),
+                        result = read => result?,
+                    }
+                } else {
+                    read.await?
+                };
+                if let Some(journal) = journal {
+                    journal.check_current()?;
                 }
-                after.file.sha256_checksum = Some(expected.to_owned());
                 local = Some(fs.install(r, &mut temp, journal)?);
                 after.file
             }

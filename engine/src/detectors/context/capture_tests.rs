@@ -1228,3 +1228,124 @@ fn unassociated_workspace_link_is_an_occupied_slot_not_duplicate_names() {
         .all(|file| file.environment.projection_issue
             == Some(crate::SynchronizationProjectionIssue::NameCollision)));
 }
+
+#[test]
+fn confirmed_trash_history_is_not_an_active_descendant() {
+    for case in [
+        "retired",
+        "reused-path",
+        "restored-remote",
+        "pending",
+        "conflict",
+    ] {
+        let (context, _directory) = context();
+        let folder = local("folder", 41, true);
+        let parent = remote("folder", "folder", "drive-root", true);
+        seed(&context, folder.clone(), parent.clone());
+        let mut child = local("folder/child", 42, false);
+        child.state = FileState::Absent;
+        let mut tombstone = remote("child", "child", "folder", false);
+        tombstone.state = FileState::Absent;
+        tombstone.trashed = Evidence::Known(true);
+        seed(&context, child, tombstone.clone());
+        if case == "pending" {
+            let rows = context.snapshots_with(Trace::default()).unwrap();
+            let row = rows
+                .iter()
+                .find(|s| s.identity.remote_id == Some(RemoteId("child".into())))
+                .unwrap();
+            assert!(row.confirmed_trash_tombstone());
+            for state in [
+                OperationState::Pending,
+                OperationState::Running,
+                OperationState::AppliedUnconfirmed,
+            ] {
+                let mut unresolved = row.clone();
+                unresolved.pending_operations[0].state = state;
+                assert!(!unresolved.confirmed_trash_tombstone());
+            }
+            let mut pending = row.pending_operations[0].clone();
+            pending.id = Id("unfinished-child".into());
+            pending.applied_effect = None;
+            pending.state = OperationState::Pending;
+            assert_eq!(
+                context
+                    .inventory
+                    .write(InventoryWrite {
+                        operation_id: pending.id.clone(),
+                        item_id: pending.item_id.clone(),
+                        identity: row.identity.clone(),
+                        expected_revision: Some(row.revision),
+                        recorded_at: crate::models::DateTime { unix_millis: 20 },
+                        effect: PersistedEffect::Pending(pending),
+                    })
+                    .status,
+                WriteStatus::Written
+            );
+        }
+        if case == "conflict" {
+            let rows = context.snapshots_with(Trace::default()).unwrap();
+            let row = rows
+                .iter()
+                .find(|s| s.identity.remote_id == Some(RemoteId("child".into())))
+                .unwrap();
+            assert_eq!(
+                context
+                    .inventory
+                    .write(InventoryWrite {
+                        operation_id: Id("conflict-child".into()),
+                        item_id: row.identity.item_id.clone().unwrap(),
+                        identity: row.identity.clone(),
+                        expected_revision: Some(row.revision),
+                        recorded_at: crate::models::DateTime { unix_millis: 20 },
+                        effect: PersistedEffect::ConflictUpdated(Some(ConflictState {
+                            id: Id("conflict-child".into()),
+                            item_id: row.identity.item_id.clone().unwrap(),
+                            reason: "unresolved evidence".into(),
+                            resolved: false,
+                            resolution: None,
+                            local: row.baseline.local.clone().unwrap(),
+                            remote: row.baseline.remote.clone().unwrap(),
+                            observed_revision: row.revision,
+                            updated_at: crate::models::DateTime { unix_millis: 20 },
+                        })),
+                    })
+                    .status,
+                WriteStatus::Written
+            );
+        }
+        let mut locals = vec![folder];
+        if case == "reused-path" {
+            locals.push(local("folder/child", 99, false));
+        }
+        context
+            .build_capture(round(
+                &context,
+                1,
+                ObservationCoverage::Complete,
+                CaptureEntries::Local(locals),
+            ))
+            .unwrap();
+        if case == "restored-remote" {
+            tombstone.state = FileState::Present;
+            tombstone.trashed = Evidence::Known(false);
+        }
+        let files = context
+            .build_capture(round(
+                &context,
+                1,
+                ObservationCoverage::Complete,
+                CaptureEntries::Remote(vec![parent, tombstone]),
+            ))
+            .unwrap();
+        let folder = files
+            .iter()
+            .find(|f| f.identity.remote_id == Some(RemoteId("folder".into())))
+            .unwrap();
+        assert_eq!(
+            folder.environment.trash_tree_safe,
+            Evidence::Known(case == "retired"),
+            "{case}"
+        );
+    }
+}

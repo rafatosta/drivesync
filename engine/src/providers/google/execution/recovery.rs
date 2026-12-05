@@ -360,6 +360,32 @@ impl GoogleOperator {
                         _ => {}
                     }
                 }
+                if record.command.action == OperationAction::Upload
+                    && record.transfer.is_none()
+                    && record.reserved_remote_id.is_some()
+                {
+                    // A 404 is absence OR lost access, never proof of NotApplied. It only
+                    // admits an initial-create continuation under the same reserved ID;
+                    // that identity, source checks and destination checks prevent duplicates
+                    // and overwrites even if an older unrecorded session still exists.
+                    let probe = activity::request(
+                        Phase::ReadMetadata,
+                        self.client.files_get_snapshot(
+                            session,
+                            &FileId(id.0.clone()),
+                            FileGetOptions {
+                                fields: Some(FieldMask("id".into())),
+                                supports_all_drives: Some(true),
+                                ..Default::default()
+                            },
+                        ),
+                    )
+                    .await;
+                    if matches!(probe, Err(error) if error.kind == GoogleApiError::NotFoundOrInaccessible)
+                    {
+                        return RecoveryAssessment::unknown(RecoveryIssue::TransferIncomplete);
+                    }
+                }
                 RecoveryAssessment::unknown(RecoveryIssue::RemoteInconclusive)
             }
             _ => RecoveryAssessment::unknown(RecoveryIssue::UnsupportedAction),

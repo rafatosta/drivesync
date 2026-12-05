@@ -331,10 +331,15 @@ impl Filesystem {
                     return Err(stale());
                 }
                 let observed = trash.observe(StdPath::new(&name))?;
+                let mut retained = expected.clone();
                 if observed.kind == Evidence::Known(FileKind::Directory) {
                     trash.require_empty(StdPath::new(&name))?;
+                    // Removing confirmed children changes directory mtime. Its retained
+                    // identity and verified emptiness, rather than historical mtime,
+                    // establish that this exact directory remains recoverable.
+                    retained.modified_at = observed.modified_at.clone();
                 }
-                if !same_retained_content(&observed, expected) {
+                if !same_retained_content(&observed, &retained) {
                     return Err(stale());
                 }
                 let mut info_name = name;

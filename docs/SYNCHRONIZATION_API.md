@@ -12,3 +12,21 @@ The Engine exposes immutable global and account-scoped synchronization views thr
 - Consumers render public evidence and route user actions through public Engine contracts; they do not infer destructive decisions.
 
 External desktop consumers use the versioned [D-Bus contract](DESKTOP_INTEGRATION.md).
+
+## Per-item health
+
+The Engine also offers a passive catalog of known items in a started account scope. It uses
+existing Context observations, Inventory evidence and current coordination, without scanning,
+requesting provider data or starting an audit. The catalog is a sample, not an event log.
+
+Items distinguish unverified evidence, waiting work, synchronization in progress, confirmed
+synchronization, conflicts and conditions requiring attention. The reason is separate from the
+compact state. A stopped session cannot issue a fresh synchronized claim. Missing sessions have
+no catalog; consumers must not interpret an absent entry as synchronized.
+
+Identity is scoped by account and root and remains independent of the current path. Folder
+metadata state is separate from the aggregate health of its known descendants. Per-item evidence
+can confirm an unaffected file while another file blocks account convergence. A successful
+transfer or an empty recent activity list alone never confirms an item.
+
+This Rust API is additive. The D-Bus protocol and desktop extensions are unchanged.

@@ -53,7 +53,7 @@ impl GoogleOperator {
             self.client.files_list(
                 session,
                 FileListOptions {
-                    q: Some(format!("'{escaped}' in parents")),
+                    q: Some(format!("'{escaped}' in parents and trashed = false")),
                     fields: Some(FieldMask("files(id),nextPageToken,incompleteSearch".into())),
                     page_size: Some(1),
                     supports_all_drives: Some(true),
@@ -241,7 +241,13 @@ mod tests {
                 .lock()
                 .unwrap()
                 .iter()
-                .all(|r| r.starts_with("GET ") && !r.contains("trashed%20%3D%20false")));
+                .all(|r| r.starts_with("GET ") && {
+                    let target = r.split_whitespace().nth(1).unwrap();
+                    let url = reqwest::Url::parse(&format!("http://localhost{target}")).unwrap();
+                    url.query_pairs().any(|(key, value)| {
+                        key == "q" && value == "'folder' in parents and trashed = false"
+                    })
+                }));
         }
     }
 }

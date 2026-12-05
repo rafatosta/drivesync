@@ -71,25 +71,22 @@ impl Views {
         }
     }
     pub(super) fn bind(self: &Arc<Self>, worker: &OrchestratorHandle) {
-        let mut input = worker.subscribe_snapshots();
-        self.publish(
-            AccountSnapshot {
-                root: input.latest(),
-            },
-            true,
-        );
         let views = Arc::downgrade(self);
-        tokio::spawn(async move {
-            while let Some(root) = input.changed().await {
-                let closed =
-                    root.lifecycle == crate::orchestrator::consolidation::Lifecycle::Closed;
-                let Some(views) = views.upgrade() else { break };
-                views.publish(AccountSnapshot { root }, false);
-                if closed {
-                    break;
+        worker.coordinator.bind_publication(
+            || {
+                self.publish(
+                    AccountSnapshot {
+                        root: worker.snapshot(),
+                    },
+                    true,
+                )
+            },
+            move |root| {
+                if let Some(views) = views.upgrade() {
+                    views.publish(AccountSnapshot { root }, false);
                 }
-            }
-        });
+            },
+        );
     }
     pub(super) fn final_root(&self, worker: &OrchestratorHandle) {
         self.publish(

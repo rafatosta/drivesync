@@ -144,10 +144,10 @@ erase a violation already recorded.
 
 | Suite | Tests | Purpose |
 | --- | ---: | --- |
-| Regular | 70 | Essential functional and infrastructure regressions |
-| Extended | 27 | Broader recovery, monitoring and concurrent scenarios |
-| Complete | 97 | Disjoint union of regular and extended |
-| Known issues | 5 | Ignored reproductions, excluded from passing suites |
+| Regular | 78 | Essential functional and infrastructure regressions |
+| Extended | 41 | Broader recovery, monitoring and concurrent scenarios |
+| Complete | 119 | Disjoint union of regular and extended |
+| Known issues | 1 | Ignored reproductions, excluded from passing suites |
 | Python helper tests | 23 | Classification, outcomes and process supervision |
 
 The compiled inventory is authoritative. Every passing Harness test has exactly one
@@ -202,14 +202,14 @@ python3 scripts/engine-harness.py extended --threads 8
 python3 scripts/engine-harness.py complete --threads 8
 python3 scripts/engine-harness.py complete --threads 1
 python3 scripts/engine-harness.py scenario local_creation_reaches_the_remote_suite_regular
-python3 scripts/engine-harness.py known F1
-python3 scripts/engine-harness.py known                 # F1–F5, each independently
+python3 scripts/engine-harness.py known F4
+python3 scripts/engine-harness.py known                 # remaining known issues, each independently
 ```
 
 `--threads` controls native libtest concurrency (default eight, one for serial execution).
 Scenario selection must match exactly one regular/extended test; full native names also work.
-`known F1` through `known F5` select the issue explicitly. The collective known command attempts all
-five even if earlier ones fail, and prints each full test name and outcome. It runs the reproductions
+`known F4` selects the remaining issue explicitly. The collective known command attempts every
+remaining known reproduction even if earlier ones fail, and prints each full test name and outcome. It runs the reproductions
 one at a time so failure evidence and exit statuses stay attributable.
 `--output _build/results.json` retains execution times, statuses and adjacent native output logs.
 `--measure-individual` runs selected tests in separate native invocations to obtain preliminary
@@ -234,7 +234,7 @@ cargo test -p drivesync-engine --lib --offline harness::scenarios::known_issues 
 The helper additionally checks classification integrity and the number of tests actually executed;
 use it for complete validation. Full exact names for
 passing tests end in `_suite_regular` or `_suite_extended`. Children use `--include-ignored` with their one exact name, allowing
-F2's ignored reproduction to run in its isolated trash process without running other ignored tests.
+an exact isolated trash scenario to run without selecting other ignored tests.
 
 A passing run is silent. A failing one prints a bounded failure message and the diagnostics directory.
 The files retain the scenario script, findings, observed activity, material trees, public views, full Inventory
@@ -293,10 +293,16 @@ from wall-clock timestamps. Gate arrival/release state is captured before failur
 
 Classification is deliberately conservative: invariant violation, timeout, Inventory collection failure
 or undetermined cause. Named invariants and collection errors supply more specific associated evidence.
-Findings are observations for investigation, not automatic attribution to Engine or F1–F5. The known
-issue reproductions remain unchanged: F1/F3 can be compared against actions, status and Inventory;
+Findings are observations for investigation, not automatic attribution to Engine or F1–F5.
+Issue evidence can be compared against actions, status and Inventory;
 F2 against descendant records and trash operations; F4 against published pending paths and material;
-F5 against request phases, mutations and unconfirmed/recovery records. F4 is still probabilistic.
+F5 against request phases, mutations and unconfirmed/recovery records. F4’s original loop is still probabilistic. A separate causal extended regression holds an old
+changes response until an anonymous old-path wait exists, then exercises successive renames, a move,
+an atomic replacement, restart and reuse of the old path by a distinct identity. Passing these
+controlled cases does not establish a cause or a fix for the original F4 finding.
+A separate stopped-session regression covers partial initial downloads, remote reparenting to the
+root and wrapper trash while observers are stopped, followed by reopen. It includes graceful
+shutdown and interrupted transfers, and requires complete material, Inventory and public convergence.
 
 ### Temporal evidence
 
@@ -348,32 +354,54 @@ is retained for the scenario and is not globally bounded; the text limits its re
 entries while JSON retains the full request evidence. Large Inventory/material trees can still make
 files large. These limits are explicit investigation constraints, not approvals of inconclusive runs.
 
+F1's original applied-response barrier is a regular regression. It checks material provider bytes,
+nonterminal Inventory work and account/global convergence before releasing the response. Extended
+coverage holds update, rename, move and download responses. Functional publications are acknowledged
+before material dispatch; progress sampling does not delay this boundary. Routine monitoring remains
+independent of material dispatch and does not by itself invalidate a valid proof.
+
+F3's original divergent-content reproduction is a regular regression. Conflict persistence withdraws
+confirmation before recording the decision, and command completion publishes durable attention.
+Extended coverage checks multiple conflicts, account isolation, restart, explicit resolution and
+retirement after equivalent current observations. Historical resolved records do not block proof.
+
+F2's original empty-directory reproduction is regular. Confirmed trash history remains in SQLite,
+but does not count as an active descendant when complete current captures still prove that baseline.
+Pending/running/unconfirmed effects, unresolved conflicts, restored items and reused paths continue to
+block. Execution rechecks Inventory and actual emptiness; provider child queries exclude already
+trashed items. Empty-directory identity and current contents remain mandatory; historical directory
+timestamps can change when protected children are removed. Extended coverage exercises nested local
+and remote trash, multiple descendants, persisted tombstones, restart and a lost directory response.
+
+F5's original lost-upload-start reproduction is regular. An unrecorded initial session can be
+continued under its durable reserved ID after source, root, parent and destination revalidation.
+A missing/inaccessible provider result remains Unknown; it is not evidence of NotApplied. A new
+session is checkpointed before sending bytes, and confirmation still requires marker, identity,
+content and stable revision proof. Existing-file updates and destructive actions are not replayed.
+Extended cases cover lost session responses before/after provider processing, empty/multipart files,
+restart, changed-source attention, and recovery of rename/move/trash effects without replay. Ordinary
+interrupted download and provider-outage regressions remain in their existing suites.
+
 ## Known Engine issues
 
-The five ignored reproductions remain available through `known F1` to `known F5`. They express desired
-behavior and are separate from passing-suite acceptance. Integration does not fix these issues.
+The ignored F4 reproduction remains available through `known F4`. It expresses desired
+behavior and is separate from passing-suite acceptance. Passing suites do not establish its correction.
 
 | Issue | Behavior under investigation | Reproduction limit |
 | --- | --- | --- |
-| F1 | Confirmed convergence published during an in-flight upload | Controlled applied-response barrier; inspect the captured view and Inventory together |
-| F2 | Directory trash blocked by descendant tombstones | A convergence timeout alone is inconclusive; inspect deferred operations and tombstones |
-| F3 | Confirmed convergence despite unresolved conflicts | Inspect persisted conflicts, material differences and the captured public view |
 | F4 | Obsolete pending paths after concurrent changes | Probabilistic repeated interleaving; a pass does not establish a fix |
-| F5 | Lost upload start remains unconfirmed without conclusive recovery | A convergence timeout alone is inconclusive; inspect provider phases and durable recovery |
 
 ### Known reproduction outcomes
 
 The helper always preserves non-success for known-issue investigation, including an unexpected pass;
 expected failures are not converted to successful validation. It records the native exit status and:
 
-* `expected_failure`: only the specific published-convergence inequality oracle (F1/F3), or F4's explicit
-  stale-path finding, with no timeout/deadline/infrastructure marker in the captured output. This is
+* `expected_failure`: only F4's explicit stale-path finding, with no timeout/deadline/infrastructure marker in the captured output. This is
   narrowly recognized reproduction evidence; inspect the retained report and timeline before attribution.
 * `unexpected_pass`: native test passed; investigate rather than declaring the issue fixed. In particular,
   F4 repeats an uncontrolled interleaving up to 80 times: a pass means the defect was not observed.
-* `inconclusive`: a completed failing test without the specific evidence above. F2 and F5 currently wait
-  for convergence and can time out; that timeout alone never counts as successful reproduction. Inspect
-  tombstones/deferred directory operations for F2 and provider phases/unconfirmed recovery for F5.
+* `inconclusive`: a completed failing test without the specific evidence above. Timeouts alone
+  never count as successful reproduction; inspect the retained material, Inventory and public evidence.
 * `infrastructure_failure`: abnormal native process termination, invalid native completion/count, or
   classification/build/selection failure. A recognized spawn failure or collection failure also requires
   infrastructure investigation rather than defect attribution.
@@ -410,3 +438,10 @@ is relaxed or corrected here.
   benchmarks are deliberately deferred. `scripts/engine-harness-validation.py` retains optional
   bounded repeated/load campaign support; it is not a routine acceptance requirement. The next
   project priority is functional Engine investigation using real-use findings and these reproductions.
+
+Initial synchronization regressions hold download responses while applying independent local
+creations, parent renames, moves into new local ancestors, destination collisions and parent
+trash. The obsolete response stays held until reanalysis has progressed; its later release must
+not recreate paths, overwrite user content, duplicate remote identities or delete unseen data.
+The per-item contract is checked against real Inventory conflicts, unaffected files, folder
+aggregation, account isolation and running effects. Queries must not initiate provider requests.

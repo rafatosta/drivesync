@@ -42,6 +42,38 @@ impl Database {
         })
     }
 
+    /// Additive scope facts: no item conversion or inference from an old baseline is performed.
+    pub(super) fn initial_scope(
+        &mut self,
+        root: &crate::models::SyncRootId,
+        identity: &crate::models::LocalIdentity,
+        complete: bool,
+    ) -> Result<bool, InventoryError> {
+        if root.0.is_empty() {
+            return Err(InventoryError::InvalidConfiguration);
+        }
+        let identity =
+            serde_json::to_string(identity).map_err(|_| InventoryError::InvalidConfiguration)?;
+        let tx = self
+            .connection
+            .transaction()
+            .map_err(|_| InventoryError::Unavailable)?;
+        tx.execute(
+            "INSERT OR IGNORE INTO inventory_scopes VALUES (?1, ?2, ?3, 0)",
+            rusqlite::params![self.account_id.0, root.0, identity],
+        )
+        .map_err(|_| InventoryError::Unavailable)?;
+        let (stored, completed): (String, bool) = tx.query_row("SELECT root_identity, remote_pass_completed FROM inventory_scopes WHERE account_id=?1 AND sync_root_id=?2", rusqlite::params![self.account_id.0, root.0], |r| Ok((r.get(0)?,r.get(1)?))).map_err(|_| InventoryError::Unavailable)?;
+        if stored != identity {
+            return Err(InventoryError::InvalidConfiguration);
+        }
+        if complete && !completed {
+            tx.execute("UPDATE inventory_scopes SET remote_pass_completed=1 WHERE account_id=?1 AND sync_root_id=?2", rusqlite::params![self.account_id.0, root.0]).map_err(|_| InventoryError::Unavailable)?;
+        }
+        tx.commit().map_err(|_| InventoryError::Unavailable)?;
+        Ok(completed || complete)
+    }
+
     /// Reads one snapshot without treating SQL failures as confirmed absence.
     pub(super) fn lookup(&self, request: InventoryLookup) -> InventoryLookupResult {
         self.lookup_observed(request, &mut None)

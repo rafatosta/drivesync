@@ -34,6 +34,10 @@ impl Detectors {
             activities,
         })
     }
+    pub(crate) fn current_files(&self) -> Result<(u64, bool, Vec<File>), ContextError> {
+        self.context.current_files()
+    }
+
     pub(crate) fn horizon(&self) -> Arc<std::sync::atomic::AtomicU64> {
         self.context.horizon.clone()
     }

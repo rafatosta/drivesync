@@ -456,3 +456,56 @@ async fn a_remote_collision_prevents_upload_session_creation_and_preserves_the_s
         .iter()
         .all(|r| r.starts_with("GET ")));
 }
+
+#[tokio::test]
+async fn an_unrecorded_session_never_turns_failed_or_conflicting_reads_into_confirmation() {
+    for status in [200, 403, 404, 503] {
+        let s = Sandbox::new();
+        let mut executor = setup(&s);
+        let server = endpoint(move |r| {
+            if r.contains("/files/remote-root?") {
+                return (200, root(), vec![]);
+            }
+            if r.contains("/files?") {
+                return (
+                    200,
+                    serde_json::json!({"files":[{"id":"foreign"}], "incompleteSearch":false})
+                        .to_string(),
+                    vec![],
+                );
+            }
+            if status == 200 {
+                let mut value: serde_json::Value =
+                    serde_json::from_str(&metadata("file", "remote-root", 1, "original")).unwrap();
+                value["id"] = "created".into();
+                return (200, value.to_string(), vec![]);
+            }
+            (status, "{}".into(), vec![])
+        })
+        .await;
+        executor.remote = Arc::new(Backend {
+            google: operator(&s, server.client.clone()),
+            interrupt: false,
+            reject_restart: false,
+        });
+        let r = upload_request(&executor);
+        let record = executor.prepare(&r).await.unwrap();
+        assert!(record.transfer.is_none());
+        recovery_tests::pending_record(&executor, &r, record, OperationState::Running);
+        let result = executor.recover().await.unwrap();
+        assert_eq!(
+            result[0].assessment.outcome,
+            ExecutionEffect::Unknown,
+            "{status}"
+        );
+        assert!(
+            server
+                .requests
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|r| r.starts_with("GET ")),
+            "{status}"
+        );
+    }
+}

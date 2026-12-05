@@ -284,10 +284,9 @@ async fn a_slow_provider_delays_but_never_corrupts_suite_regular() {
     h.finish().await;
 }
 
-/// Current behavior (known issue F5): a request lost before the provider applied it leaves the
-/// upload unconfirmed. The Engine neither replays it nor loses data, and surfaces the blocker.
+/// A changed source invalidates an uncertain initial upload; retain both the intent and new bytes.
 #[tokio::test]
-async fn a_lost_upload_start_is_held_for_recovery_and_never_replayed_suite_extended() {
+async fn a_changed_source_after_a_lost_upload_start_remains_protected_suite_extended() {
     let content = bytes(12, 90_000);
     let mut h = Scenario::new("lost-request")
         .account("a", Seed::new().local_file("lost.bin", &content))
@@ -301,8 +300,12 @@ async fn a_lost_upload_start_is_held_for_recovery_and_never_replayed_suite_exten
         h.blocker("a") == Some(crate::SynchronizationIssueKind::RecoveryRequired)
     })
     .await;
+    h.stop_sources("a").await;
+    let changed = bytes(13, 90_000);
+    h.local("a").write("lost.bin", &changed);
+    h.restart_engine().await;
     h.observe_cycles("a", 2).await;
-    assert_eq!(h.local("a").read("lost.bin"), content);
+    assert_eq!(h.local("a").read("lost.bin"), changed);
     assert_eq!(named(&h, "a", "lost.bin"), 0);
     assert_eq!(
         h.requests("a", Endpoint::UploadStart),
@@ -316,4 +319,210 @@ async fn a_lost_upload_start_is_held_for_recovery_and_never_replayed_suite_exten
     .await;
     assert!(!h.converged("a"));
     h.finish().await;
+}
+
+#[tokio::test]
+async fn unrecorded_upload_sessions_recover_with_the_reserved_identity_suite_extended() {
+    for (fault, restart, size, expired_replacement) in [
+        (Fault::Drop, false, 0, false),
+        (Fault::Drop, true, 600_000, false),
+        (Fault::DropAfterApply, false, 90_000, false),
+        (Fault::DropAfterApply, true, 600_000, false),
+        (Fault::Drop, false, 90_000, true),
+    ] {
+        let content = bytes(14, size);
+        let mut h = Scenario::new("f5-unrecorded-session")
+            .account("a", Seed::new().local_file("f.bin", &content))
+            .prepare()
+            .await;
+        h.inject("a", Endpoint::UploadStart, fault, Some(1));
+        if expired_replacement {
+            h.inject("a", Endpoint::UploadChunk, Fault::Status(404), Some(1));
+        }
+        h.start("a", Mode::Plain).await;
+        h.wait_until("lost initial-session response", |h| h.faults_hit("a") == 1)
+            .await;
+        let inventory = h.inventory("a");
+        let row = inventory
+            .iter()
+            .find(|s| s.local_path.as_ref().is_some_and(|p| p.ends_with("f.bin")))
+            .unwrap();
+        let record = row
+            .pending_operations
+            .iter()
+            .find_map(|p| p.recovery.as_ref())
+            .unwrap();
+        let reserved = record.reserved_remote_id.clone().unwrap();
+        let item = row.identity.item_id.clone();
+        if restart {
+            h.restart_engine().await;
+        }
+        h.converge("a").await;
+        assert_eq!(h.remote_id("a", "f.bin"), reserved.0);
+        assert_eq!(h.inventory("a")[0].identity.item_id, item);
+        assert_eq!(h.local("a").read("f.bin"), content);
+        assert_eq!(h.remote("a").read(&reserved.0), content);
+        assert_eq!(creates(&h, "a"), 1);
+        assert_eq!(
+            h.requests("a", Endpoint::UploadStart),
+            if expired_replacement { 3 } else { 2 }
+        );
+        h.finish().await;
+    }
+}
+
+#[tokio::test]
+async fn lost_metadata_and_trash_responses_recover_without_replaying_effects_suite_extended() {
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::lost_metadata_and_trash_responses_recover_without_replaying_effects_suite_extended"
+        ),
+        async {
+            for case in ["rename", "move", "trash"] {
+                let mut h = Scenario::new("f5-metadata-recovery")
+                    .account(
+                        "a",
+                        Seed::new().local_file("f.txt", b"preserved").local_dir("T"),
+                    )
+                    .launch(Mode::TrashPropagation)
+                    .await;
+                h.converge("a").await;
+                let id = h.remote_id("a", "f.txt");
+                let gate = Gate::new();
+                h.inject_for(
+                    "a",
+                    Endpoint::Update,
+                    &id,
+                    Fault::HoldAfterApply(gate.clone()),
+                    Some(1),
+                );
+                match case {
+                    "rename" => h.local("a").rename("f.txt", "renamed.txt"),
+                    "move" => h.local("a").rename("f.txt", "T/f.txt"),
+                    "trash" => h.local("a").trash("f.txt"),
+                    _ => unreachable!(),
+                }
+                h.wait_gate(&gate).await;
+                h.crash_engine().await;
+                gate.release();
+                h.converge("a").await;
+                match case {
+                    "rename" => assert_eq!(h.remote_id("a", "renamed.txt"), id),
+                    "move" => assert_eq!(h.remote_id("a", "T/f.txt"), id),
+                    "trash" => {
+                        assert!(h.remote("a").is_trashed(&id));
+                        assert!(h.in_local_trash("a", "f.txt", b"preserved"));
+                    }
+                    _ => unreachable!(),
+                }
+                assert_eq!(h.requests("a", Endpoint::Update), 1, "{case}");
+                h.finish().await;
+            }
+        },
+    )
+    .await;
+}
+
+/// Stop a partial initial sync, reorganize only the remote while stopped,
+/// then reopen. Material equality must not leave waits owned by the old wrapper path.
+#[tokio::test]
+async fn remote_reparenting_after_partial_initial_download_retires_old_paths_suite_extended() {
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::remote_reparenting_after_partial_initial_download_retires_old_paths_suite_extended"
+        ),
+        async {
+            for shutdown in ["graceful", "after-failures", "first-download"] {
+                let mut h = Scenario::new("f4-stopped-remote-reparent")
+                    .account(
+                        "a",
+                        Seed::new()
+                            .remote_file("Backups/Documents/doc.bin", b"document")
+                            .remote_file("Backups/Images/image.bin", b"image")
+                            .remote_file("Backups/Videos/video.bin", b"video"),
+                    )
+                    .prepare()
+                    .await;
+                let wrapper = h.remote_id("a", "Backups");
+                let directories = ["Documents", "Images", "Videos"]
+                    .map(|name| (name, h.remote_id("a", &format!("Backups/{name}"))));
+                let files = [
+                    ("Documents/doc.bin", b"document".as_slice()),
+                    ("Images/image.bin", b"image".as_slice()),
+                    ("Videos/video.bin", b"video".as_slice()),
+                ]
+                .map(|(path, content)| {
+                    (path, content, h.remote_id("a", &format!("Backups/{path}")))
+                });
+                h.note(format!("shutdown variant: {shutdown}"));
+                let gate = Gate::new();
+                if shutdown == "first-download" {
+                    h.inject("a", Endpoint::Download, Fault::Hold(gate.clone()), Some(1));
+                } else {
+                    h.inject("a", Endpoint::Download, Fault::Status(503), None);
+                }
+                h.start("a", Mode::TrashPropagation).await;
+                if shutdown == "first-download" {
+                    h.wait_gate(&gate).await;
+                    assert!(h.local("a").tree().iter().all(|e| e.directory));
+                } else {
+                    h.wait_until(
+                        "initial directories exist without their file contents",
+                        |h| {
+                            directories
+                                .iter()
+                                .all(|(name, _)| h.local("a").exists(&format!("Backups/{name}")))
+                                && h.faults_hit("a") > 0
+                        },
+                    )
+                    .await;
+                }
+                assert!(files
+                    .iter()
+                    .all(|(path, _, _)| !h.local("a").exists(&format!("Backups/{path}"))));
+                h.note("close after directory creation, before initial downloads complete");
+                if shutdown != "graceful" {
+                    if shutdown == "after-failures" {
+                        h.clear_faults();
+                        h.inject("a", Endpoint::Download, Fault::Hold(gate.clone()), Some(1));
+                        h.refresh("a").await;
+                        h.wait_gate(&gate).await;
+                    }
+                    // Leave a real interrupted download intent, then reopen without workers.
+                    h.started.clear();
+                    h.crash_engine().await;
+                    gate.release();
+                } else {
+                    h.stop("a").await;
+                    // Reuse the reopen seam without auto-start: edits occur with no observers.
+                    h.started.clear();
+                    h.crash_engine().await;
+                }
+                h.clear_faults();
+                let root = h.remote_root("a");
+                for (_, id) in &directories {
+                    h.remote("a").move_to(id, &root);
+                }
+                h.remote("a").trash(&wrapper);
+                h.note("reopen after remote reparenting and wrapper trash");
+                h.start("a", Mode::TrashPropagation).await;
+                h.converge("a").await;
+                assert!(h.remote("a").is_trashed(&wrapper));
+                assert!(!h.local("a").exists("Backups"));
+                for (name, id) in directories {
+                    assert_eq!(h.remote_id("a", name), id);
+                }
+                for (path, content, id) in files {
+                    assert_eq!(h.local("a").read(path), content);
+                    assert_eq!(h.remote_id("a", path), id);
+                }
+                assert!(h.stale_pending("a").is_none());
+                assert_eq!(h.view_pending("a"), 0);
+                h.finish().await;
+            }
+        },
+    )
+    .await;
 }

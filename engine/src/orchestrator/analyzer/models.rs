@@ -146,6 +146,12 @@ pub(crate) struct Decision {
 }
 
 impl Decision {
+    /// Current descendants prevent automatic tree trash; expose the policy result,
+    /// without exposing Analyzer's diagnostic reason taxonomy to its coordinator.
+    pub(crate) fn trash_tree_blocked(&self) -> bool {
+        self.cause == Some(super::activity::Reason::TrashTree)
+    }
+
     pub(super) fn with_cause(mut self, cause: super::activity::Reason) -> Self {
         if matches!(
             self.status,

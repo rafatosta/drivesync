@@ -444,3 +444,46 @@ fn confirmed_current_location_is_indexed_without_replacing_historical_baseline()
     assert_eq!(snapshot.local_path, local.path);
     assert_eq!(snapshot.baseline, baseline);
 }
+
+#[test]
+fn initial_scope_completion_is_durable_and_bound_to_the_root_incarnation() {
+    let mut db = database("account-a");
+    let root = SyncRootId("root-a".into());
+    let id = LocalIdentity {
+        device_id: 7,
+        inode: 3,
+        mount_id: Some(2),
+        birth_ns: None,
+    };
+    insert_pending(&mut db, "item", "remote");
+    let before = db.lookup(lookup(Some("item"), None));
+    assert!(!db.initial_scope(&root, &id, false).unwrap());
+    assert!(db.initial_scope(&root, &id, true).unwrap());
+    let connection = db.connection;
+    let mut reopened =
+        Database::from_connection(connection, AccountId("account-a".into())).unwrap();
+    assert!(reopened.initial_scope(&root, &id, false).unwrap());
+    assert!(!reopened
+        .initial_scope(&SyncRootId("root-b".into()), &id, false)
+        .unwrap());
+    let changed = LocalIdentity {
+        inode: 4,
+        ..id.clone()
+    };
+    assert!(reopened.initial_scope(&root, &changed, false).is_err());
+    assert_eq!(reopened.lookup(lookup(Some("item"), None)), before);
+    let pending_root = SyncRootId("root-c".into());
+    assert!(!reopened.initial_scope(&pending_root, &id, false).unwrap());
+    reopened
+        .connection
+        .execute_batch("PRAGMA query_only=ON")
+        .unwrap();
+    assert!(reopened.initial_scope(&pending_root, &id, true).is_err());
+    reopened
+        .connection
+        .execute_batch("PRAGMA query_only=OFF")
+        .unwrap();
+    assert!(!reopened.initial_scope(&pending_root, &id, false).unwrap());
+    let mut other = database("account-b");
+    assert!(!other.initial_scope(&root, &id, false).unwrap());
+}

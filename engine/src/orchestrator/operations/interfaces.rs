@@ -28,6 +28,13 @@ pub(crate) trait Operator: Send + Sync {
         self.recover_with(&|_| {})
     }
     fn execute<'a>(&'a self, request: ExecuteOperationRequest) -> OperationFuture<'a>;
+    fn execute_controlled<'a>(
+        &'a self,
+        request: ExecuteOperationRequest,
+        _guard: crate::orchestrator::observations::Guard,
+    ) -> OperationFuture<'a> {
+        self.execute(request)
+    }
 }
 /// Dispatches exclusively by the provider of the configured account.
 pub(crate) trait OperatorFactory: Send + Sync {
@@ -48,7 +55,9 @@ pub(super) trait RemoteExecutor: Send + Sync {
             RecoveryAssessment::unknown(crate::inventory::models::RecoveryIssue::UnsupportedAction)
         })
     }
-    /// Continue only a persisted upload session after current progress and source validation.
+    /// Continue a durable initial-upload intent after current source/destination validation.
+    /// Missing or expired sessions may be replaced only under the reserved remote identity,
+    /// with a durable checkpoint before sending bytes.
     fn resume_upload<'a>(
         &'a self,
         _: &'a OperatorConfig,

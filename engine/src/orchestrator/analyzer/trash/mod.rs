@@ -70,7 +70,7 @@ pub(super) fn analyze(
     if old_local.kind == Evidence::Known(crate::models::FileKind::Directory)
         && file.environment.trash_tree_safe != Evidence::Known(true)
     {
-        return Some(blocked("Automatic folder trash requires a completely observed empty tree without registered descendants.", Reason::TrashTree, DecisionStatus::Defer));
+        return Some(blocked("Automatic folder trash requires a completely observed empty tree without active descendants.", Reason::TrashTree, DecisionStatus::Defer));
     }
     if !parents_correspond(file) {
         return Some(blocked(
@@ -88,7 +88,7 @@ pub(super) fn analyze(
     } else if file.remote.state == FileState::Absent
         && file.remote.trashed == Evidence::Known(true)
         && file.local.state == FileState::Present
-        && crate::conflicts::local_matches(&file.local, old_local)
+        && crate::evidence::trash_local_matches(&file.local, old_local)
         && old_remote.id == file.remote.id
         && old_remote.name == file.remote.name
         && old_remote.parents == file.remote.parents

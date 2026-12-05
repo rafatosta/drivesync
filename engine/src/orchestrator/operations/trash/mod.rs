@@ -66,7 +66,7 @@ impl PersistingOperator {
             expected.state = FileState::Absent;
             expected.trashed = Evidence::Known(true);
             expected.version = r.remote.version.clone();
-            if !crate::conflicts::local_matches(&r.local, local)
+            if !crate::evidence::trash_local_matches(&r.local, local)
                 || !crate::conflicts::remote_matches(&r.remote, &expected)
                 || !matches!((&r.remote.version,&remote.version),(Evidence::Known(a),Evidence::Known(b)) if crate::providers::revision_order(*a,*b).is_gt())
             {
@@ -75,7 +75,7 @@ impl PersistingOperator {
         }
         if local.kind == Evidence::Known(FileKind::Directory) {
             let path = local.path.as_ref().ok_or_else(filesystem::stale)?;
-            if self.inventory.enumerate_with_context(InventoryScopeQuery { account_id:self.config.account_id.clone(),sync_root_id:self.config.sync_root_id.clone() }, context).map_err(|_|filesystem::stale())?.iter().any(|s|s.identity.item_id != stored.identity.item_id && (s.local_path.as_ref().is_some_and(|p| p!=path && p.starts_with(path)) || s.baseline.remote.as_ref().is_some_and(|v| matches!(&v.parents,Evidence::Known(ids) if stored.identity.remote_id.as_ref().is_some_and(|id|ids.contains(id)))))) { return Err(filesystem::stale()); }
+            if self.inventory.enumerate_with_context(InventoryScopeQuery { account_id:self.config.account_id.clone(),sync_root_id:self.config.sync_root_id.clone() }, context).map_err(|_|filesystem::stale())?.iter().any(|s|s.identity.item_id != stored.identity.item_id && !s.confirmed_trash_tombstone() && (s.local_path.as_ref().is_some_and(|p| p!=path && p.starts_with(path)) || s.baseline.remote.as_ref().is_some_and(|v| matches!(&v.parents,Evidence::Known(ids) if stored.identity.remote_id.as_ref().is_some_and(|id|ids.contains(id)))))) { return Err(filesystem::stale()); }
         }
         Ok(())
     }

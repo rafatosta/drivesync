@@ -101,6 +101,13 @@ pub(super) fn initialize(
                 schema_version INTEGER NOT NULL,
                 account_id TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS inventory_scopes (
+                account_id TEXT NOT NULL,
+                sync_root_id TEXT NOT NULL,
+                root_identity TEXT NOT NULL,
+                remote_pass_completed INTEGER NOT NULL CHECK(remote_pass_completed IN (0, 1)),
+                PRIMARY KEY(account_id, sync_root_id)
+            );
             CREATE TABLE IF NOT EXISTS inventory_items (
                 record_id INTEGER PRIMARY KEY,
                 account_id TEXT NOT NULL,

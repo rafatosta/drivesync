@@ -167,6 +167,8 @@ pub(super) fn direct(operator: Box<dyn Operator>) -> (Orchestrator, watch::Sende
     let (stop, rx) = watch::channel(false);
     (
         Orchestrator {
+            initial_sync: super::initial_sync::InitialSync::default(),
+            observations: Arc::default(),
             admission: Default::default(),
             audits: Default::default(),
             operation_counts: Default::default(),
@@ -1869,4 +1871,42 @@ async fn complete_empty_batches_release_refresh_without_another_file_to_process(
     assert!(worker.pending.is_empty() && worker.blockers.is_empty());
     assert_eq!(worker.status.borrow().state, SynchronizationState::Idle);
     assert!(calls.requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn observation_invalidation_never_downgrades_an_uncertain_effect_to_an_ordinary_wait() {
+    struct Invalidated(Box<dyn Operator>);
+    impl Operator for Invalidated {
+        fn recover_with<'a>(
+            &'a self,
+            observer: operations::RecoveryObserver<'a>,
+        ) -> operations::RecoveryFuture<'a> {
+            self.0.recover_with(observer)
+        }
+        fn execute<'a>(&'a self, request: ExecuteOperationRequest) -> OperationFuture<'a> {
+            Box::pin(async move {
+                let mut result = self.0.execute(request).await;
+                result.error.as_mut().unwrap().code = "ObservationInvalidated".into();
+                result
+            })
+        }
+    }
+    for status in [
+        OperationResultStatus::Failed,
+        OperationResultStatus::Unconfirmed,
+    ] {
+        let (operator, calls) = mock(status);
+        let (mut worker, _stop) = direct(Box::new(Invalidated(operator)));
+        let outcome = worker.process(changed_file()).await;
+        assert_eq!(outcome.results[0].status, status);
+        assert_eq!(calls.requests.lock().unwrap().len(), 1);
+        assert_eq!(
+            worker.status.borrow().issue.as_ref().unwrap().kind,
+            if status == OperationResultStatus::Unconfirmed {
+                SynchronizationIssueKind::RecoveryRequired
+            } else {
+                SynchronizationIssueKind::DeferredFor(SynchronizationWait::FreshObservations)
+            }
+        );
+    }
 }
