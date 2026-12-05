@@ -5,6 +5,7 @@ use drivesync_engine::AccountId;
 use gio::prelude::*;
 fn fixture() -> Configuration {
     Configuration {
+        on_demand: false,
         account_id: AccountId("fixture/account".into()),
         local_uri: "file:///tmp/with%20spaces".into(),
         remote_id: "opaque:/folder".into(),
@@ -127,4 +128,23 @@ fn final_validation_rejects_an_absent_account_without_persisting_choices() {
 /// UI fixtures may seed already completed records without touching real accounts.
 pub(crate) async fn seed(value: &Configuration) {
     write(&file(&value.account_id), value).await.unwrap();
+}
+
+#[test]
+fn on_demand_is_explicitly_persisted_without_legacy_defaults() {
+    let mut configuration = fixture();
+    for enabled in [false, true] {
+        configuration.on_demand = enabled;
+        assert_eq!(
+            Configuration::decode(&configuration.account_id, &configuration.encode()).unwrap(),
+            configuration
+        );
+    }
+    let without_policy = configuration
+        .encode()
+        .lines()
+        .filter(|line| !line.starts_with("on-demand="))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(Configuration::decode(&configuration.account_id, &without_policy).is_err());
 }

@@ -51,6 +51,7 @@ pub(crate) enum ObservationCoverage {
 /// relative to sync_root_id; previous_path is evidence of a prior location, not an action.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct LocalObservation {
+    pub representation: Evidence<crate::placeholder::LocalRepresentation>,
     /// Synchronization root that scopes this local item.
     pub sync_root_id: SyncRootId,
     /// Current observability state; only confirmed absence uses Absent.

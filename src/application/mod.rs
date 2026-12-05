@@ -1,5 +1,6 @@
 //! Application composition; all engine requests use its public root API.
 pub(crate) mod accounts;
+mod activation;
 mod background;
 mod context;
 mod diagnostics;

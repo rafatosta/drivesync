@@ -106,7 +106,10 @@ fn stage_disposition(artifact: &PrivateEntry, owners: &[StageOwner]) -> StageDis
             return StageDisposition::ActiveTransfer;
         }
         if owner.state == OperationState::Confirmed
-            && owner.action == OperationAction::UpdateLocalContent
+            && matches!(
+                owner.action,
+                OperationAction::UpdateLocalContent | OperationAction::Materialize
+            )
             && owner.old_state == FileState::Present
             && owner.effect_verified
             && owner.old_identity == Evidence::Known(artifact.identity.clone())
@@ -206,9 +209,17 @@ fn check_with_observation_boundary(
     // Content integrity and absence of silent loss or unplanned duplication.
     let local = acct.local.tree();
     let remote = acct.remote.tree(&acct.remote_root);
-    if local != remote {
+    let inventory = match h.observe_inventory(label) {
+        Ok(inventory) => inventory,
+        Err(error) => {
+            out.push(violation("inventory-observation-unavailable", error));
+            return out;
+        }
+    };
+    let expected = h.projected_remote_tree(label, &inventory);
+    if local != expected {
         let l: BTreeSet<_> = local.iter().collect();
-        let r: BTreeSet<_> = remote.iter().collect();
+        let r: BTreeSet<_> = expected.iter().collect();
         out.push(violation(
             "tree-equality",
             format!(
@@ -232,13 +243,7 @@ fn check_with_observation_boundary(
         }
     }
     // Inventory: every durable fact agrees with the two real worlds.
-    let inventory = match h.observe_inventory(label) {
-        Ok(inventory) => inventory,
-        Err(error) => {
-            out.push(violation("inventory-observation-unavailable", error));
-            return out;
-        }
-    };
+
     let root = acct.local.root.clone();
     let private_before = acct.local.private_entries();
     let owners = stage_owners(&inventory);
@@ -323,10 +328,23 @@ fn check_with_observation_boundary(
                 "identity-correspondence",
                 format!("remote {id} at {path} has no Inventory item"),
             )),
-            Some(paths) if paths.len() != 1 || &paths[0] != path => out.push(violation(
-                "identity-correspondence",
-                format!("remote {id} at {path} maps to local {paths:?}"),
-            )),
+            Some(paths)
+                if paths.len() != 1
+                    || (paths[0] != *path
+                        && !inventory.iter().any(|s| {
+                            s.identity.remote_id.as_ref().is_some_and(|r| r.0 == *id)
+                            && s.baseline.projection
+                                == Some(
+                                    crate::inventory::models::ProjectionKind::RemoteOnlyShortcut,
+                                )
+                            && paths[0] == format!("{path}.dsync")
+                        })) =>
+            {
+                out.push(violation(
+                    "identity-correspondence",
+                    format!("remote {id} at {path} maps to local {paths:?}"),
+                ))
+            }
             _ => {}
         }
     }

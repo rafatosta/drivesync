@@ -139,3 +139,70 @@ impl Filesystem {
         Ok(Some(local))
     }
 }
+
+impl Filesystem {
+    pub(in crate::orchestrator::operations) fn materialization_target(
+        operation: &Operation,
+    ) -> Result<PathBuf, OperatorError> {
+        let source = operation.local_path.as_ref().ok_or_else(invalid)?;
+        let name = operation
+            .name
+            .as_deref()
+            .filter(|name| crate::projections::valid_name(name))
+            .ok_or_else(invalid)?;
+        if source.file_name().and_then(|s| s.to_str()) != Some(&format!("{name}.dsync")) {
+            return Err(stale());
+        }
+        Ok(source.with_file_name(name))
+    }
+    pub(super) fn finish_materialization(
+        &self,
+        operation: &Operation,
+        local: &LocalState,
+    ) -> Result<LocalState, OperatorError> {
+        let source = operation.local_path.as_ref().ok_or_else(invalid)?;
+        let target = Self::materialization_target(operation)?;
+        let current = self.observe(source)?;
+        if current.identity != local.identity
+            || current.checksum != local.checksum
+            || current.representation
+                != Evidence::Known(crate::placeholder::LocalRepresentation::Content)
+        {
+            return Err(stale());
+        }
+        rename(
+            &self.entry(source)?,
+            &self.entry(&target)?,
+            libc::RENAME_NOREPLACE,
+        )?;
+        self.entry(&target)?.parent.sync_all().map_err(error)?;
+        self.observe(&target)
+    }
+    pub(in crate::orchestrator::operations) fn materialized(
+        &self,
+        record: &RecoveryRecord,
+    ) -> Result<Option<LocalState>, OperatorError> {
+        let target = Self::materialization_target(&record.command)?;
+        if self.check_absent(&target).is_err() {
+            let mut at_target = record.clone();
+            at_target.command.local_path = Some(target);
+            return self.published(&at_target);
+        }
+        if self.check(&record.local).is_ok() {
+            return Ok(None);
+        }
+        let local = self.published(record)?;
+        match local {
+            Some(local)
+                if local.checksum == record.remote.checksum
+                    && local.size == record.remote.size
+                    && local.representation
+                        == Evidence::Known(crate::placeholder::LocalRepresentation::Content) =>
+            {
+                self.finish_materialization(&record.command, &local)
+                    .map(Some)
+            }
+            _ => Ok(None),
+        }
+    }
+}

@@ -29,4 +29,25 @@ metadata state is separate from the aggregate health of its known descendants. P
 can confirm an unaffected file while another file blocks account convergence. A successful
 transfer or an empty recent activity list alone never confirms an item.
 
-This Rust API is additive. The D-Bus protocol and desktop extensions are unchanged.
+Desktop consumers use the public views through the adapter described in
+`DESKTOP_INTEGRATION.md`.
+
+## On-demand content
+
+`StartSynchronizationRequest::on_demand` selects retrieval policy for newly observed
+remote binary content. `Engine::set_on_demand` and same-root configuration changes
+apply it to the current worker. Disabling the policy materializes outstanding
+placeholders; enabling it never evicts conventional local content. Applications
+persist the choice with their account configuration.
+
+Item availability is independent of synchronization health. A confirmed placeholder
+can be synchronized and `RemoteOnly`. The `.dsync` descriptor is versioned and scoped
+to account, provider, root and item. Its bytes never establish an Inventory association.
+Copies and edited descriptors cannot authorize uploads or materialization.
+
+`Engine::materialize` accepts account/item identity; `materialize_path` resolves a
+local desktop activation inside an active root. Concurrent requests share the account
+worker. Transfer integrity, staging, retained prior representations, confirmations
+and recovery use Operations and Inventory. The returned path identifies conventional
+content, which continues through normal bidirectional reconciliation. Cancellation of
+a caller does not cancel a durable admitted operation while the Engine remains alive.

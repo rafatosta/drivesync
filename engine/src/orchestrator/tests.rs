@@ -138,6 +138,7 @@ fn config() -> OrchestratorConfig {
         trash_propagation_authorized: false,
         initial_association_authorized: false,
         roots: StartSynchronizationRequest {
+            on_demand: false,
             account_id: f.identity.account_id,
             local_root: f.environment.local_root.0,
             remote_root_id: f.environment.remote_root_id,
@@ -167,6 +168,7 @@ pub(super) fn direct(operator: Box<dyn Operator>) -> (Orchestrator, watch::Sende
     let (stop, rx) = watch::channel(false);
     (
         Orchestrator {
+            on_demand: Arc::new(std::sync::atomic::AtomicBool::new(config.roots.on_demand)),
             initial_sync: super::initial_sync::InitialSync::default(),
             observations: Arc::default(),
             admission: Default::default(),
@@ -1909,4 +1911,20 @@ async fn observation_invalidation_never_downgrades_an_uncertain_effect_to_an_ord
             }
         );
     }
+}
+
+#[tokio::test]
+async fn a_policy_change_rejects_queued_evidence_before_dispatch() {
+    let (operator, calls) = mock(OperationResultStatus::Succeeded);
+    let (mut worker, _stop) = direct(operator);
+    let mut file = fixture();
+    file.local.checksum = Evidence::Known(Checksum {
+        algorithm: "sha256".into(),
+        value: "new".into(),
+    });
+    worker
+        .on_demand
+        .store(true, std::sync::atomic::Ordering::Release);
+    assert_eq!(worker.process(file).await.decision, DecisionStatus::Defer);
+    assert!(calls.requests.lock().unwrap().is_empty());
 }

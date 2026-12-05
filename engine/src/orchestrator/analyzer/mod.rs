@@ -3,6 +3,7 @@
 pub(super) mod activity;
 mod conflicts;
 mod models;
+mod on_demand;
 mod projections;
 mod trash;
 pub(crate) use conflicts::attributes as conflict_attributes;
@@ -63,6 +64,9 @@ pub(crate) fn analyze(file: &File) -> Decision {
     }
 
     if let Some(decision) = trash::analyze(file, validation.clone(), changeset.clone()) {
+        return decision;
+    }
+    if let Some(decision) = on_demand::analyze(file, validation.clone(), changeset.clone()) {
         return decision;
     }
     if let Some(decision) = projections::analyze(file, validation.clone(), changeset.clone()) {
@@ -883,7 +887,11 @@ fn initial_remote_plan(
         return None;
     };
     if path.file_name()?.to_str()?
-        != crate::projections::local_name(name, &known(&file.remote.mime_type)?)?
+        != crate::placeholder::local_name(
+            name,
+            &known(&file.remote.mime_type)?,
+            file.environment.on_demand,
+        )?
         || path.parent()? != known(&file.environment.destination_local_parent)?
     {
         return None;
@@ -892,14 +900,18 @@ fn initial_remote_plan(
         crate::providers::RemoteKind::Directory => OperationAction::CreateLocalDirectory,
         crate::providers::RemoteKind::Workspace => OperationAction::CreateLocalShortcut,
         crate::providers::RemoteKind::Binary => {
-            let checksum = known(&file.remote.checksum)?;
-            if !crate::providers::valid_checksum(&checksum)
-                || known(&file.remote.size).is_none()
-                || remote_download_capability(file) != Evidence::Known(true)
-            {
-                return None;
+            if file.environment.on_demand {
+                OperationAction::CreatePlaceholder
+            } else {
+                let checksum = known(&file.remote.checksum)?;
+                if !crate::providers::valid_checksum(&checksum)
+                    || known(&file.remote.size).is_none()
+                    || remote_download_capability(file) != Evidence::Known(true)
+                {
+                    return None;
+                }
+                OperationAction::Download
             }
-            OperationAction::Download
         }
         _ => return None,
     };
@@ -1335,6 +1347,7 @@ fn assess_execution(
                 }
             }
             OperationAction::UpdateLocalContent
+            | OperationAction::Materialize
             | OperationAction::RenameLocal
             | OperationAction::MoveLocal => {
                 execution_check(
@@ -1379,7 +1392,10 @@ fn assess_execution(
                     "local.capability",
                     "The filesystem must permit this local operation.",
                 );
-                if operation.action == OperationAction::UpdateLocalContent {
+                if matches!(
+                    operation.action,
+                    OperationAction::UpdateLocalContent | OperationAction::Materialize
+                ) {
                     capability_check(
                         &mut checks,
                         remote_download_capability(file),
@@ -1425,7 +1441,9 @@ fn remote_capability(file: &File, action: OperationAction) -> Evidence<bool> {
 fn local_capability(file: &File, action: OperationAction) -> Evidence<bool> {
     match &file.local.capabilities {
         Evidence::Known(capabilities) => match action {
-            OperationAction::UpdateLocalContent => capabilities.can_write.clone(),
+            OperationAction::UpdateLocalContent | OperationAction::Materialize => {
+                capabilities.can_write.clone()
+            }
             OperationAction::UpdateRemoteContent => capabilities.can_read.clone(),
             OperationAction::RenameLocal | OperationAction::MoveLocal => {
                 capabilities.can_rename.clone()

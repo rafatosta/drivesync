@@ -63,6 +63,7 @@ impl Context {
         });
         let mut audit = SynchronizationAudit {
             roots: crate::synchronization::StartSynchronizationRequest {
+                on_demand: self.on_demand(),
                 account_id: self.config.account_id.clone(),
                 local_root: self.config.local_root.0.clone(),
                 remote_root_id: self.config.remote_root_id.clone(),
@@ -148,7 +149,7 @@ impl Context {
         let mut checking = trace.batch(Work::Audit, local.len() + remote.len());
         let digest_valid = |checksum: &Evidence<crate::models::Checksum>| matches!(checksum,Evidence::Known(c) if crate::providers::valid_checksum(c));
         let representable=local.values().inspect(|_| checking.advance()).all(|l| matches!(&l.name,Evidence::Known(n) if crate::projections::valid_name(n))&&matches!(l.kind,Evidence::Known(crate::models::FileKind::Regular|crate::models::FileKind::Directory))&&(l.kind!=Evidence::Known(crate::models::FileKind::Regular)||digest_valid(&l.checksum)))
-            && remote.values().inspect(|_| checking.advance()).all(|r| matches!((&r.name,&r.mime_type),(Evidence::Known(n),Evidence::Known(m)) if crate::projections::local_name(n,m).is_some()&&match crate::providers::kind(m) {crate::providers::RemoteKind::Binary=>digest_valid(&r.checksum)&&matches!(r.size,Evidence::Known(_)),crate::providers::RemoteKind::Directory|crate::providers::RemoteKind::Workspace=>true,_=>false}));
+            && remote.values().inspect(|_| checking.advance()).all(|r| matches!((&r.name,&r.mime_type),(Evidence::Known(n),Evidence::Known(m)) if crate::projections::local_name(n,m).is_some()&&match crate::providers::kind(m) {crate::providers::RemoteKind::Binary=>snapshots.iter().any(|s|s.identity.remote_id==r.remote_id && s.baseline.projection==Some(crate::inventory::models::ProjectionKind::RemoteOnlyShortcut))||(digest_valid(&r.checksum)&&matches!(r.size,Evidence::Known(_))),crate::providers::RemoteKind::Directory|crate::providers::RemoteKind::Workspace=>true,_=>false}));
         checking.finish();
         // Every observed item must have exactly one proven replica owner; names never supply identity.
         let local_owned =

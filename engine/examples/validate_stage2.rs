@@ -66,6 +66,7 @@ async fn main() {
         "Exactly one matching connected test account is required"
     );
     let request = StartSynchronizationRequest {
+        on_demand: false,
         account_id: found[0].id.clone(),
         local_root: PathBuf::from(&args[3]),
         remote_root_id: RemoteId(args[4].clone()),

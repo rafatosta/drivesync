@@ -294,6 +294,7 @@ mod tests {
             provider_id: config.provider_id.clone(),
         };
         let request = RemoteObserveRequest {
+            content_required: None,
             scope: super::super::models::RemoteScope {
                 account_id: config.account_id.clone(),
                 provider_id: config.provider_id.clone(),
@@ -316,6 +317,7 @@ mod tests {
         };
         assert!(!observer.accepts(
             &RemoteObserveRequest {
+                content_required: None,
                 scope: super::super::models::RemoteScope {
                     account_id: config.account_id.clone(),
                     provider_id: config.provider_id.clone(),
@@ -330,6 +332,7 @@ mod tests {
         ));
 
         let mut mismatched_provider_request = RemoteObserveRequest {
+            content_required: None,
             scope: super::super::models::RemoteScope {
                 account_id: config.account_id.clone(),
                 provider_id: config.provider_id.clone(),

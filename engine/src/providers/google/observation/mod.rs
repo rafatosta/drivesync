@@ -59,6 +59,7 @@ struct GoogleObserver {
     state: Mutex<State>,
 }
 struct State {
+    content_required: Option<BTreeSet<RemoteId>>,
     item_limit: usize,
     last_full: Option<Instant>,
     known: BTreeMap<RemoteId, RemoteObservation>,
@@ -73,6 +74,7 @@ struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            content_required: None,
             item_limit: MAX_ITEMS,
             last_full: None,
             has_snapshot: false,
@@ -260,10 +262,14 @@ impl GoogleObserver {
         if budget == 0 {
             return Err(RemoteObserverError::IncompleteCoverage);
         }
-        if matches!(
-            request.mode,
-            RemoteObserveMode::Initial | RemoteObserveMode::Recovery
-        ) {
+        let policy_changed = state.content_required != request.content_required;
+        state.content_required = request.content_required.clone();
+        if policy_changed
+            || matches!(
+                request.mode,
+                RemoteObserveMode::Initial | RemoteObserveMode::Recovery
+            )
+        {
             state.capture = None;
             state.cursor = None;
             state.feed_token = None;
@@ -397,8 +403,14 @@ impl GoogleObserver {
                         let normalizing = activity.verifying(Step::Normalize, Some(total));
                         for (index, (id, mut file)) in files.into_iter().enumerate() {
                             let previous = state.known.get(&id);
-                            self.fill_sha256(session, &mut file, previous, activity)
-                                .await;
+                            self.fill_sha256(
+                                session,
+                                &mut file,
+                                previous,
+                                request.content_required.as_ref(),
+                                activity,
+                            )
+                            .await;
                             let mut value = normalize::observation(
                                 file,
                                 &self.config,
@@ -601,8 +613,14 @@ impl GoogleObserver {
             }
             let normalizing = activity.verifying(Step::Normalize, Some(total));
             for (index, (id, mut file)) in items.into_iter().enumerate() {
-                self.fill_sha256(session, &mut file, known.get(&id), activity)
-                    .await;
+                self.fill_sha256(
+                    session,
+                    &mut file,
+                    known.get(&id),
+                    request.content_required.as_ref(),
+                    activity,
+                )
+                .await;
                 if file.mime_type.as_ref().map(|m| m.0.as_str()) == Some(FOLDER) {
                     capture.visited.insert(id.clone());
                     capture.folders.push_back(id.clone());
@@ -731,8 +749,16 @@ impl GoogleObserver {
         session: &GoogleSession,
         file: &mut GoogleFile,
         previous: Option<&RemoteObservation>,
+        content_required: Option<&BTreeSet<RemoteId>>,
         activity: RemoteActivity<'_>,
     ) {
+        if content_required.is_some_and(|ids| {
+            file.id
+                .as_ref()
+                .is_none_or(|id| !ids.contains(&RemoteId(id.0.clone())))
+        }) {
+            return;
+        }
         if file
             .name
             .as_deref()

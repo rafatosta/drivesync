@@ -284,6 +284,9 @@ fn verified_operation_can_confirm_a_baseline() {
 
 fn local_state() -> LocalState {
     LocalState {
+        representation: crate::models::Evidence::Known(
+            crate::placeholder::LocalRepresentation::Content,
+        ),
         state: FileState::Present,
         path: Some("folder/file.txt".into()),
         name: Evidence::Known("file.txt".into()),

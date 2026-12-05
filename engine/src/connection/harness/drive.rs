@@ -207,6 +207,7 @@ struct Node {
     content: Vec<u8>,
     /// Digests are computed once per content: debug builds hash slowly and tests poll often.
     sha256: String,
+    omit_sha256: bool,
     md5: String,
     trashed: bool,
     version: u64,
@@ -676,6 +677,7 @@ impl Drive {
                 parents,
                 mime,
                 sha256: sha256_hex(&content),
+                omit_sha256: false,
                 md5: format!("{:x}", Md5::digest(&content)),
                 content,
                 trashed: false,
@@ -738,7 +740,9 @@ impl Drive {
         if !folder {
             o.insert("size".into(), json!(n.content.len().to_string()));
             o.insert("md5Checksum".into(), json!(n.md5));
-            o.insert("sha256Checksum".into(), json!(n.sha256));
+            if !n.omit_sha256 {
+                o.insert("sha256Checksum".into(), json!(n.sha256));
+            }
             o.insert(
                 "headRevisionId".into(),
                 json!(format!("rev-{}-{}", n.id, n.content_version)),
@@ -1657,5 +1661,12 @@ impl Remote {
                 .map(|n| (n.id.clone(), n.name.clone()))
                 .collect()
         })
+    }
+}
+
+impl Remote {
+    /// Model a valid binary whose metadata exposes MD5 but not a strong content digest.
+    pub fn omit_sha256(&self, id: &str) {
+        self.with(|drive| drive.nodes.get_mut(id).unwrap().omit_sha256 = true);
     }
 }

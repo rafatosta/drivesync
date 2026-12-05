@@ -46,6 +46,8 @@ const HEARTBEAT: Duration = Duration::from_millis(100);
 /// How a synchronization worker is started; mirrors the public lifecycle entry points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Mode {
+    OnDemand,
+    OnDemandTrash,
     Plain,
     InitialAssociation,
     TrashPropagation,
@@ -93,6 +95,7 @@ pub(crate) struct Acct {
 impl Acct {
     pub fn request(&self) -> StartSynchronizationRequest {
         StartSynchronizationRequest {
+            on_demand: false,
             account_id: self.account.id.clone(),
             local_root: self.local.root.clone(),
             remote_root_id: crate::models::RemoteId(self.remote_root.clone()),
@@ -695,17 +698,18 @@ impl Harness {
     pub async fn start(&mut self, label: &str, mode: Mode) {
         self.stage(format!("starting Engine for {label}"));
         self.check_deadline();
-        let request = self.acct(label).request();
+        let mut request = self.acct(label).request();
+        request.on_demand = matches!(mode, Mode::OnDemand | Mode::OnDemandTrash);
         self.trace.action(format!("start[{label}] {mode:?}"));
         let result = tokio::time::timeout_at(self.deadline, async {
             match mode {
-                Mode::Plain => self.engine.start_synchronization(request).await,
+                Mode::Plain | Mode::OnDemand => self.engine.start_synchronization(request).await,
                 Mode::InitialAssociation => {
                     self.engine
                         .start_synchronization_with_initial_association(request)
                         .await
                 }
-                Mode::TrashPropagation => {
+                Mode::TrashPropagation | Mode::OnDemandTrash => {
                     self.engine
                         .start_synchronization_with_trash_propagation(request)
                         .await
@@ -822,16 +826,19 @@ impl Harness {
     async fn start_retrying(&mut self, label: &str, mode: Mode) {
         let deadline = self.deadline;
         loop {
-            let request = self.acct(label).request();
+            let mut request = self.acct(label).request();
+            request.on_demand = matches!(mode, Mode::OnDemand | Mode::OnDemandTrash);
             let result = tokio::time::timeout_at(self.deadline, async {
                 match mode {
-                    Mode::Plain => self.engine.start_synchronization(request).await,
+                    Mode::Plain | Mode::OnDemand => {
+                        self.engine.start_synchronization(request).await
+                    }
                     Mode::InitialAssociation => {
                         self.engine
                             .start_synchronization_with_initial_association(request)
                             .await
                     }
-                    Mode::TrashPropagation => {
+                    Mode::TrashPropagation | Mode::OnDemandTrash => {
                         self.engine
                             .start_synchronization_with_trash_propagation(request)
                             .await
@@ -969,7 +976,7 @@ impl Harness {
         inventory: &[crate::inventory::models::InventorySnapshot],
     ) -> bool {
         let acct = self.acct(label);
-        acct.local.tree() == acct.remote.tree(&acct.remote_root)
+        acct.local.tree() == self.projected_remote_tree(label, inventory)
             && inventory
                 .iter()
                 .all(|item| invariants::unfinished(item).is_none())
@@ -1558,4 +1565,39 @@ pub(super) async fn download_cursor_contract() {
         .iter()
         .any(|r| r.endpoint == Endpoint::Changes && r.requested_cursor == Some(initial)));
     h.finish().await;
+}
+
+impl Harness {
+    /// Compare descriptors with remote identities independently of their remote content bytes.
+    fn projected_remote_tree(
+        &self,
+        label: &str,
+        inventory: &[crate::inventory::models::InventorySnapshot],
+    ) -> Vec<drive::Entry> {
+        let acct = self.acct(label);
+        let mut tree = acct.remote.tree(&acct.remote_root);
+        let index = acct.remote.index(&acct.remote_root);
+        for item in inventory.iter().filter(|item| {
+            item.baseline.projection
+                == Some(crate::inventory::models::ProjectionKind::RemoteOnlyShortcut)
+        }) {
+            let Some(id) = &item.identity.remote_id else {
+                continue;
+            };
+            let Some((path, _)) = index.iter().find(|(_, remote)| remote == &id.0) else {
+                continue;
+            };
+            let Some(entry) = tree.iter_mut().find(|entry| &entry.path == path) else {
+                continue;
+            };
+            let descriptor =
+                crate::placeholder::for_item(&item.identity, &acct.account.provider).unwrap();
+            let bytes = descriptor.encode().unwrap();
+            entry.path = format!("{path}.dsync");
+            entry.size = Some(bytes.len() as u64);
+            entry.sha256 = Some(drive::sha256_hex(&bytes));
+        }
+        tree.sort();
+        tree
+    }
 }

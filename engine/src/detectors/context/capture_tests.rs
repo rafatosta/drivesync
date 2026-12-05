@@ -283,6 +283,7 @@ fn reopened_records_are_revisited_and_remote_omission_is_unknown() {
     );
     let before = context.snapshots().unwrap();
     let config = ContextConfig {
+        on_demand: false,
         inventory_directory: directory.clone(),
         inventory_activity: None,
         account_id: context.config.account_id.clone(),

@@ -50,6 +50,8 @@ pub(in crate::orchestrator) fn fixture() -> File {
             observed_at: timestamp(4),
         },
         environment: Environment {
+            on_demand: false,
+            materialize: false,
             local_replacement: Evidence::NotCollected,
             projection_issue: None,
             trash_propagation_authorized: false,
@@ -84,6 +86,9 @@ fn checksum(value: &str) -> Evidence<Checksum> {
 
 fn local_state(digest: &str, size: u64) -> LocalState {
     LocalState {
+        representation: crate::models::Evidence::Known(
+            crate::placeholder::LocalRepresentation::Content,
+        ),
         state: FileState::Present,
         path: Some(PathBuf::from("folder/file.txt")),
         name: Evidence::Known("file.txt".into()),

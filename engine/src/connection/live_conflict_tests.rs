@@ -125,6 +125,7 @@ async fn real_conflicts_survive_restart_and_selected_versions_preserve_both_copi
     })
     .unwrap();
     let request = StartSynchronizationRequest {
+        on_demand: false,
         account_id: account.clone(),
         local_root: local.clone(),
         remote_root_id: root,

@@ -5,6 +5,7 @@ mod conflicts;
 mod initial;
 mod known_issues;
 mod monitoring;
+mod on_demand;
 mod public_contract;
 mod recovery;
 

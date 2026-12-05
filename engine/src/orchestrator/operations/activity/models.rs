@@ -57,11 +57,11 @@ impl Kind {
             ) => Some(Direction::LocalToRemote),
             Self::Execute(
                 Download | UpdateLocalContent | CreateLocalDirectory | CreateLocalShortcut
-                | RenameLocal | MoveLocal | RemoveLocal,
+                | CreatePlaceholder | Materialize | RenameLocal | MoveLocal | RemoveLocal,
             )
             | Self::RecoverItem(
                 Download | UpdateLocalContent | CreateLocalDirectory | CreateLocalShortcut
-                | RenameLocal | MoveLocal | RemoveLocal,
+                | CreatePlaceholder | Materialize | RenameLocal | MoveLocal | RemoveLocal,
             ) => Some(Direction::RemoteToLocal),
             _ => None,
         }

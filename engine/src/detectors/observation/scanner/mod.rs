@@ -30,6 +30,7 @@ struct CachedHash {
     stamp: FileStamp,
     birth_ns: Option<u128>,
     digest: Checksum,
+    representation: crate::placeholder::LocalRepresentation,
     checked: Instant,
 }
 /// Safe coverage failures never authorize inferred absence.
@@ -495,6 +496,7 @@ impl Scanner {
         let mut problem = None;
         let mut checksum = Evidence::NotApplicable;
         let mut can_read = Evidence::NotApplicable;
+        let mut representation = Evidence::NotApplicable;
         if kind == FileKind::Regular {
             match hash(
                 self.strategy,
@@ -513,6 +515,7 @@ impl Scanner {
             ) {
                 Ok(verified) => {
                     checksum = Evidence::Known(verified.digest.clone());
+                    representation = Evidence::Known(verified.representation.clone());
                     verified_hash = Some(verified);
                     can_read = Evidence::Known(true);
                 }
@@ -533,6 +536,7 @@ impl Scanner {
         self.count(|counts| counts.completed += 1);
         Ok((
             LocalObservation {
+                representation,
                 sync_root_id: self.sync_root_id.clone(),
                 state: FileState::Present,
                 path: Some(path.to_path_buf()),
@@ -665,6 +669,11 @@ fn hash(
                 result?
             } else {
                 digest(strategy, &mut file, cancel, |_| {})?
+            },
+            representation: {
+                use std::io::{Seek, SeekFrom};
+                file.seek(SeekFrom::Start(0)).map_err(io_error)?;
+                crate::placeholder::inspect(&mut file).map_err(io_error)?
             },
             checked: Instant::now(),
         },

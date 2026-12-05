@@ -173,11 +173,18 @@ impl PersistingOperator {
                 local: Some(local.clone()),
                 remote: Some(remote.clone()),
                 confirmed_at: Some(now()),
-                projection: Some(if crate::projections::workspace(remote) {
-                    ProjectionKind::GoogleWorkspaceShortcut
-                } else {
-                    ProjectionKind::Native
-                }),
+                projection: Some(
+                    if matches!(
+                        local.representation,
+                        Evidence::Known(crate::placeholder::LocalRepresentation::Placeholder(_))
+                    ) {
+                        ProjectionKind::RemoteOnlyShortcut
+                    } else if crate::projections::workspace(remote) {
+                        ProjectionKind::GoogleWorkspaceShortcut
+                    } else {
+                        ProjectionKind::Native
+                    },
+                ),
             },
             parent,
         ))
@@ -432,6 +439,27 @@ impl PersistingOperator {
         context: Option<&ActivityContext>,
     ) -> Result<(), OperatorError> {
         let op = &r.operation;
+        if matches!(
+            op.action,
+            OperationAction::Upload | OperationAction::UpdateRemoteContent
+        ) && r.local.representation
+            != Evidence::Known(crate::placeholder::LocalRepresentation::Content)
+        {
+            return Err(OperatorError::new(OperatorErrorKind::UnsupportedOperation));
+        }
+        if op.action == OperationAction::Materialize {
+            let expected = crate::placeholder::for_item(&r.identity, &self.config.provider_id)
+                .ok_or_else(filesystem::stale)?;
+            if r.local.representation
+                != Evidence::Known(crate::placeholder::LocalRepresentation::Placeholder(
+                    Box::new(expected),
+                ))
+            {
+                return Err(filesystem::stale());
+            }
+            self.filesystem
+                .check_absent(&Filesystem::materialization_target(op)?)?;
+        }
         self.filesystem.validate_root()?;
         if r.identity.account_id != self.config.account_id
             || r.identity.sync_root_id != self.config.sync_root_id

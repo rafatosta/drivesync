@@ -111,6 +111,9 @@ pub(super) fn request(
     action: OperationAction,
 ) -> ExecuteOperationRequest {
     let mut local = LocalState {
+        representation: crate::models::Evidence::Known(
+            crate::placeholder::LocalRepresentation::Content,
+        ),
         state: FileState::Absent,
         path: Some(PathBuf::from("file")),
         name: Evidence::Known("file".into()),

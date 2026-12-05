@@ -120,6 +120,7 @@ async fn real_tree_moves_edits_new_parent_and_restart_preserve_identities() {
     })
     .unwrap();
     let request = StartSynchronizationRequest {
+        on_demand: false,
         account_id: account.clone(),
         local_root: local.clone(),
         remote_root_id: root.clone(),

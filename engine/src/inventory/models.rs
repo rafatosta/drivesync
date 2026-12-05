@@ -171,6 +171,8 @@ pub(crate) enum BaselineState {
 /// Local replica facts suitable for a confirmed baseline.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct LocalState {
+    /// Validated local representation observed from bytes, never the suffix.
+    pub representation: Evidence<crate::placeholder::LocalRepresentation>,
     /// Whether the item is present and observable locally.
     pub state: FileState,
     /// Current path relative to the local root.
@@ -440,6 +442,9 @@ mod tests {
         use std::{ffi::OsString, os::unix::ffi::OsStringExt};
 
         let state = LocalState {
+            representation: crate::models::Evidence::Known(
+                crate::placeholder::LocalRepresentation::Content,
+            ),
             state: FileState::Present,
             path: Some(Path::from(OsString::from_vec(vec![b'a', 0xff]))),
             name: Evidence::Known("a".into()),

@@ -9,7 +9,7 @@ pub(super) fn operation(action: OperationAction) -> (ActionKind, Option<Directio
     use OperationAction::*;
     match action {
         Upload | UpdateRemoteContent => (A::Upload, Some(ToRemote)),
-        Download | UpdateLocalContent => (A::Download, Some(ToLocal)),
+        Download | UpdateLocalContent | Materialize => (A::Download, Some(ToLocal)),
         RenameRemote => (A::Rename, Some(ToRemote)),
         RenameLocal => (A::Rename, Some(ToLocal)),
         MoveRemote => (A::Move, Some(ToRemote)),
@@ -18,7 +18,7 @@ pub(super) fn operation(action: OperationAction) -> (ActionKind, Option<Directio
         RemoveLocal => (A::Trash, Some(ToLocal)),
         CreateLocalDirectory => (A::CreateFolder, Some(ToLocal)),
         CreateRemoteDirectory => (A::CreateFolder, Some(ToRemote)),
-        CreateLocalShortcut => (A::ProjectShortcut, Some(ToLocal)),
+        CreateLocalShortcut | CreatePlaceholder => (A::ProjectShortcut, Some(ToLocal)),
         RegisterIdentity | Adopt => (A::UpdateInformation, None),
         ConfirmBaseline => (A::Verify, None),
     }

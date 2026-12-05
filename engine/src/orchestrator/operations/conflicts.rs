@@ -158,12 +158,28 @@ impl PersistingOperator {
             r.operation.action,
             OperationAction::RenameLocal | OperationAction::RenameRemote
         ) {
+            let placeholder = matches!(
+                r.local.representation,
+                Evidence::Known(crate::placeholder::LocalRepresentation::Placeholder(_))
+            );
             let desired = if resolution.choice == crate::conflicts::ConflictChoice::KeepLocal {
-                &r.local.name
+                match &r.local.name {
+                    Evidence::Known(name) if placeholder => Evidence::Known(
+                        name.strip_suffix(".dsync")
+                            .ok_or_else(filesystem::stale)?
+                            .to_owned(),
+                    ),
+                    other => other.clone(),
+                }
             } else {
-                &r.remote.name
+                match &r.remote.name {
+                    Evidence::Known(name) if placeholder => {
+                        Evidence::Known(format!("{name}.dsync"))
+                    }
+                    other => other.clone(),
+                }
             };
-            if !matches!(desired,Evidence::Known(name) if r.operation.name.as_ref()==Some(name)) {
+            if !matches!(desired,Evidence::Known(name) if r.operation.name.as_ref()==Some(&name)) {
                 return Err(filesystem::stale());
             }
         }

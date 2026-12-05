@@ -392,7 +392,14 @@ impl GoogleOperator {
             self.within(session, id, &config.remote_root_id).await?;
             let snapshot = if matches!(
                 op.action,
-                OperationAction::Download | OperationAction::UpdateLocalContent
+                OperationAction::Download
+                    | OperationAction::UpdateLocalContent
+                    | OperationAction::Materialize
+                    | OperationAction::CreatePlaceholder
+                    | OperationAction::RegisterIdentity
+            ) || matches!(
+                r.local.representation,
+                Evidence::Known(crate::placeholder::LocalRepresentation::Placeholder(_))
             ) {
                 self.snapshot_metadata(session, id).await?
             } else {
@@ -492,7 +499,7 @@ impl GoogleOperator {
         if let Some(journal) = journal {
             journal.check_current()?;
         }
-        self.preserve_conflict(r, fs, session).await?;
+        Box::pin(self.preserve_conflict(r, fs, session)).await?;
         if let (Some(id), Some(journal)) = (&op.conflict_id, journal) {
             journal.checkpoint(RecoveryCheckpoint::ConflictArchive(id.clone()))?;
         }
@@ -544,7 +551,8 @@ impl GoogleOperator {
                     .await?;
                 }
                 let after = self
-                    .snapshot(
+                    .verify_replica_effect(
+                        r,
                         session,
                         op.remote_id.as_ref().ok_or_else(filesystem::stale)?,
                     )
@@ -591,7 +599,8 @@ impl GoogleOperator {
                     .map_err(OperatorError::uncertain)?;
                 {
                     let after = self
-                        .verify_effect(
+                        .verify_replica_effect(
+                            r,
                             session,
                             op.remote_id.as_ref().ok_or_else(filesystem::stale)?,
                         )
@@ -673,7 +682,7 @@ impl GoogleOperator {
                     return Err(filesystem::stale().uncertain());
                 }
                 let observed = self
-                    .verify_effect(session, &id)
+                    .verify_replica_effect(r, session, &id)
                     .await
                     .map_err(OperatorError::uncertain)?
                     .file;
@@ -810,7 +819,7 @@ impl GoogleOperator {
                 .await
                 .map_err(mutation_error)?;
                 let after = self
-                    .verify_effect(session, id)
+                    .verify_replica_effect(r, session, id)
                     .await
                     .map_err(OperatorError::uncertain)?
                     .file;
@@ -891,12 +900,14 @@ impl GoogleOperator {
                     journal,
                 )
                 .await?;
-                self.verify_effect(session, op.remote_id.as_ref().unwrap())
+                self.verify_replica_effect(r, session, op.remote_id.as_ref().unwrap())
                     .await
                     .map_err(OperatorError::uncertain)?
                     .file
             }
-            OperationAction::Download | OperationAction::UpdateLocalContent => {
+            OperationAction::Download
+            | OperationAction::UpdateLocalContent
+            | OperationAction::Materialize => {
                 let snapshot = snapshot.as_ref().ok_or_else(filesystem::stale)?;
                 if !snapshot
                     .file
@@ -975,6 +986,31 @@ impl GoogleOperator {
                 local = Some(fs.install(r, &mut temp, journal)?);
                 after.file
             }
+            OperationAction::CreatePlaceholder => {
+                let before = snapshot.as_ref().ok_or_else(filesystem::stale)?;
+                let remote = normalize(&before.file);
+                if !matches!(&remote.mime_type, Evidence::Known(mime) if crate::providers::kind(mime) == crate::providers::RemoteKind::Binary)
+                    || remote.trashed != Evidence::Known(false)
+                {
+                    return Err(filesystem::stale());
+                }
+                let descriptor = crate::placeholder::for_item(&r.identity, &config.provider_id)
+                    .ok_or_else(filesystem::stale)?;
+                let mut temp = fs.temporary()?;
+                temp.write_all(&descriptor.encode().map_err(|_| filesystem::invalid())?)
+                    .map_err(filesystem::error)?;
+                let after = self
+                    .snapshot_metadata(
+                        session,
+                        op.remote_id.as_ref().ok_or_else(filesystem::stale)?,
+                    )
+                    .await?;
+                if after.file.version != before.file.version {
+                    return Err(filesystem::stale());
+                }
+                local = Some(fs.install(r, &mut temp, journal)?);
+                after.file
+            }
             OperationAction::CreateLocalShortcut => {
                 let snapshot = snapshot.as_ref().ok_or_else(filesystem::stale)?;
                 let remote = normalize(&snapshot.file);
@@ -1004,7 +1040,7 @@ impl GoogleOperator {
                     .map_err(filesystem::error)?;
                 local = Some(fs.install(r, &mut temp, journal)?);
                 let after = self
-                    .verify_effect(session, id)
+                    .verify_replica_effect(r, session, id)
                     .await
                     .map_err(OperatorError::uncertain)?;
                 if after.file.version != snapshot.file.version {
@@ -1022,6 +1058,8 @@ impl GoogleOperator {
                 OperationAction::Download
                     | OperationAction::UpdateLocalContent
                     | OperationAction::CreateLocalShortcut
+                    | OperationAction::CreatePlaceholder
+                    | OperationAction::Materialize
             )
         {
             local = Some(fs.check(&r.local).map_err(OperatorError::uncertain)?);
@@ -1186,8 +1224,7 @@ impl RemoteExecutor for GoogleOperator {
             )
             .await
             .map_err(|_| OperatorError::new(OperatorErrorKind::PermissionDenied))?;
-            self.run_with_journal(config, r, fs, session.session.google(), journal)
-                .await
+            Box::pin(self.run_with_journal(config, r, fs, session.session.google(), journal)).await
         })
     }
 }
@@ -1286,3 +1323,25 @@ mod live_upload_recovery_tests;
 
 #[cfg(test)]
 mod conflict_tests;
+
+impl GoogleOperator {
+    async fn verify_replica_effect(
+        &self,
+        request: &ExecuteOperationRequest,
+        session: &GoogleSession,
+        id: &RemoteId,
+    ) -> Result<GoogleFileSnapshot, OperatorError> {
+        if request.operation.action == OperationAction::CreatePlaceholder
+            || (request.operation.action == OperationAction::RegisterIdentity
+                && matches!((&request.local.name, &request.remote.name), (Evidence::Known(local), Evidence::Known(remote)) if local == &format!("{remote}.dsync")))
+            || matches!(
+                request.local.representation,
+                Evidence::Known(crate::placeholder::LocalRepresentation::Placeholder(_))
+            )
+        {
+            self.snapshot_metadata(session, id).await
+        } else {
+            Box::pin(self.verify_effect(session, id)).await
+        }
+    }
+}

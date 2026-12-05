@@ -120,6 +120,7 @@ async fn assert_initial_download(
     use_backend(&s, &mut executor, server.client.clone(), false);
     let inventory = executor.inventory.clone();
     let context_config = || ContextConfig {
+        on_demand: false,
         inventory_directory: s.0.join("inventory"),
         inventory_activity: None,
         account_id: config.account_id.clone(),
@@ -137,6 +138,7 @@ async fn assert_initial_download(
         trash_propagation_authorized: false,
         initial_association_authorized: false,
         roots: StartSynchronizationRequest {
+            on_demand: false,
             account_id: config.account_id.clone(),
             local_root: config.local_root.clone(),
             remote_root_id: config.remote_root_id.clone(),
@@ -150,6 +152,7 @@ async fn assert_initial_download(
     ));
     let (_stop, rx) = tokio::sync::watch::channel(false);
     let mut worker = Orchestrator {
+        on_demand: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         initial_sync: crate::orchestrator::initial_sync::InitialSync::default(),
         observations: Arc::default(),
         admission: Default::default(),

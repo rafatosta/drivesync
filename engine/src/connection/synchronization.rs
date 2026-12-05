@@ -231,19 +231,19 @@ impl Engine {
                 let result = async {
                     if let Some(session) = sessions.get(&request.account_id) {
                         if !session.orchestrator.is_finished() {
-                            if session.orchestrator.config().roots == request
-                                && (replace_scope
-                                    || (session
-                                        .orchestrator
-                                        .config()
-                                        .initial_association_authorized
-                                        == initial_association_authorized
-                                        && session
-                                            .orchestrator
-                                            .config()
-                                            .trash_propagation_authorized
-                                            == trash_propagation_authorized))
+                            if {
+                                let old = &session.orchestrator.config().roots;
+                                old.account_id == request.account_id
+                                    && old.local_root == request.local_root
+                                    && old.remote_root_id == request.remote_root_id
+                            } && (replace_scope
+                                || (session.orchestrator.config().initial_association_authorized
+                                    == initial_association_authorized
+                                    && session.orchestrator.config().trash_propagation_authorized
+                                        == trash_propagation_authorized))
                             {
+                                session.detectors.set_on_demand(request.on_demand);
+                                session.orchestrator.set_on_demand(request.on_demand);
                                 return Ok(session.orchestrator.status());
                             }
                             if !replace_scope {
@@ -330,6 +330,7 @@ impl Engine {
                             provider_id: account.provider,
                         };
                         let detectors = Detectors::open(ContextConfig {
+                            on_demand: config.roots.on_demand,
                             inventory_directory: directory.clone(),
                             inventory_activity: Some(inventory_activities.clone()),
                             account_id: config.roots.account_id.clone(),
@@ -575,13 +576,13 @@ fn recent_activity(
     }
     let kind = match operation.action {
         Action::Upload => Kind::Upload,
-        Action::Download => Kind::Download,
+        Action::Download | Action::Materialize => Kind::Download,
         Action::UpdateLocalContent | Action::UpdateRemoteContent => Kind::Update,
         Action::RenameLocal | Action::RenameRemote => Kind::Rename,
         Action::MoveLocal | Action::MoveRemote => Kind::Move,
         Action::RemoveLocal | Action::TrashRemote => Kind::Trash,
         Action::CreateLocalDirectory | Action::CreateRemoteDirectory => Kind::CreateFolder,
-        Action::CreateLocalShortcut => Kind::ProjectShortcut,
+        Action::CreateLocalShortcut | Action::CreatePlaceholder => Kind::ProjectShortcut,
         Action::RegisterIdentity | Action::Adopt | Action::ConfirmBaseline => return None,
     };
     let effect = operation.applied_effect.as_ref()?;
@@ -617,7 +618,7 @@ fn recent_activity(
         Action::Upload | Action::UpdateRemoteContent => {
             effect.remote.as_ref().map(|remote| &remote.size)
         }
-        Action::Download | Action::UpdateLocalContent => {
+        Action::Download | Action::UpdateLocalContent | Action::Materialize => {
             effect.local.as_ref().map(|local| &local.size)
         }
         _ => None,

@@ -6,6 +6,8 @@ use tokio::sync::watch;
 /// Starting activates read-only observation producers and the existing coordination contracts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StartSynchronizationRequest {
+    /// Defer content retrieval for new remote files; never evict local content.
+    pub on_demand: bool,
     pub account_id: AccountId,
     pub local_root: Path,
     pub remote_root_id: RemoteId,
@@ -343,6 +345,7 @@ pub enum SynchronizationErrorKind {
     NotStarted,
     Stopped,
     InvalidObservation,
+    MaterializationFailed,
 }
 
 /// Convergence proof for complete captured source rounds at a specific effect epoch.

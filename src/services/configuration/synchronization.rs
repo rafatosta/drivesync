@@ -22,6 +22,7 @@ pub(super) async fn apply_synchronization(engine: &Engine, config: &Configuratio
         );
         let _ = engine
             .configure_synchronization(StartSynchronizationRequest {
+                on_demand: config.on_demand,
                 account_id: config.account_id.clone(),
                 local_root,
                 remote_root_id: drivesync_engine::models::RemoteId(config.remote_id.clone()),

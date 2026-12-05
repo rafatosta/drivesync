@@ -107,6 +107,9 @@ pub(crate) fn resolvable(local: &LocalState, remote: &RemoteState) -> bool {
     {
         return false;
     }
+    if crate::placeholder::matches(local, remote) {
+        return true;
+    }
     if local.kind == Evidence::Known(FileKind::Directory)
         && matches!(&remote.mime_type, Evidence::Known(mime) if crate::providers::kind(mime) == crate::providers::RemoteKind::Directory)
     {

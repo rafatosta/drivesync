@@ -13,6 +13,7 @@ impl Configuration {
     pub(super) fn encode(&self) -> String {
         let key = glib::KeyFile::new();
         key.set_integer("Configuration", "version", 1);
+        key.set_boolean("Configuration", "on-demand", self.on_demand);
         key.set_string("Configuration", "account-id", &self.account_id.0);
         key.set_string("Configuration", "local-uri", &self.local_uri);
         key.set_string("Configuration", "remote-id", &self.remote_id);
@@ -28,6 +29,7 @@ impl Configuration {
             return Err(invalid());
         }
         let value = Self {
+            on_demand: key.boolean("Configuration", "on-demand")?,
             account_id: account_id.clone(),
             local_uri: key.string("Configuration", "local-uri")?.into(),
             remote_id: key.string("Configuration", "remote-id")?.into(),

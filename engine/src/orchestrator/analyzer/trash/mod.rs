@@ -60,7 +60,13 @@ pub(super) fn analyze(
             DecisionStatus::Defer,
         ));
     }
-    if file.baseline.projection != Some(crate::inventory::models::ProjectionKind::Native) {
+    if !matches!(
+        file.baseline.projection,
+        Some(
+            crate::inventory::models::ProjectionKind::Native
+                | crate::inventory::models::ProjectionKind::RemoteOnlyShortcut
+        )
+    ) {
         return Some(blocked(
             "Projection removal does not authorize document trash propagation.",
             Reason::Other,

@@ -10,7 +10,7 @@ pub(crate) const APP_ID: &str = match option_env!("DRIVESYNC_APP_ID") {
     Some(id) => id,
     None => "com.rtosta.DriveSync.Devel",
 };
-fn config() -> EngineConfig {
+pub(super) fn config() -> EngineConfig {
     let bundled = PathBuf::from("/app/share/drivesync/oauth.json");
     let development = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("data/oauth/development.json");
     let google_oauth_file = std::env::var_os("DRIVESYNC_GOOGLE_OAUTH_FILE")
@@ -91,6 +91,7 @@ pub(crate) fn run() -> adw::gtk::glib::ExitCode {
         app.add_action(&quit);
         background::install(app, &window);
         background::install_startup(app, &window, &toasts);
+        super::activation::install(app, &context);
         main_menu::install(app, &window);
         preferences::install(app, &navigation, &toasts, &context);
         app.set_accels_for_action("app.quit", &["<Primary>q"]);
@@ -103,6 +104,17 @@ pub(crate) async fn restore_engine(
     config: drivesync_engine::EngineConfig,
     context: &Context,
 ) -> drivesync_engine::EngineResult<Vec<drivesync_engine::Account>> {
+    while context.initializing.get() {
+        adw::gtk::glib::timeout_future(std::time::Duration::from_millis(50)).await;
+    }
+    struct Initialization(std::rc::Rc<std::cell::Cell<bool>>);
+    impl Drop for Initialization {
+        fn drop(&mut self) {
+            self.0.set(false);
+        }
+    }
+    context.initializing.set(true);
+    let _initialization = Initialization(context.initializing.clone());
     let current = context.engine.borrow().clone();
     let engine = match current {
         Some(engine) => engine,

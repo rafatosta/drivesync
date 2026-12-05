@@ -106,7 +106,10 @@ fn availability(
         return ContentAvailability::NotApplicable;
     }
     if local.state == FileState::Present {
-        let reference = match projection {
+        let reference = matches!(
+            local.representation,
+            Evidence::Known(crate::placeholder::LocalRepresentation::Placeholder(_))
+        ) || match projection {
             Some(ProjectionKind::GoogleWorkspaceShortcut | ProjectionKind::RemoteOnlyShortcut) => {
                 true
             }
@@ -232,6 +235,9 @@ mod availability_tests {
 
     fn local() -> LocalState {
         LocalState {
+            representation: crate::models::Evidence::Known(
+                crate::placeholder::LocalRepresentation::Content,
+            ),
             state: FileState::Present,
             path: Some("file.dsync".into()),
             name: Evidence::Known("file.dsync".into()),

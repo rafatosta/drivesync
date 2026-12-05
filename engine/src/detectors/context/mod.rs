@@ -28,6 +28,8 @@ pub(crate) use models::{AssociationCandidate, ContextConfig, File, Observations,
 
 /// Builds Analyzer input from one observation and its account-scoped persisted snapshot.
 pub(crate) struct Context {
+    on_demand: std::sync::atomic::AtomicBool,
+    materializations: std::sync::Mutex<std::collections::BTreeSet<crate::models::ItemId>>,
     inventory: Inventory,
     config: ContextConfig,
     cache: std::sync::Mutex<cache::Cache>,
@@ -60,6 +62,8 @@ impl Context {
         }
         .map_err(|_| ContextError::InventoryUnavailable)?;
         Ok(Self {
+            on_demand: std::sync::atomic::AtomicBool::new(config.on_demand),
+            materializations: Default::default(),
             inventory,
             config,
             cache: std::sync::Mutex::new(cache::Cache::default()),
@@ -353,6 +357,7 @@ fn validate_relative_path(path: &Path) -> Result<(), ContextError> {
 
 fn local_state(observation: LocalObservation) -> LocalState {
     LocalState {
+        representation: observation.representation,
         state: observation.state,
         path: observation.path,
         name: observation.name,
@@ -385,6 +390,7 @@ fn remote_state(observation: RemoteObservation) -> RemoteState {
 
 fn unknown_local_state() -> LocalState {
     LocalState {
+        representation: Evidence::NotCollected,
         state: FileState::Unknown,
         path: None,
         name: Evidence::NotCollected,
@@ -443,3 +449,42 @@ mod tests;
 
 #[cfg(test)]
 mod capture_tests;
+
+impl Context {
+    pub(super) fn set_on_demand(&self, enabled: bool) {
+        let _round = self.rounds.lock().unwrap();
+        self.on_demand
+            .store(enabled, std::sync::atomic::Ordering::Release);
+        self.captures.lock().unwrap().consolidated = None;
+        *self.cache.lock().unwrap() = cache::Cache::default();
+        self.horizon
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+    pub(super) fn request_materialization(&self, item: crate::models::ItemId) {
+        let _round = self.rounds.lock().unwrap();
+        self.materializations.lock().unwrap().insert(item);
+        self.captures.lock().unwrap().consolidated = None;
+        self.horizon
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+    pub(super) fn on_demand(&self) -> bool {
+        self.on_demand.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
+impl Context {
+    pub(super) fn content_required(
+        &self,
+    ) -> Result<Option<std::collections::BTreeSet<crate::models::RemoteId>>, ContextError> {
+        if !self.on_demand() {
+            return Ok(None);
+        }
+        let requested = self.materializations.lock().unwrap().clone();
+        let snapshots = self.snapshots_with(Trace::default())?;
+        Ok(Some(snapshots.into_iter().filter(|s| {
+            s.identity.item_id.as_ref().is_some_and(|id| requested.contains(id))
+                || s.baseline.projection == Some(crate::inventory::models::ProjectionKind::Native)
+                || s.pending_operations.iter().any(|op| op.action == crate::models::OperationAction::Materialize && matches!(op.state, crate::inventory::models::OperationState::Pending | crate::inventory::models::OperationState::Running | crate::inventory::models::OperationState::AppliedUnconfirmed | crate::inventory::models::OperationState::Failed))
+        }).filter_map(|s| s.identity.remote_id).collect()))
+    }
+}

@@ -2497,3 +2497,16 @@ msgstr "Sua conta e as pastas escolhidas serão salvas. Você poderá alterá-la
 
 msgid "Waiting for synchronization verification."
 msgstr "Aguardando a verificação da sincronização."
+
+msgid "On-demand files"
+msgstr "Arquivos sob demanda"
+
+msgid "Download remote files only when they are opened."
+msgstr "Baixar arquivos remotos somente quando forem abertos."
+
+
+msgid "DriveSync is downloading the file. It will open when the download finishes."
+msgstr "O DriveSync está baixando o arquivo. Ele será aberto ao concluir o download."
+
+msgid "The file could not be opened"
+msgstr "Não foi possível abrir o arquivo"

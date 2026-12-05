@@ -144,9 +144,11 @@ impl DbusService {
                 })?;
             bus.register_object(super::files::PATH, &interface)
                 .method_call(
-                    move |_bus, _sender, _path, _interface, method, _parameters, invocation| {
+                    move |_bus, _sender, _path, _interface, method, parameters, invocation| {
                         if method == "GetSyncRoots" {
                             invocation.return_value(Some(&roots.borrow().to_variant()));
+                        } else if method == "GetFileStates" {
+                            super::files::file_states(&parameters, invocation);
                         } else {
                             invocation.return_dbus_error(
                                 "org.freedesktop.DBus.Error.UnknownMethod",

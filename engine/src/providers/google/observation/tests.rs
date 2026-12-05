@@ -27,6 +27,7 @@ fn observer(server: &Server) -> GoogleObserver {
 }
 fn request(mode: RemoteObserveMode, budget: u64) -> RemoteObserveRequest {
     RemoteObserveRequest {
+        content_required: None,
         scope: RemoteScope {
             account_id: AccountId("account".into()),
             provider_id: ProviderId("google".into()),

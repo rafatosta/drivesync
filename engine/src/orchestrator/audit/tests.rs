@@ -35,6 +35,7 @@ async fn fixture() -> (Orchestrator, watch::Sender<bool>, Arc<TestPause>) {
     });
     let detectors = Arc::new(
         Detectors::open(ContextConfig {
+            on_demand: false,
             inventory_directory: directory.join("inventory"),
             inventory_activity: None,
             account_id: worker.config.roots.account_id.clone(),

@@ -27,6 +27,17 @@ impl GoogleOperator {
         ) {
             return self.recover_trash(config, record, fs, session).await;
         }
+        if record.command.action == OperationAction::Materialize
+            && fs.check(&record.local).is_ok()
+            && Filesystem::materialization_target(&record.command)
+                .is_ok_and(|path| fs.check_absent(&path).is_ok())
+        {
+            return RecoveryAssessment {
+                outcome: ExecutionEffect::NotApplied,
+                issue: Some(RecoveryIssue::NotDispatched),
+                effect: None,
+            };
+        }
         match record.command.action {
             OperationAction::RenameLocal
             | OperationAction::MoveLocal
@@ -158,6 +169,8 @@ impl GoogleOperator {
             }
             OperationAction::CreateLocalDirectory
             | OperationAction::CreateLocalShortcut
+            | OperationAction::CreatePlaceholder
+            | OperationAction::Materialize
             | OperationAction::Download
             | OperationAction::UpdateLocalContent => {
                 let Some(id) = record.command.remote_id.as_ref() else {
@@ -170,7 +183,11 @@ impl GoogleOperator {
                 {
                     return RecoveryAssessment::unknown(RecoveryIssue::RemoteInconclusive);
                 }
-                let remote = match self.snapshot(session, id).await {
+                let remote = match if record.command.action == OperationAction::CreatePlaceholder {
+                    self.snapshot_metadata(session, id).await
+                } else {
+                    self.snapshot(session, id).await
+                } {
                     Ok(snapshot) => normalize(&snapshot.file),
                     Err(_) => {
                         return RecoveryAssessment::unknown(RecoveryIssue::RemoteInconclusive)
@@ -215,25 +232,38 @@ impl GoogleOperator {
                 {
                     return RecoveryAssessment::unknown(RecoveryIssue::DestinationChanged);
                 }
-                match fs.published(record) {
+                match if record.command.action == OperationAction::Materialize {
+                    fs.materialized(record)
+                } else {
+                    fs.published(record)
+                } {
                     Ok(None) => RecoveryAssessment {
                         outcome: ExecutionEffect::NotApplied,
                         issue: Some(RecoveryIssue::NotDispatched),
                         effect: None,
                     },
                     Ok(Some(local)) if crate::evidence::equivalent(&local, &remote) => {
-                        let after = match self.snapshot(session, id).await {
-                            Ok(after) => after,
-                            Err(_) => {
-                                return RecoveryAssessment::unknown(
-                                    RecoveryIssue::RemoteInconclusive,
-                                )
-                            }
-                        };
+                        let after =
+                            match if record.command.action == OperationAction::CreatePlaceholder {
+                                self.snapshot_metadata(session, id).await
+                            } else {
+                                self.snapshot(session, id).await
+                            } {
+                                Ok(after) => after,
+                                Err(_) => {
+                                    return RecoveryAssessment::unknown(
+                                        RecoveryIssue::RemoteInconclusive,
+                                    )
+                                }
+                            };
                         if normalize(&after.file).version != remote.version {
                             return RecoveryAssessment::unknown(RecoveryIssue::SourceChanged);
                         }
-                        let local = match fs.published(record) {
+                        let local = match if record.command.action == OperationAction::Materialize {
+                            fs.materialized(record)
+                        } else {
+                            fs.published(record)
+                        } {
                             Ok(Some(local)) if crate::evidence::equivalent(&local, &remote) => {
                                 local
                             }

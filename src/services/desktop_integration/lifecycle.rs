@@ -9,6 +9,7 @@ use drivesync_engine::{sync_view::EngineView, Account, Engine};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 impl DesktopIntegration {
     pub(super) fn start(engine: Engine, accounts: &[Account], application_id: &str) -> Self {
+        super::files::attach_engine(engine.clone());
         let metadata = projection::metadata(accounts);
         let details_shared = Preferences::load().share_synchronization_details;
         // Subscribe before the first asynchronous step so no Engine publication is lost
@@ -53,6 +54,7 @@ impl DesktopIntegration {
 
 impl Drop for DesktopIntegration {
     fn drop(&mut self) {
+        super::files::detach_engine();
         if let Some(task) = self.task.get_mut().take() {
             task.abort();
         }

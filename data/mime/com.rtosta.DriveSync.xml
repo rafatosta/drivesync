@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-drivesync-placeholder">
+    <comment>DriveSync remote file</comment>
+    <comment xml:lang="pt_BR">Arquivo remoto do DriveSync</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.dsync" weight="50"/>
+    <magic priority="80"><match type="string" value="DriveSync placeholder&#10;" offset="0"/></magic>
+  </mime-type>
+</mime-info>

@@ -6,6 +6,7 @@
 //! deliberately absent: destinations come from current scoped observations.
 use crate::models::{AccountId, ItemId, ProviderId, RemoteId, SyncRootId};
 use serde::{Deserialize, Serialize};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 const MAGIC: &[u8] = b"DriveSync placeholder\n";
@@ -33,7 +34,7 @@ pub struct PlaceholderIdentity {
 }
 
 /// Validated descriptor. The local filename is not part of the remote identity.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Placeholder {
     identity: PlaceholderIdentity,
     source: ContentSource,
@@ -192,3 +193,103 @@ pub fn content_path(placeholder: &Path) -> Result<PathBuf, PlaceholderError> {
 
 #[cfg(test)]
 mod tests;
+
+/// Observed local bytes, independent of names and synchronization status.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LocalRepresentation {
+    Content,
+    Placeholder(Box<Placeholder>),
+    InvalidPlaceholder,
+}
+
+impl<'de> Deserialize<'de> for Placeholder {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Value {
+            identity: PlaceholderIdentity,
+            source: ContentSource,
+        }
+        let value = Value::deserialize(deserializer)?;
+        Self::new(value.identity, value.source).map_err(serde::de::Error::custom)
+    }
+}
+
+/// Inspect only a bounded prefix. Callers must pin the inode and verify its stamp around this read.
+pub(crate) fn inspect(reader: &mut impl std::io::Read) -> std::io::Result<LocalRepresentation> {
+    let mut header = vec![0; MAGIC.len()];
+    let mut count = 0;
+    while count < header.len() {
+        let n = reader.read(&mut header[count..])?;
+        if n == 0 {
+            return Ok(LocalRepresentation::Content);
+        }
+        count += n;
+    }
+    if header != MAGIC {
+        return Ok(LocalRepresentation::Content);
+    }
+    let mut bytes = header;
+    reader
+        .take((MAX_DESCRIPTOR_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    Ok(match Placeholder::decode(&bytes) {
+        Ok(value) => LocalRepresentation::Placeholder(Box::new(value)),
+        Err(_) => LocalRepresentation::InvalidPlaceholder,
+    })
+}
+
+pub(crate) fn for_item(
+    identity: &crate::models::FileIdentity,
+    provider: &ProviderId,
+) -> Option<Placeholder> {
+    Placeholder::new(
+        PlaceholderIdentity {
+            account_id: identity.account_id.clone(),
+            provider_id: provider.clone(),
+            sync_root_id: identity.sync_root_id.clone(),
+            item_id: identity.item_id.clone()?,
+            remote_id: identity.remote_id.clone()?,
+        },
+        ContentSource::Download,
+    )
+    .ok()
+}
+
+pub(crate) fn matches(
+    local: &crate::inventory::models::LocalState,
+    remote: &crate::inventory::models::RemoteState,
+) -> bool {
+    use crate::models::{Checksum, Evidence, FileKind, FileState};
+    use sha2::{Digest, Sha256};
+    let Evidence::Known(LocalRepresentation::Placeholder(descriptor)) = &local.representation
+    else {
+        return false;
+    };
+    let Ok(bytes) = descriptor.encode() else {
+        return false;
+    };
+    local.state == FileState::Present
+        && local.kind == Evidence::Known(FileKind::Regular)
+        && remote.state == FileState::Present
+        && remote.trashed == Evidence::Known(false)
+        && Some(&descriptor.identity.remote_id) == remote.id.as_ref()
+        && local.size == Evidence::Known(bytes.len() as u64)
+        && local.checksum
+            == Evidence::Known(Checksum {
+                algorithm: "sha256".into(),
+                value: format!("{:x}", Sha256::digest(bytes)),
+            })
+}
+
+pub(crate) fn local_name(name: &str, mime: &str, deferred: bool) -> Option<String> {
+    let name = crate::projections::local_name(name, mime)?;
+    if deferred && crate::providers::kind(mime) == crate::providers::RemoteKind::Binary {
+        placeholder_path(Path::new(&name))
+            .ok()?
+            .to_str()
+            .map(str::to_owned)
+    } else {
+        Some(name)
+    }
+}

@@ -23,6 +23,7 @@ pub(super) fn context() -> (Context, PathBuf) {
     ));
     let _ = fs::remove_dir_all(&directory);
     let context = Context::open(ContextConfig {
+        on_demand: false,
         inventory_directory: directory.clone(),
         inventory_activity: None,
         account_id: AccountId("account-a".into()),
@@ -41,6 +42,9 @@ pub(super) fn context() -> (Context, PathBuf) {
 
 pub(super) fn local_observation() -> LocalObservation {
     LocalObservation {
+        representation: crate::models::Evidence::Known(
+            crate::placeholder::LocalRepresentation::Content,
+        ),
         sync_root_id: SyncRootId("root-a".into()),
         state: FileState::Present,
         path: Some(PathBuf::from("folder/file.txt")),

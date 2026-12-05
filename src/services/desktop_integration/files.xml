@@ -4,6 +4,10 @@
       <arg name="revision" type="t" direction="out"/>
       <arg name="roots" type="as" direction="out"/>
     </method>
+    <method name="GetFileStates">
+      <arg name="paths" type="as" direction="in"/>
+      <arg name="states" type="a(sssd)" direction="out"/>
+    </method>
     <signal name="SyncRootsChanged">
       <arg name="revision" type="t"/>
       <arg name="roots" type="as"/>

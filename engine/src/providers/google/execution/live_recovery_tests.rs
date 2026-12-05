@@ -81,6 +81,9 @@ pub(super) fn sync_directory(accounts: &std::path::Path) -> PathBuf {
 }
 fn absent(path: &str, directory: bool) -> LocalState {
     LocalState {
+        representation: crate::models::Evidence::Known(
+            crate::placeholder::LocalRepresentation::Content,
+        ),
         state: FileState::Absent,
         path: Some(path.into()),
         name: Evidence::Known(path.into()),
@@ -437,6 +440,7 @@ async fn real_receipt_loss_and_new_engine_recovery() {
     .unwrap();
     engine
         .start_synchronization(StartSynchronizationRequest {
+            on_demand: false,
             account_id: expected.account.clone(),
             local_root: local_root.clone(),
             remote_root_id: remote_root,

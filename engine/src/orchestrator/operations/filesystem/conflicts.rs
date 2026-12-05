@@ -12,7 +12,7 @@ pub(in crate::orchestrator::operations) struct ArchiveManifest {
     pub remote_size: u64,
 }
 #[derive(Serialize, Deserialize)]
-struct DirectoryArchive {
+struct LocationArchive {
     id: String,
     local: crate::inventory::models::LocalState,
     remote: crate::inventory::models::RemoteState,
@@ -99,7 +99,7 @@ impl Filesystem {
             PathBuf::from(format!("/proc/self/fd/{}", parent.as_raw_fd())).join("manifest.json");
         match std::fs::symlink_metadata(path) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return self.directory_archived(&parent, id)
+                return self.location_archived(&parent, id)
             }
             Err(e) => return Err(error(e)),
             _ => {}
@@ -130,33 +130,34 @@ impl Filesystem {
         )?;
         Ok(true)
     }
-    fn directory_archived(&self, parent: &File, id: &Id) -> Result<bool, OperatorError> {
+    fn location_archived(&self, parent: &File, id: &Id) -> Result<bool, OperatorError> {
         let path =
-            PathBuf::from(format!("/proc/self/fd/{}", parent.as_raw_fd())).join("directory.json");
+            PathBuf::from(format!("/proc/self/fd/{}", parent.as_raw_fd())).join("location.json");
         match std::fs::symlink_metadata(path) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
             Err(e) => return Err(error(e)),
             _ => {}
         }
-        let file = Self::archive_file(parent, "directory.json")?;
-        let record: DirectoryArchive =
+        let file = Self::archive_file(parent, "location.json")?;
+        let record: LocationArchive =
             serde_json::from_reader(file.take(65536)).map_err(|_| stale())?;
         if record.id != id.0
-            || record.local.kind != Evidence::Known(FileKind::Directory)
+            || (record.local.kind != Evidence::Known(FileKind::Directory)
+                && !crate::placeholder::matches(&record.local, &record.remote))
             || !crate::conflicts::resolvable(&record.local, &record.remote)
         {
             return Err(stale());
         }
         Ok(true)
     }
-    pub(in crate::orchestrator::operations) fn archive_directory(
+    pub(in crate::orchestrator::operations) fn archive_location(
         &self,
         id: &Id,
         execution: &Id,
         local: &crate::inventory::models::LocalState,
         remote: &crate::inventory::models::RemoteState,
     ) -> Result<(), OperatorError> {
-        let bytes = serde_json::to_vec(&DirectoryArchive {
+        let bytes = serde_json::to_vec(&LocationArchive {
             id: id.0.clone(),
             local: local.clone(),
             remote: remote.clone(),
@@ -165,7 +166,7 @@ impl Filesystem {
         self.archive_bytes(
             id,
             execution,
-            "directory.json",
+            "location.json",
             &mut bytes.as_slice(),
             bytes.len() as u64,
             &format!("{:x}", Sha256::digest(&bytes)),
@@ -385,17 +386,17 @@ mod directory_tests {
         let id = Id("directory-conflict".into());
         executor
             .filesystem
-            .archive_directory(&id, &Id("execution".into()), &r.local, &r.remote)
+            .archive_location(&id, &Id("execution".into()), &r.local, &r.remote)
             .unwrap();
         assert!(executor.filesystem.conflict_archived(&id).unwrap());
         let data = std::fs::read(
             executor
                 .config
                 .local_root
-                .join(".drivesync/conflicts/directory-conflict/directory.json"),
+                .join(".drivesync/conflicts/directory-conflict/location.json"),
         )
         .unwrap();
-        let stored: DirectoryArchive = serde_json::from_slice(&data).unwrap();
+        let stored: LocationArchive = serde_json::from_slice(&data).unwrap();
         assert_eq!(stored.local, r.local);
         assert_eq!(stored.remote, r.remote);
         assert_eq!(

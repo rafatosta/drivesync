@@ -248,6 +248,7 @@ async fn real_workspace_projection_mixed_scope_and_restart() {
     }
     engine
         .start_synchronization(StartSynchronizationRequest {
+            on_demand: false,
             account_id: account.clone(),
             local_root: local.clone(),
             remote_root_id: remote.clone(),

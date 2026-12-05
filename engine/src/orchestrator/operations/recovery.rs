@@ -43,6 +43,8 @@ pub(super) fn record(
                 | OperationAction::Download
                 | OperationAction::UpdateLocalContent
                 | OperationAction::CreateLocalShortcut
+                | OperationAction::CreatePlaceholder
+                | OperationAction::Materialize
         ) {
             Some(Filesystem::stage_path(r)?)
         } else {
@@ -75,6 +77,8 @@ impl PersistingOperator {
                 | OperationAction::Download
                 | OperationAction::CreateRemoteDirectory
                 | OperationAction::CreateLocalShortcut
+                | OperationAction::CreatePlaceholder
+                | OperationAction::Materialize
                 | OperationAction::Upload
         ) {
             let remote_parents = if matches!(
@@ -161,6 +165,8 @@ impl PersistingOperator {
                 | OperationAction::CreateLocalDirectory
                 | OperationAction::Download
                 | OperationAction::CreateLocalShortcut
+                | OperationAction::CreatePlaceholder
+                | OperationAction::Materialize
                 | OperationAction::CreateRemoteDirectory
                 | OperationAction::Upload
                 | OperationAction::UpdateRemoteContent

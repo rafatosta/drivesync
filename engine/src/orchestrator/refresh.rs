@@ -97,6 +97,11 @@ impl Dependencies {
         })
     }
 
+    pub(super) fn include_source_path(mut self, path: Option<Path>) -> Self {
+        self.local_paths.extend(path);
+        self
+    }
+
     fn intersects(&self, other: &Self) -> bool {
         (self.item.is_some() && self.item == other.item)
             || (self.local_identity.is_some() && self.local_identity == other.local_identity)
@@ -204,5 +209,46 @@ mod tests {
         assert!(!refresh.current(&other, Some(0)));
         assert!(refresh.current(&other, Some(1)));
         assert!(!refresh.current(&file, Some(0)));
+    }
+}
+
+#[cfg(test)]
+mod representation_tests {
+    use super::*;
+    use crate::{
+        inventory::models::{AppliedEffect, Baseline},
+        models::FileState,
+    };
+    #[test]
+    fn representation_transition_invalidates_the_retired_placeholder_slot() {
+        let mut original = crate::orchestrator::analyzer::tests::fixture();
+        original.local.path = Some("file.txt.dsync".into());
+        let mut content = original.local.clone();
+        content.path = Some("file.txt".into());
+        if let Evidence::Known(identity) = &mut content.identity {
+            identity.inode += 1;
+        }
+        let effect = AppliedEffect {
+            local: Some(content),
+            remote: Some(original.remote.clone()),
+            remote_id: original.remote.id.clone(),
+            verified: true,
+        };
+        let dependencies =
+            Dependencies::for_effect(original.identity.item_id.clone().unwrap(), &effect)
+                .unwrap()
+                .include_source_path(original.local.path.clone());
+        let mut stale = original.clone();
+        stale.identity.item_id = None;
+        stale.identity.remote_id = None;
+        stale.remote.id = None;
+        stale.remote.state = FileState::Absent;
+        stale.remote.parents = Evidence::NotCollected;
+        stale.remote.name = Evidence::NotCollected;
+        stale.baseline = Baseline::never_synced();
+        let mut refresh = Refresh::default();
+        refresh.record(1, dependencies);
+        assert!(!refresh.current(&stale, Some(0)));
+        assert!(refresh.current(&stale, Some(1)));
     }
 }

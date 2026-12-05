@@ -34,6 +34,8 @@ pub(crate) struct RemoteObserverConfig {
 /// Remote scope and observation behavior requested for one observer round.
 #[derive(Debug, Clone)]
 pub(crate) struct RemoteObserveRequest {
+    /// None verifies all content; Some verifies only these conventional or requested replicas.
+    pub content_required: Option<std::collections::BTreeSet<RemoteId>>,
     /// Account, provider, and root isolation boundary.
     pub scope: RemoteScope,
     /// Whether to capture an initial, incremental, or recovery view.

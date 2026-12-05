@@ -21,6 +21,7 @@ pub(crate) struct PathRoot(pub PathBuf);
 
 /// Static synchronization scope and environment information used while consolidating items.
 pub(crate) struct ContextConfig {
+    pub on_demand: bool,
     /// Private directory that contains per-account Inventory data.
     pub inventory_directory: PathBuf,
     /// Shared account/root telemetry sink; Inventory remains the only event producer.
@@ -48,6 +49,8 @@ pub(crate) struct ContextConfig {
 impl ContextConfig {
     pub(super) fn environment(&self) -> Environment {
         Environment {
+            on_demand: self.on_demand,
+            materialize: false,
             local_root: self.local_root.clone(),
             remote_root_id: self.remote_root_id.clone(),
             local_root_available: self.local_root_available,
@@ -67,6 +70,8 @@ impl ContextConfig {
 /// Current execution environment facts; unknown destinations remain explicit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Environment {
+    pub on_demand: bool,
+    pub materialize: bool,
     /// Session-only authorization; a baseline never grants removal permission.
     pub trash_propagation_authorized: bool,
     /// Only fully observed empty directories may be trashed automatically.

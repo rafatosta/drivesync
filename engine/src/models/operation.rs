@@ -35,6 +35,10 @@ pub(crate) enum OperationAction {
     CreateLocalDirectory,
     /// Create a local shortcut for a provider-native item.
     CreateLocalShortcut,
+    /// Publish an inert descriptor without transferring remote content.
+    CreatePlaceholder,
+    /// Replace a verified placeholder with downloaded content and restore its original name.
+    Materialize,
 }
 
 /// One ordered operation in a proposed plan.

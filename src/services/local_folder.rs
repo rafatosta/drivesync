@@ -61,6 +61,35 @@ pub(crate) fn display(uri: &str) -> String {
     path.display().to_string()
 }
 
+/// A document-portal host path is only a routing hint; the Engine must independently
+/// resolve the item in its native synchronization root before admitting materialization.
+pub(crate) async fn activation_path(file: &gio::File) -> Result<PathBuf, glib::Error> {
+    let path = file.path().ok_or_else(|| {
+        glib::Error::new(
+            gio::IOErrorEnum::InvalidArgument,
+            "A local file is required",
+        )
+    })?;
+    if !is_portal(&path) {
+        return Ok(path);
+    }
+    let info = file
+        .query_info_future(
+            HOST_PATH,
+            gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+            glib::Priority::DEFAULT,
+        )
+        .await?;
+    info.attribute_string(HOST_PATH)
+        .and_then(|value| decode_path(&value))
+        .ok_or_else(|| {
+            glib::Error::new(
+                gio::IOErrorEnum::NotSupported,
+                "The document portal did not expose a native activation path",
+            )
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -104,6 +104,7 @@ async fn real_bidirectional_trash_scope_exit_and_restart() {
         std::fs::write(local.join("tree/child.bin"), b"stage10 retained child\n").unwrap();
     }
     let request = StartSynchronizationRequest {
+        on_demand: false,
         account_id: account.clone(),
         local_root: local.clone(),
         remote_root_id: remote,

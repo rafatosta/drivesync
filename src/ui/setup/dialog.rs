@@ -41,7 +41,7 @@ impl SetupDialog {
         window.set_title(Some(&gettextrs::gettext("Set up account")));
         window.set_default_size(1000, 720);
         let css = gtk::CssProvider::new();
-        css.load_from_data(include_str!("style.css"));
+        css.load_from_string(include_str!("style.css"));
         gtk::style_context_add_provider_for_display(
             &gtk::prelude::WidgetExt::display(window),
             &css,

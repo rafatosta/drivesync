@@ -155,3 +155,19 @@ pub(crate) fn verify_local_scope(
         }
     }
 }
+
+impl Detectors {
+    pub(crate) fn set_on_demand(&self, enabled: bool) {
+        self.context.set_on_demand(enabled);
+    }
+    pub(crate) fn request_materialization(&self, item: crate::models::ItemId) {
+        self.context.request_materialization(item);
+    }
+}
+impl Detectors {
+    pub(crate) fn content_required(
+        &self,
+    ) -> Result<Option<std::collections::BTreeSet<crate::models::RemoteId>>, ContextError> {
+        self.context.content_required()
+    }
+}

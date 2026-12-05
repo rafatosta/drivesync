@@ -17,6 +17,13 @@ pub(crate) fn equivalent(local: &LocalState, remote: &RemoteState) -> bool {
         return !crate::projections::workspace(remote)
             && equivalent(&present_local, &present_remote);
     }
+    if matches!(
+        local.representation,
+        Evidence::Known(crate::placeholder::LocalRepresentation::Placeholder(_))
+    ) {
+        return crate::placeholder::matches(local, remote)
+            && matches!((&local.name, &remote.name), (Evidence::Known(a), Evidence::Known(b)) if a == &format!("{b}.dsync"));
+    }
     if crate::projections::workspace(remote) {
         return crate::projections::equivalent(local, remote);
     }
@@ -66,6 +73,13 @@ pub(crate) fn trash_local_matches(current: &LocalState, previous: &LocalState) -
 
 /// Later metadata-only revisions are safe only with the same proven native representation.
 pub(crate) fn trash_source_matches(current: &RemoteState, previous: &RemoteState) -> bool {
+    if matches!(current.version, Evidence::Known(version) if crate::providers::valid_revision(version))
+        && current.state == FileState::Present
+        && current.trashed == Evidence::Known(false)
+        && crate::conflicts::remote_matches(current, previous)
+    {
+        return true;
+    }
     if crate::evidence::unchanged_binary(current, previous) {
         return true;
     }

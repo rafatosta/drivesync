@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) struct Captures {
     pub(super) local: Option<ScopeCapture>,
     pub(super) remote: Option<ScopeCapture>,
-    consolidated: Option<(Vec<InventorySnapshot>, Vec<File>)>,
+    pub(super) consolidated: Option<(Vec<InventorySnapshot>, Vec<File>)>,
 }
 impl Context {
     #[cfg(test)]
@@ -231,7 +231,13 @@ impl Context {
         trace: Trace<'_>,
     ) -> Result<Vec<File>, ContextError> {
         let observations = captures.observations(trace);
-        let view = View::new(captures, snapshots, &self.config.remote_root_id, trace);
+        let view = View::new(
+            captures,
+            snapshots,
+            &self.config.remote_root_id,
+            self.on_demand(),
+            trace,
+        );
         let queries = std::cell::Cell::new(0);
         let building = trace.count_lookups(&queries);
         let mut batch = building.batch(Work::Build, observations.len());
@@ -325,12 +331,30 @@ impl Context {
             return Ok(());
         }
         let snapshots = self.snapshots_with(trace)?;
-        let view = View::new(&captures, &snapshots, &self.config.remote_root_id, trace);
+        let view = View::new(
+            &captures,
+            &snapshots,
+            &self.config.remote_root_id,
+            self.on_demand(),
+            trace,
+        );
         self.enrich_view(file, &view);
         Ok(())
     }
 
     fn enrich_view(&self, file: &mut File, view: &View<'_>) {
+        file.environment.on_demand = self.on_demand();
+        file.environment.materialize = file
+            .identity
+            .item_id
+            .as_ref()
+            .is_some_and(|id| self.materializations.lock().unwrap().contains(id))
+            || file
+                .pending_operations
+                .iter()
+                .rev()
+                .find(|op| op.action == crate::models::OperationAction::Materialize)
+                .is_some_and(|op| op.state != crate::inventory::models::OperationState::Confirmed);
         let captures = view.captures;
         let local = &view.local;
         let remote = &view.remote;
@@ -460,7 +484,12 @@ impl Context {
                     }
                 }
                 let projected_name = match &file.remote.mime_type {
-                    Evidence::Known(mime) => crate::projections::local_name(name, mime),
+                    Evidence::Known(_) => file
+                        .remote
+                        .id
+                        .as_ref()
+                        .and_then(|id| view.names.get(id))
+                        .cloned(),
                     _ => None,
                 };
                 let Some(projected_name) = projected_name else {
@@ -524,7 +553,15 @@ impl Context {
                 file.environment.destination_remote_parent_id = Evidence::Known(parent_id.clone());
                 if remote_complete {
                     // A derived local filename is not the provider's document name.
-                    let destination_name = if crate::projections::workspace(&file.remote) {
+                    let placeholder_name = matches!(
+                        file.local.representation,
+                        Evidence::Known(crate::placeholder::LocalRepresentation::Placeholder(_))
+                    ) || (file.environment.on_demand
+                        && file.local.state == FileState::Absent
+                        && matches!(&file.remote.mime_type, Evidence::Known(mime) if crate::providers::kind(mime) == crate::providers::RemoteKind::Binary));
+                    let destination_name = if placeholder_name {
+                        name.strip_suffix(".dsync").unwrap_or(name)
+                    } else if crate::projections::workspace(&file.remote) {
                         match &file.remote.name {
                             Evidence::Known(remote_name) => remote_name,
                             _ => name,
@@ -534,7 +571,7 @@ impl Context {
                     };
                     let matches = view
                         .matches
-                        .get(&(parent_id.clone(), destination_name.clone()))
+                        .get(&(parent_id.clone(), destination_name.to_owned()))
                         .cloned()
                         .unwrap_or_default();
                     if matches.is_empty()
@@ -602,11 +639,32 @@ impl Context {
         use crate::projections;
         use crate::providers::{kind, RemoteKind};
         file.environment.projection_issue = None;
-        let reason = if file.local.state == FileState::Present
+        let materialization_collision = file.baseline.projection
+            == Some(crate::inventory::models::ProjectionKind::RemoteOnlyShortcut)
+            && file
+                .local
+                .path
+                .as_ref()
+                .and_then(|path| crate::placeholder::content_path(path).ok())
+                .is_some_and(|target| view.local.contains_key(&target));
+        let occupied_initial_content = file.environment.on_demand
+            && file.baseline.state == crate::inventory::models::BaselineState::NeverSynced
+            && matches!(&file.remote.mime_type, Evidence::Known(mime) if kind(mime) == RemoteKind::Binary)
+            && file
+                .remote
+                .id
+                .as_ref()
+                .and_then(|id| view.projected.get(id))
+                .and_then(|path| crate::placeholder::content_path(path).ok())
+                .is_some_and(|path| view.local.contains_key(&path));
+        let reason = if materialization_collision || occupied_initial_content {
+            Some(ProjectionIssue::NameCollision)
+        } else if file.local.state == FileState::Present
             && !matches!(
                 file.local.kind,
                 Evidence::Known(FileKind::Regular | FileKind::Directory)
-            ) {
+            )
+        {
             Some(ProjectionIssue::SpecialLocalFile)
         } else if file.local.state == FileState::Present
             && !matches!(&file.local.name,Evidence::Known(n) if projections::valid_name(n))
@@ -615,7 +673,12 @@ impl Context {
         } else if let (Evidence::Known(name), Evidence::Known(mime)) =
             (&file.remote.name, &file.remote.mime_type)
         {
-            let projected = projections::local_name(name, mime);
+            let projected = file
+                .remote
+                .id
+                .as_ref()
+                .and_then(|id| view.names.get(id))
+                .cloned();
             if projected.is_none() {
                 Some(ProjectionIssue::InvalidRemoteName)
             } else if kind(mime) == RemoteKind::RemoteShortcut {
@@ -642,6 +705,9 @@ impl Context {
                 {
                     Some(ProjectionIssue::OccupiedWorkspacePath)
                 } else if kind(mime) == RemoteKind::Binary
+                    && !file.environment.on_demand
+                    && file.baseline.projection
+                        != Some(crate::inventory::models::ProjectionKind::RemoteOnlyShortcut)
                     && file.remote.state == FileState::Present
                     && (!matches!(&file.remote.checksum,Evidence::Known(h) if crate::providers::valid_checksum(h))
                         || !matches!(file.remote.size, Evidence::Known(_)))
@@ -684,6 +750,7 @@ fn identity_key(identity: &Evidence<crate::models::LocalIdentity>) -> Option<Ide
 }
 /// Derived once per round. These indexes accelerate reads without introducing identity claims.
 struct View<'a> {
+    names: BTreeMap<RemoteId, String>,
     snapshots: &'a [InventorySnapshot],
     captures: &'a Captures,
     local: BTreeMap<Path, &'a LocalObservation>,
@@ -757,6 +824,7 @@ impl<'a> View<'a> {
         captures: &'a Captures,
         snapshots: &'a [InventorySnapshot],
         root: &RemoteId,
+        on_demand: bool,
         trace: Trace<'_>,
     ) -> Self {
         let local = captures.locals(trace);
@@ -862,6 +930,36 @@ impl<'a> View<'a> {
             }
         }
         associations.finish();
+        let by_remote: BTreeMap<_, _> = snapshots
+            .iter()
+            .filter_map(|snapshot| {
+                snapshot
+                    .identity
+                    .remote_id
+                    .as_ref()
+                    .map(|id| (id, snapshot))
+            })
+            .collect();
+        let names: BTreeMap<_, _> = remote
+            .iter()
+            .filter_map(|(id, entry)| {
+                let snapshot = by_remote.get(id).copied();
+                let deferred = snapshot.is_some_and(|s| {
+                    s.baseline.projection
+                        == Some(crate::inventory::models::ProjectionKind::RemoteOnlyShortcut)
+                }) || (on_demand
+                    && snapshot.is_none_or(|s| {
+                        s.baseline.state != crate::inventory::models::BaselineState::Synced
+                    }));
+                match (&entry.name, &entry.mime_type) {
+                    (Evidence::Known(name), Evidence::Known(mime)) => {
+                        crate::placeholder::local_name(name, mime, deferred)
+                            .map(|name| (id.clone(), name))
+                    }
+                    _ => None,
+                }
+            })
+            .collect();
         let mut remote_indexes = trace.batch(Work::Index, remote.len());
         let mut matches: BTreeMap<_, Vec<_>> = BTreeMap::new();
         let mut projected = BTreeMap::new();
@@ -875,8 +973,8 @@ impl<'a> View<'a> {
             if let (Evidence::Known(parents), Evidence::Known(name)) = (&entry.parents, &entry.name)
             {
                 if parents.len() == 1 {
-                    if let Evidence::Known(mime) = &entry.mime_type {
-                        if let Some(name) = crate::projections::local_name(name, mime) {
+                    if let Evidence::Known(_) = &entry.mime_type {
+                        if let Some(name) = names.get(id).cloned() {
                             projected_matches
                                 .entry((parents[0].clone(), name))
                                 .or_default()
@@ -889,13 +987,14 @@ impl<'a> View<'a> {
                         .push(id.clone());
                 }
             }
-            if let Some(path) = projected_path(entry, &remote, root, &mut BTreeSet::new()) {
+            if let Some(path) = projected_path(entry, &remote, root, &names, &mut BTreeSet::new()) {
                 projected.insert(id.clone(), path.clone());
                 candidates.entry(path).or_default().push(*entry);
             }
         }
         remote_indexes.finish();
         Self {
+            names,
             snapshots,
             captures,
             local,
@@ -1088,6 +1187,7 @@ fn projected_path(
     entry: &RemoteObservation,
     entries: &BTreeMap<RemoteId, &RemoteObservation>,
     root: &RemoteId,
+    names: &BTreeMap<RemoteId, String>,
     seen: &mut BTreeSet<RemoteId>,
 ) -> Option<Path> {
     let id = entry.remote_id.as_ref()?;
@@ -1104,13 +1204,7 @@ fn projected_path(
         return None;
     }
     if &parents[0] == root {
-        return Some(Path::from(crate::projections::local_name(
-            name,
-            match &entry.mime_type {
-                Evidence::Known(m) => m,
-                _ => return None,
-            },
-        )?));
+        return Some(Path::from(names.get(id)?));
     }
     let parent = entries.get(&parents[0])?;
     if parent.state != FileState::Present
@@ -1118,13 +1212,5 @@ fn projected_path(
     {
         return None;
     }
-    Some(
-        projected_path(parent, entries, root, seen)?.join(crate::projections::local_name(
-            name,
-            match &entry.mime_type {
-                Evidence::Known(m) => m,
-                _ => return None,
-            },
-        )?),
-    )
+    Some(projected_path(parent, entries, root, names, seen)?.join(names.get(id)?))
 }

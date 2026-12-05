@@ -56,6 +56,7 @@ pub(crate) struct ActivityChannels {
 
 /// Producer handle to a bounded per-account File queue. It exposes no Analyzer or Operator.
 pub(crate) struct OrchestratorHandle {
+    on_demand: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) admission: Arc<tokio::sync::Mutex<()>>,
     config: OrchestratorConfig,
     files: mpsc::Sender<Command>,
@@ -83,6 +84,12 @@ impl Drop for OrchestratorHandle {
     }
 }
 impl OrchestratorHandle {
+    pub(crate) fn set_on_demand(&self, enabled: bool) {
+        self.on_demand
+            .store(enabled, std::sync::atomic::Ordering::Release);
+        self.request_refresh();
+    }
+
     pub(crate) async fn attach_auditor(&self, detectors: Arc<crate::detectors::Detectors>) {
         let _ = self.files.send(Command::AttachAuditor(detectors)).await;
     }
@@ -351,7 +358,9 @@ fn start_guarded(
         analyzer_activities.clone(),
     );
     let admission = Arc::new(tokio::sync::Mutex::new(()));
+    let on_demand = Arc::new(std::sync::atomic::AtomicBool::new(config.roots.on_demand));
     let mut worker = Orchestrator {
+        on_demand: on_demand.clone(),
         initial_sync,
         observations: observations.clone(),
         admission: admission.clone(),
@@ -392,6 +401,7 @@ fn start_guarded(
         finished,
     ));
     OrchestratorHandle {
+        on_demand,
         admission,
         config,
         files,
@@ -424,6 +434,7 @@ enum Command {
     RoundCompleted(pending::CompletedRound),
 }
 struct Orchestrator {
+    on_demand: Arc<std::sync::atomic::AtomicBool>,
     observations: Arc<observations::Observations>,
     initial_sync: initial_sync::InitialSync,
     admission: Arc<tokio::sync::Mutex<()>>,
@@ -1098,6 +1109,19 @@ impl Orchestrator {
             self.settle();
             return outcome;
         }
+        if file.environment.on_demand != self.on_demand.load(std::sync::atomic::Ordering::Acquire) {
+            self.block(
+                item,
+                issue(
+                    SynchronizationIssueKind::DeferredFor(SynchronizationWait::FreshObservations),
+                    true,
+                ),
+            );
+            outcome.decision = DecisionStatus::Defer;
+            drop(admission);
+            self.settle();
+            return outcome;
+        }
         if !self.initial_sync.admit(&file, &item) {
             self.block(item, issue(SynchronizationIssueKind::Deferred, true));
             outcome.decision = DecisionStatus::Defer;
@@ -1386,6 +1410,20 @@ impl Orchestrator {
         let mut registered_local = false;
         let mut remaining = decision.operations.into_iter();
         while let Some(mut operation) = remaining.next() {
+            if file.environment.on_demand
+                != self.on_demand.load(std::sync::atomic::Ordering::Acquire)
+            {
+                self.block(
+                    item.clone(),
+                    issue(
+                        SynchronizationIssueKind::DeferredFor(
+                            SynchronizationWait::FreshObservations,
+                        ),
+                        true,
+                    ),
+                );
+                break;
+            }
             if *self.stop.borrow() {
                 break;
             }
@@ -1614,6 +1652,7 @@ impl Orchestrator {
             let expected_id = execution_id.clone();
             let expected_item = operation.item_ref.clone();
             let expected_action = operation.action;
+            let source_path = file.local.path.clone();
             let result = self
                 .operation_activities
                 .observe_with_context(
@@ -1686,11 +1725,21 @@ impl Orchestrator {
                                 | OperationAction::CreateLocalDirectory
                                 | OperationAction::CreateRemoteDirectory
                                 | OperationAction::CreateLocalShortcut
+                                | OperationAction::CreatePlaceholder
+                                | OperationAction::Materialize
                         )
                         .then(|| result.effect.as_ref())
                         .flatten()
                         .and_then(|effect| {
-                            refresh::Dependencies::for_effect(expected_item, effect)
+                            refresh::Dependencies::for_effect(expected_item, effect).map(
+                                |dependencies| {
+                                    if expected_action == OperationAction::Materialize {
+                                        dependencies.include_source_path(source_path.clone())
+                                    } else {
+                                        dependencies
+                                    }
+                                },
+                            )
                         });
                         if let Some(dependencies) = scoped {
                             self.affected.record(epoch, dependencies);
@@ -1816,9 +1865,9 @@ fn activity(action: OperationAction) -> SynchronizationActivity {
         OperationAction::Upload | OperationAction::UpdateRemoteContent => {
             SynchronizationActivity::Uploading
         }
-        OperationAction::Download | OperationAction::UpdateLocalContent => {
-            SynchronizationActivity::Downloading
-        }
+        OperationAction::Download
+        | OperationAction::UpdateLocalContent
+        | OperationAction::Materialize => SynchronizationActivity::Downloading,
         OperationAction::RenameRemote | OperationAction::RenameLocal => {
             SynchronizationActivity::Renaming
         }

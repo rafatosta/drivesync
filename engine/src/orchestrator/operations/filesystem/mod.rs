@@ -140,10 +140,14 @@ impl Filesystem {
         if !meta.is_file() && !meta.is_dir() {
             return Err(invalid());
         }
+        let mut representation = Evidence::NotApplicable;
         let checksum = if meta.is_file() {
             let _sample = crate::performance::Sample::begin("operation_local_verification");
             let mut file = self.read(path)?;
             let before = file.metadata().map_err(error)?;
+            representation =
+                Evidence::Known(crate::placeholder::inspect(&mut file).map_err(error)?);
+            file.rewind().map_err(error)?;
             let mut progress =
                 HashProgress::new(Phase::Checksum, Some(before.len()), Algorithm::Sha256);
             let result = (|| {
@@ -172,6 +176,7 @@ impl Filesystem {
             Evidence::NotApplicable
         };
         Ok(LocalState {
+            representation,
             state: FileState::Present,
             path: Some(path.to_owned()),
             name: path
@@ -479,6 +484,9 @@ impl Filesystem {
             .local_path
             .as_deref()
             .ok_or_else(invalid)?;
+        if request.operation.action == OperationAction::Materialize {
+            self.check_absent(&Self::materialization_target(&request.operation)?)?;
+        }
         let dest = self.entry(path)?;
         let stage_path = path.with_file_name(format!(
             ".drivesync-transfer-{}",
@@ -525,6 +533,8 @@ impl Filesystem {
             OperationAction::Download
                 | OperationAction::UpdateLocalContent
                 | OperationAction::CreateLocalShortcut
+                | OperationAction::CreatePlaceholder
+                | OperationAction::Materialize
         ) && journal.is_some()
         {
             let journal = journal.ok_or_else(stale)?;
@@ -536,7 +546,10 @@ impl Filesystem {
                 .and_then(|_| output.sync_all())
                 .map_err(|e| error(e).uncertain())?;
         }
-        let phase = if request.operation.action == OperationAction::UpdateLocalContent {
+        let phase = if matches!(
+            request.operation.action,
+            OperationAction::UpdateLocalContent | OperationAction::Materialize
+        ) {
             Phase::ReplaceLocal
         } else {
             Phase::PublishLocal
@@ -546,7 +559,10 @@ impl Filesystem {
             if let Some(journal) = journal {
                 journal.check_current().map_err(OperatorError::uncertain)?;
             }
-            if request.operation.action == OperationAction::UpdateLocalContent {
+            if matches!(
+                request.operation.action,
+                OperationAction::UpdateLocalContent | OperationAction::Materialize
+            ) {
                 self.check(&request.local)?;
                 let trash = prepare(&stage, &self.absolute.join(path))?;
                 self.check(&request.local)?;
@@ -571,7 +587,13 @@ impl Filesystem {
             dest.parent
                 .sync_all()
                 .map_err(|error_| error(error_).uncertain())?;
-            self.observe(path).map_err(OperatorError::uncertain)
+            let local = self.observe(path).map_err(OperatorError::uncertain)?;
+            if request.operation.action == OperationAction::Materialize {
+                self.finish_materialization(&request.operation, &local)
+                    .map_err(OperatorError::uncertain)
+            } else {
+                Ok(local)
+            }
         });
         publication.finish(match &result {
             Ok(_) => Outcome::Complete,

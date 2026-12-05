@@ -25,14 +25,16 @@ impl GoogleOperator {
                     .remote_id
                     .as_ref()
                     .ok_or_else(filesystem::stale)?;
-                let before = self.snapshot(session, remote_id).await?;
+                let before = Box::pin(self.verify_replica_effect(r, session, remote_id)).await?;
                 if !crate::conflicts::remote_matches(&normalize(&before.file), &r.remote) {
                     return Err(filesystem::stale());
                 }
                 fs.check(&r.local)?;
-                if r.local.kind == Evidence::Known(FileKind::Directory) {
-                    fs.archive_directory(id, &r.execution_id, &r.local, &r.remote)?;
-                    let after = self.snapshot(session, remote_id).await?;
+                if r.local.kind == Evidence::Known(FileKind::Directory)
+                    || crate::placeholder::matches(&r.local, &r.remote)
+                {
+                    fs.archive_location(id, &r.execution_id, &r.local, &r.remote)?;
+                    let after = Box::pin(self.verify_replica_effect(r, session, remote_id)).await?;
                     if after.file.version != before.file.version {
                         return Err(filesystem::stale());
                     }
@@ -86,7 +88,7 @@ impl GoogleOperator {
                     *remote_size,
                     &remote_hash.value,
                 )?;
-                let after = self.snapshot(session, remote_id).await?;
+                let after = Box::pin(self.verify_replica_effect(r, session, remote_id)).await?;
                 if after.file.version != before.file.version {
                     return Err(filesystem::stale());
                 }

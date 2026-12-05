@@ -726,6 +726,9 @@ async fn remote(
             observer
                 .observe(
                     RemoteObserveRequest {
+                        content_required: detectors
+                            .content_required()
+                            .map_err(|_| RemoteObserverError::Unavailable)?,
                         scope: RemoteScope {
                             account_id: config.roots.account_id.clone(),
                             provider_id: config.provider_id.clone(),

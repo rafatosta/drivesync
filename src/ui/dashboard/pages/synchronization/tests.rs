@@ -353,6 +353,7 @@ fn real_event1_download_updates_the_selected_account_operations() {
         window.present();
         engine
             .start_synchronization(drivesync_engine::StartSynchronizationRequest {
+                on_demand: false,
                 account_id: account.id.clone(),
                 local_root: local.clone(),
                 remote_root_id: drivesync_engine::models::RemoteId(env(

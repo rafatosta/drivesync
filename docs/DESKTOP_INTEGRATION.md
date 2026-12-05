@@ -439,3 +439,20 @@ Replace the bus name with `com.rtosta.DriveSync.Devel.Desktop` for the Devel pro
   by the Engine and D-Bus message limits.
 - Name loss or a missing session bus at startup is not retried until the next process start.
 - Isolated bus tests do not establish installed Flatpak or live desktop acceptance.
+
+## File activation and availability
+
+The shared MIME package registers `application/x-drivesync-placeholder` with a magic
+header and `.dsync` suffix. Desktop invocation forwards file arguments to the primary
+application, including while its window is hidden. Activation calls the public Engine
+materialization API and uses `GtkFileLauncher` for the resulting conventional file;
+Flatpak opening therefore uses the desktop portal. Errors preserve recoverable content
+and produce a native notification. No dedicated progress window is created.
+
+`Files1.GetFileStates(as paths) -> a(sssd)` is an additive query for up to 256 absolute
+paths supplied by the caller. Each returned tuple contains path, Engine item state,
+content availability and transfer fraction (`-1` when unknown). The adapter queries
+public Engine views and returns no file details when sharing is disabled; extensions
+do not access Inventory or providers. Installed or
+running extensions do not prove that a progress surface is visible. No current consumer
+acknowledges that capability, so activation retains native transfer notifications.

@@ -35,7 +35,22 @@ pub(crate) fn install_startup(
         // A desktop URI launch is forwarded to this primary instance just like
         // a manual launch. URI contents never participate in authentication.
         let hidden = command.options_dict().contains("background");
-        if !hidden {
+        let files: Vec<String> = command
+            .arguments()
+            .into_iter()
+            .skip(1)
+            .filter(|arg| {
+                arg.to_str().is_some_and(|text| {
+                    !text.starts_with('-')
+                        && !text.starts_with("drivesync:")
+                        && !text.starts_with("drivesync-devel:")
+                })
+            })
+            .map(|arg| command.create_file_for_arg(&arg).uri().to_string())
+            .collect();
+        if !files.is_empty() && app.lookup_action("materialize-files").is_some() {
+            app.activate_action("materialize-files", Some(&files.to_variant()));
+        } else if !hidden {
             app.activate();
         }
         if first.replace(false) {

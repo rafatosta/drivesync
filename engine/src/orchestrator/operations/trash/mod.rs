@@ -9,7 +9,10 @@ impl PersistingOperator {
     ) -> Result<(), OperatorError> {
         if !self.config.trash_propagation_authorized
             || stored.baseline.state != BaselineState::Synced
-            || stored.baseline.projection != Some(ProjectionKind::Native)
+            || !matches!(
+                stored.baseline.projection,
+                Some(ProjectionKind::Native | ProjectionKind::RemoteOnlyShortcut)
+            )
         {
             return Err(filesystem::stale());
         }

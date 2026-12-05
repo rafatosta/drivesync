@@ -29,6 +29,7 @@ pub(crate) fn engine_error(error: &EngineError) -> String {
             "The account name could not be saved. Check the value and try again."
         }
         EngineErrorKind::Synchronization(kind) => match kind {
+            drivesync_engine::SynchronizationErrorKind::MaterializationFailed => "The file could not be downloaded. Its recoverable representation has been preserved. Try again after checking synchronization issues.",
             drivesync_engine::SynchronizationErrorKind::InvalidConfiguration => {
                 "The synchronization folder configuration is invalid."
             }
