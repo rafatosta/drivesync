@@ -8,6 +8,9 @@
 mod client;
 pub use client::*;
 
+mod documents;
+pub use documents::{GoogleDocumentExport, GoogleDocumentRepresentations};
+
 pub(crate) mod folders;
 pub(crate) mod observation;
 pub(crate) mod semantics;
