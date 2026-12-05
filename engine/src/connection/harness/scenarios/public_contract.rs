@@ -522,6 +522,12 @@ async fn per_item_states_preserve_independent_proofs_and_aggregate_folders_suite
         .unwrap()
         .unwrap();
     assert!(initial.stable);
+    assert!(initial.items.iter().all(|item| item.availability
+        == if item.kind == Some(crate::models::FileKind::Directory) {
+            crate::models::ContentAvailability::NotApplicable
+        } else {
+            crate::models::ContentAvailability::Local
+        }));
     assert!(
         initial
             .items
@@ -567,6 +573,10 @@ async fn per_item_states_preserve_independent_proofs_and_aggregate_folders_suite
             .unwrap()
     };
     assert_eq!(get("d/conflict.txt").state, ItemState::Conflict);
+    assert_eq!(
+        get("d/conflict.txt").availability,
+        crate::models::ContentAvailability::Local
+    );
     assert_eq!(get("d/safe.txt").state, ItemState::Synchronized);
     assert_eq!(get("d").subtree_state, Some(ItemState::Conflict));
     assert!(view.items.iter().all(|i| i.identity.account_id == account));
@@ -646,5 +656,65 @@ async fn per_item_query_is_passive_and_never_confirms_a_running_effect_suite_reg
         .items
         .iter()
         .all(|i| i.state != ItemState::Synchronized));
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn content_availability_tracks_download_without_using_filename_suffix_suite_regular() {
+    use crate::models::ContentAvailability;
+    let mut h = Scenario::new("content-availability-download")
+        .account(
+            "a",
+            Seed::new().remote_file("ordinary.dsync", b"ordinary file content"),
+        )
+        .prepare()
+        .await;
+    let account = h.acct("a").account.id.clone();
+    let gate = Gate::new();
+    h.inject("a", Endpoint::Download, Fault::Hold(gate.clone()), Some(1));
+    h.start("a", Mode::Plain).await;
+    h.wait_gate(&gate).await;
+    let sample = h
+        .engine
+        .item_synchronization_states(account.clone())
+        .await
+        .unwrap()
+        .unwrap();
+    let item = sample
+        .items
+        .iter()
+        .find(|item| {
+            item.identity
+                .remote_id
+                .as_ref()
+                .is_some_and(|id| id.0 == h.remote_id("a", "ordinary.dsync"))
+        })
+        .unwrap();
+    assert_eq!(
+        item.availability,
+        ContentAvailability::RemoteOnly,
+        "{sample:?}"
+    );
+    gate.release();
+    h.converge("a").await;
+    let sample = h
+        .engine
+        .item_synchronization_states(account)
+        .await
+        .unwrap()
+        .unwrap();
+    let item = sample
+        .items
+        .iter()
+        .find(|item| {
+            item.item.local_path.as_deref() == Some(std::path::Path::new("ordinary.dsync"))
+        })
+        .unwrap();
+    assert_eq!(item.availability, ContentAvailability::Local, "{sample:?}");
+    assert_eq!(
+        h.local("a").read("ordinary.dsync"),
+        b"ordinary file content"
+    );
+    assert!(h.api_mutations("a").is_empty());
     h.finish().await;
 }

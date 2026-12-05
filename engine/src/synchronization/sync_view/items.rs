@@ -2,7 +2,7 @@
 use crate::{
     detectors::{File, ObservationCoverage},
     inventory::models::{BaselineState, OperationState},
-    models::{Evidence, FileIdentity, FileKind, SyncRootId},
+    models::{ContentAvailability, Evidence, FileIdentity, FileKind, FileState, SyncRootId},
     synchronization::{
         SynchronizationIssueKind as Issue, SynchronizationItem, SynchronizationPending,
     },
@@ -52,6 +52,8 @@ pub struct ItemView {
     pub identity: FileIdentity,
     pub item: SynchronizationItem,
     pub kind: Option<FileKind>,
+    /// Content location, independent of `state`, conflicts, activity and filename suffixes.
+    pub availability: ContentAvailability,
     pub state: ItemState,
     pub reason: Option<ItemReason>,
     /// Folder metadata and descendant health are separate facts. None for non-directories.
@@ -89,6 +91,61 @@ fn confirmed(file: &File) -> bool {
         && crate::conflicts::local_matches(local, &current_local)
         && crate::conflicts::remote_matches(remote, &current_remote)
         && crate::evidence::equivalent(&file.local, &file.remote)
+}
+
+fn availability(
+    local: &crate::inventory::models::LocalState,
+    remote: &crate::inventory::models::RemoteState,
+    projection: Option<crate::inventory::models::ProjectionKind>,
+) -> ContentAvailability {
+    use crate::inventory::models::ProjectionKind;
+    if matches!(
+        local.kind,
+        Evidence::Known(FileKind::Directory | FileKind::Symlink | FileKind::Unsupported)
+    ) {
+        return ContentAvailability::NotApplicable;
+    }
+    if local.state == FileState::Present {
+        let reference = match projection {
+            Some(ProjectionKind::GoogleWorkspaceShortcut | ProjectionKind::RemoteOnlyShortcut) => {
+                true
+            }
+            Some(ProjectionKind::Native) => false,
+            None => {
+                crate::projections::workspace(remote)
+                    && remote
+                        .id
+                        .as_ref()
+                        .is_some_and(|id| crate::projections::content_matches(local, id))
+            }
+        };
+        if reference {
+            return if remote.state == FileState::Present && remote.trashed == Evidence::Known(false)
+            {
+                ContentAvailability::RemoteOnly
+            } else {
+                ContentAvailability::Unknown
+            };
+        }
+        if local.kind == Evidence::Known(FileKind::Regular) {
+            return ContentAvailability::Local;
+        }
+    }
+    if local.state == FileState::Absent
+        && remote.state == FileState::Present
+        && remote.trashed == Evidence::Known(false)
+    {
+        return match &remote.mime_type {
+            Evidence::Known(mime)
+                if crate::providers::kind(mime) == crate::providers::RemoteKind::Directory =>
+            {
+                ContentAvailability::NotApplicable
+            }
+            Evidence::Known(_) => ContentAvailability::RemoteOnly,
+            _ => ContentAvailability::Unknown,
+        };
+    }
+    ContentAvailability::Unknown
 }
 
 fn rank(state: ItemState) -> u8 {
@@ -136,7 +193,8 @@ pub(crate) fn project_items(
         else if file.environment.projection_issue.is_some() { (ItemState::Attention, Some(ItemReason::Unsupported)) }
         else { (ItemState::Waiting, Some(ItemReason::Confirmation)) };
         let kind = match file.local.kind { Evidence::Known(kind) => Some(kind), _ => None };
-        ItemView { identity: file.identity, item, kind, state, reason, subtree_state: None, inventory_revision: file.inventory_revision }
+        let availability = availability(&file.local, &file.remote, file.baseline.projection);
+        ItemView { identity: file.identity, item, kind, availability, state, reason, subtree_state: None, inventory_revision: file.inventory_revision }
     }).collect::<Vec<_>>();
     aggregate_folders(&mut items);
     items
@@ -164,5 +222,107 @@ pub(crate) fn aggregate_folders(items: &mut [ItemView]) {
             state = ItemState::Unverified;
         }
         items[index].subtree_state = Some(state);
+    }
+}
+
+#[cfg(test)]
+mod availability_tests {
+    use super::*;
+    use crate::inventory::models::{LocalState, ProjectionKind, RemoteState};
+
+    fn local() -> LocalState {
+        LocalState {
+            state: FileState::Present,
+            path: Some("file.dsync".into()),
+            name: Evidence::Known("file.dsync".into()),
+            parent: Evidence::Known("".into()),
+            kind: Evidence::Known(FileKind::Regular),
+            identity: Evidence::NotCollected,
+            size: Evidence::NotCollected,
+            modified_at: Evidence::NotCollected,
+            changed_at: Evidence::NotCollected,
+            checksum: Evidence::NotCollected,
+            capabilities: Evidence::NotCollected,
+        }
+    }
+    fn remote() -> RemoteState {
+        RemoteState {
+            state: FileState::Present,
+            id: Some(crate::models::RemoteId("remote".into())),
+            name: Evidence::Known("file".into()),
+            parents: Evidence::NotCollected,
+            mime_type: Evidence::Known("application/pdf".into()),
+            size: Evidence::NotCollected,
+            checksum: Evidence::NotCollected,
+            version: Evidence::NotCollected,
+            modified_time: Evidence::NotCollected,
+            trashed: Evidence::Known(false),
+            capabilities: Evidence::NotCollected,
+        }
+    }
+
+    #[test]
+    fn references_do_not_claim_local_content_and_native_replicas_remain_local() {
+        let mut remote = remote();
+        remote.mime_type = Evidence::Known("application/vnd.google-apps.document".into());
+        for projection in [
+            ProjectionKind::GoogleWorkspaceShortcut,
+            ProjectionKind::RemoteOnlyShortcut,
+        ] {
+            assert_eq!(
+                availability(&local(), &remote, Some(projection)),
+                ContentAvailability::RemoteOnly
+            );
+        }
+        assert_eq!(
+            availability(&local(), &remote, Some(ProjectionKind::Native)),
+            ContentAvailability::Local
+        );
+        // A nearby Workspace object does not establish an unassociated local reference.
+        assert_eq!(
+            availability(&local(), &remote, None),
+            ContentAvailability::Local
+        );
+        remote.state = FileState::Unavailable;
+        assert_eq!(
+            availability(
+                &local(),
+                &remote,
+                Some(ProjectionKind::GoogleWorkspaceShortcut)
+            ),
+            ContentAvailability::Unknown
+        );
+    }
+
+    #[test]
+    fn missing_and_unavailable_local_evidence_are_distinct() {
+        let mut local = local();
+        let mut remote = remote();
+        local.state = FileState::Absent;
+        assert_eq!(
+            availability(&local, &remote, None),
+            ContentAvailability::RemoteOnly
+        );
+        local.state = FileState::Unavailable;
+        assert_eq!(
+            availability(&local, &remote, None),
+            ContentAvailability::Unknown
+        );
+        local.state = FileState::Absent;
+        remote.trashed = Evidence::Known(true);
+        assert_eq!(
+            availability(&local, &remote, None),
+            ContentAvailability::Unknown
+        );
+        local.state = FileState::Present;
+        assert_eq!(
+            availability(&local, &remote, None),
+            ContentAvailability::Local
+        );
+        local.kind = Evidence::Known(FileKind::Directory);
+        assert_eq!(
+            availability(&local, &remote, None),
+            ContentAvailability::NotApplicable
+        );
     }
 }

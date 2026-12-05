@@ -68,6 +68,20 @@ pub enum FileState {
     OutsideScope,
 }
 
+/// Availability of the represented content, independent of synchronization health.
+/// A local reference is not evidence that the referenced content is locally readable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ContentAvailability {
+    /// Current evidence does not establish where usable content is available.
+    Unknown,
+    /// Content is available only through the remote provider.
+    RemoteOnly,
+    /// The conventional content is present locally; this does not assert convergence.
+    Local,
+    /// Directories and unsupported filesystem entries do not have file content.
+    NotApplicable,
+}
+
 /// Broad filesystem entry kind, independent of any remote provider's MIME model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FileKind {
