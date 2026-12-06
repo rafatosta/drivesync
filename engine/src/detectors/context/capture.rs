@@ -962,7 +962,7 @@ impl<'a> View<'a> {
             .collect();
         let mut remote_indexes = trace.batch(Work::Index, remote.len());
         let mut matches: BTreeMap<_, Vec<_>> = BTreeMap::new();
-        let mut projected = BTreeMap::new();
+        let projected = projected_paths(&remote, root, &names);
         let mut projected_matches: BTreeMap<_, Vec<_>> = BTreeMap::new();
         let mut candidates: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for (id, entry) in &remote {
@@ -987,9 +987,8 @@ impl<'a> View<'a> {
                         .push(id.clone());
                 }
             }
-            if let Some(path) = projected_path(entry, &remote, root, &names, &mut BTreeSet::new()) {
-                projected.insert(id.clone(), path.clone());
-                candidates.entry(path).or_default().push(*entry);
+            if let Some(path) = projected.get(id) {
+                candidates.entry(path.clone()).or_default().push(*entry);
             }
         }
         remote_indexes.finish();
@@ -1183,34 +1182,68 @@ fn valid_name(name: &str) -> bool {
     crate::projections::valid_name(name)
 }
 
-fn projected_path(
-    entry: &RemoteObservation,
+/// Projects a captured forest with an iterative, memoized depth-first traversal.
+///
+/// Each identity has one parent and must reach the configured root through present
+/// directories. A gray entry is recorded as `None` before visiting its parent;
+/// encountering it again rejects a cycle and every dependent projection. Missing
+/// parents and unsupported names also remain unprojectable, never absent.
+///
+/// Tree invariants follow Kleppmann et al., *A Highly-Available Move Operation for
+/// Replicated Trees* (2022), https://martin.kleppmann.com/papers/move-op.pdf.
+/// This is validation of observed state, not their operation-log CRDT. Every edge
+/// is visited once; ordered indexes cost O((V+E) log V), plus the size of emitted
+/// paths. The explicit stack uses O(V) space and has no arbitrary depth cutoff.
+pub(super) fn projected_paths(
     entries: &BTreeMap<RemoteId, &RemoteObservation>,
     root: &RemoteId,
     names: &BTreeMap<RemoteId, String>,
-    seen: &mut BTreeSet<RemoteId>,
-) -> Option<Path> {
-    let id = entry.remote_id.as_ref()?;
-    if seen.len() >= 128 || !seen.insert(id.clone()) {
-        return None;
+) -> BTreeMap<RemoteId, Path> {
+    let mut memo: BTreeMap<RemoteId, Option<Path>> = BTreeMap::new();
+    for start in entries.keys() {
+        let mut stack = Vec::new();
+        let mut current = start.clone();
+        let mut path = loop {
+            if &current == root {
+                break Some(Path::new());
+            }
+            if let Some(path) = memo.get(&current) {
+                break path.clone();
+            }
+            memo.insert(current.clone(), None);
+            let Some(entry) = entries.get(&current) else {
+                break None;
+            };
+            let (Evidence::Known(name), Evidence::Known(parents)) = (&entry.name, &entry.parents)
+            else {
+                break None;
+            };
+            if entry.state != FileState::Present
+                || entry.trashed != Evidence::Known(false)
+                || !valid_name(name)
+                || !names.contains_key(&current)
+                || parents.len() != 1
+            {
+                break None;
+            }
+            if &parents[0] != root
+                && !entries.get(&parents[0]).is_some_and(|parent| {
+                    parent.state == FileState::Present
+                        && matches!(&parent.mime_type, Evidence::Known(mime)
+                    if crate::providers::kind(mime) == crate::providers::RemoteKind::Directory)
+                })
+            {
+                break None;
+            }
+            stack.push(current);
+            current = parents[0].clone();
+        };
+        while let Some(id) = stack.pop() {
+            path = path.map(|parent| parent.join(&names[&id]));
+            memo.insert(id, path.clone());
+        }
     }
-    let Evidence::Known(name) = &entry.name else {
-        return None;
-    };
-    let Evidence::Known(parents) = &entry.parents else {
-        return None;
-    };
-    if !valid_name(name) || parents.len() != 1 {
-        return None;
-    }
-    if &parents[0] == root {
-        return Some(Path::from(names.get(id)?));
-    }
-    let parent = entries.get(&parents[0])?;
-    if parent.state != FileState::Present
-        || !matches!(&parent.mime_type, Evidence::Known(mime) if crate::providers::kind(mime) == crate::providers::RemoteKind::Directory)
-    {
-        return None;
-    }
-    Some(projected_path(parent, entries, root, names, seen)?.join(names.get(id)?))
+    memo.into_iter()
+        .filter_map(|(id, path)| path.map(|path| (id, path)))
+        .collect()
 }

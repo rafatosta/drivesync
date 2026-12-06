@@ -54,6 +54,51 @@ fn remote(id: &str, name: &str, parent: &str, directory: bool) -> RemoteObservat
         event: None,
     }
 }
+
+#[test]
+fn forest_projection_rejects_cycles_missing_parents_and_accepts_deep_trees() {
+    use super::capture::projected_paths;
+    let mut entries = vec![
+        remote("a", "a", "b", true),
+        remote("b", "b", "a", true),
+        remote("child", "child", "a", false),
+        remote("orphan", "orphan", "missing", false),
+        remote("good", "good", "root", false),
+    ];
+    for i in 0..512 {
+        entries.push(remote(
+            &format!("d{i}"),
+            "d",
+            &if i == 0 {
+                "root".into()
+            } else {
+                format!("d{}", i - 1)
+            },
+            true,
+        ));
+    }
+    let index = entries
+        .iter()
+        .map(|e| (e.remote_id.clone().unwrap(), e))
+        .collect();
+    let names = entries
+        .iter()
+        .map(|e| {
+            (
+                e.remote_id.clone().unwrap(),
+                if let Evidence::Known(n) = &e.name {
+                    n.clone()
+                } else {
+                    unreachable!()
+                },
+            )
+        })
+        .collect();
+    let paths = projected_paths(&index, &RemoteId("root".into()), &names);
+    assert_eq!(paths.len(), 513);
+    assert_eq!(paths[&RemoteId("good".into())], Path::from("good"));
+    assert_eq!(paths[&RemoteId("d511".into())].components().count(), 512);
+}
 fn round(
     context: &Context,
     generation: u64,
