@@ -163,7 +163,11 @@ class SupervisionTests(unittest.TestCase):
             self.assertLess(elapsed, 5)
             pid = int(pidfile.read_text())
             status = pathlib.Path(f"/proc/{pid}/stat")
-            self.assertTrue(not status.exists() or status.read_text().split()[2] == "Z")
+            try:
+                state = status.read_text().split()[2]
+            except FileNotFoundError:
+                state = None  # The child was reaped between termination and observation.
+            self.assertIn(state, (None, "Z"))
 
 
 if __name__ == "__main__":
