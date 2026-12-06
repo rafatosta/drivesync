@@ -1,4 +1,28 @@
 //! Account-scoped coordination of pure analysis, ordered execution, and status publication.
+//!
+//! # Bounded admission and scheduling
+//!
+//! The bounded producer/consumer pattern is described by Arpaci-Dusseau and
+//! Arpaci-Dusseau, *Operating Systems: Three Easy Pieces*, chapters 30 and 31,
+//! <https://pages.cs.wisc.edu/~remzi/OSTEP/>. Here Tokio's bounded MPSC channel
+//! suspends producers when full; the coordinator also gates intake by queued work
+//! and active tasks. Latest observations use a separate channel so invalidation
+//! does not depend on draining the work queue. This is backpressure, not a
+//! provider request-rate or bandwidth limiter.
+//!
+//! The coordinator admits the oldest compatible queued plan, allowing unrelated
+//! work to bypass a blocked plan but not an earlier conflicting waiter. It retains
+//! reservations across plan steps and uses a JoinSet for completion-driven dispatch.
+//! The per-session positive `max_concurrent_operations` bounds active effect tasks;
+//! it is not a global cross-account cap or a fixed OS-thread pool. The resource
+//! compatibility checks and queue scan make this a dependency-aware admission
+//! policy rather than round-robin or strict FIFO. The ordering rule mitigates
+//! conflicting-work overtaking but does not establish bounded waiting or universal
+//! starvation freedom. See the same textbook's scheduling and concurrency chapters
+//! for the distinction between admission policy, fairness and execution mechanism.
+//!
+//! Harness concurrency scenarios hold provider effects to verify admission and
+//! the N+1 bound for N=1, 2 and 4; they do not prove fairness under arbitrary load.
 mod analyzer;
 mod audit;
 pub(crate) mod consolidation;
