@@ -8,6 +8,15 @@
 //! after the effect. This relies on the provider atomically enforcing If-Match,
 //! rather than on internal locks preventing external changes (RFC 9110, §13.1.1).
 //! See <https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.1>.
+//!
+//! Transaction recovery concepts (durable identity, logging and restart) are
+//! discussed by Gray and Reuter, *Transaction Processing: Concepts and Techniques*,
+//! chapters 9–11, <https://www.vldb.org/dblp/db/books/dbtext/Gray93.html>.
+//! The Engine adapts these concepts to external effects whose outcome may be
+//! unknown: recovery verifies or conditionally resumes the same durable intent,
+//! rather than assuming rollback or blindly replaying a mutation. This is not a
+//! distributed commit protocol. Harness recovery scenarios and F5 exercise these
+//! boundaries with lost responses, interrupted effects and reopen.
 use super::*;
 use crate::synchronization::SynchronizationItem;
 
