@@ -876,3 +876,34 @@ async fn workspace_content_writes_and_remote_shortcuts_are_refused_before_dispat
     );
     assert!(rows(&executor).is_empty());
 }
+
+#[test]
+fn stale_conflict_metadata_is_invalidated_without_losing_the_existing_durable_record() {
+    let sandbox = Sandbox::new();
+    let operator = setup(&sandbox);
+    let mut file = crate::orchestrator::analyzer::tests::fixture();
+    file.identity.account_id = operator.config.account_id.clone();
+    file.identity.sync_root_id = operator.config.sync_root_id.clone();
+    file.inventory_revision = Some(0);
+    operator.record_conflict(&file, "Content".into()).unwrap();
+    let stale = operator
+        .record_conflict(&file, "Content".into())
+        .unwrap_err();
+    assert_eq!(stale.code, OperatorErrorKind::ObservationInvalidated);
+    let query = InventoryLookup {
+        account_id: file.identity.account_id.clone(),
+        sync_root_id: file.identity.sync_root_id.clone(),
+        item_id: file.identity.item_id.clone(),
+        remote_id: None,
+        local_identity: Evidence::NotCollected,
+        local_path: None,
+    };
+    let stored = operator.inventory.lookup(query.clone()).snapshot.unwrap();
+    file.prior_conflict = stored.prior_conflict.clone();
+    file.inventory_revision = Some(stored.revision);
+    file.observations.remote_coverage = crate::detectors::ObservationCoverage::Partial;
+    operator
+        .record_conflict(&file, "incomplete refresh".into())
+        .unwrap();
+    assert_eq!(operator.inventory.lookup(query).snapshot.unwrap(), stored);
+}

@@ -55,6 +55,14 @@ pub(crate) struct ActivityChannels {
     pub(crate) inventory: InventoryInbox,
 }
 
+/// Durable attention is restored before publishing a session's first snapshot;
+/// no provider round or new synchronization decision is required to know it exists.
+#[derive(Default)]
+struct Restored {
+    initial_sync: initial_sync::InitialSync,
+    conflicts: Vec<SynchronizationPending>,
+}
+
 /// Producer handle to a bounded per-account File queue. It exposes no Analyzer or Operator.
 pub(crate) struct OrchestratorHandle {
     on_demand: Arc<std::sync::atomic::AtomicBool>,
@@ -259,7 +267,38 @@ pub(crate) fn open(
         )
         .map_err(|_| SynchronizationErrorKind::InventoryUnavailable)?,
     );
-    let initial_sync = initial_sync::InitialSync::open(inventory.clone(), &config)?;
+    let restored = Restored {
+        initial_sync: initial_sync::InitialSync::open(inventory.clone(), &config)?,
+        conflicts: inventory
+            .enumerate(crate::inventory::models::InventoryScopeQuery {
+                account_id: config.roots.account_id.clone(),
+                sync_root_id: config.sync_root_id.clone(),
+            })
+            .map_err(|_| SynchronizationErrorKind::InventoryUnavailable)?
+            .into_iter()
+            .filter_map(|snapshot| {
+                let conflict = snapshot
+                    .prior_conflict
+                    .filter(|conflict| !conflict.resolved)?;
+                Some(SynchronizationPending {
+                    item: SynchronizationItem {
+                        item_id: snapshot.identity.item_id,
+                        remote_id: snapshot.identity.remote_id,
+                        local_path: snapshot.local_path,
+                        display_name: match conflict.local.name {
+                            Evidence::Known(name) => Some(name),
+                            _ => None,
+                        },
+                    },
+                    issue: issue(SynchronizationIssueKind::Conflict, false),
+                    since: DateTime {
+                        unix_millis: conflict.updated_at.unix_millis,
+                    },
+                    missing: Vec::new(),
+                })
+            })
+            .collect(),
+    };
     let operator = operations::DefaultOperatorFactory::new(accounts, inventory, client)
         .create(OperatorConfig {
             expected_root_identity: config.expected_root_identity.clone(),
@@ -282,7 +321,7 @@ pub(crate) fn open(
         ownership,
         QUEUE_CAPACITY,
         Some(writer),
-        initial_sync,
+        restored,
         ActivityChannels {
             detectors: detector_activities,
             inventory: inventory_activities,
@@ -310,7 +349,7 @@ fn start(
         ownership,
         capacity,
         None,
-        initial_sync::InitialSync::default(),
+        Restored::default(),
         ActivityChannels {
             detectors: inbox,
             inventory,
@@ -323,7 +362,7 @@ fn start_guarded(
     ownership: Arc<RwLock<()>>,
     capacity: usize,
     writer: Option<Arc<dyn Send + Sync>>,
-    initial_sync: initial_sync::InitialSync,
+    restored: Restored,
     activity_channels: ActivityChannels,
 ) -> OrchestratorHandle {
     let ActivityChannels {
@@ -352,19 +391,12 @@ fn start_guarded(
         account: config.roots.account_id.clone(),
         root: config.sync_root_id.clone(),
     });
-    let (consolidator, snapshots) = Consolidator::new(
-        coordinator.clone(),
-        detector_activities.clone(),
-        operation_activities.clone(),
-        inventory_activities.clone(),
-        analyzer_activities.clone(),
-    );
     let admission = Arc::new(tokio::sync::Mutex::new(()));
     let effects = Arc::new(RwLock::new(()));
     let on_demand = Arc::new(std::sync::atomic::AtomicBool::new(config.roots.on_demand));
     let mut worker = Orchestrator {
         on_demand: on_demand.clone(),
-        initial_sync,
+        initial_sync: restored.initial_sync,
         observations: observations.clone(),
         admission: admission.clone(),
         audits: Default::default(),
@@ -396,6 +428,19 @@ fn start_guarded(
         reconciliation: Default::default(),
         retries: Default::default(),
     };
+    for pending in restored.conflicts {
+        let key = key(&pending.item);
+        worker.block(pending.item.clone(), pending.issue.clone());
+        worker.pending.insert(key, pending);
+    }
+    worker.coordinator.update(&worker, None);
+    let (consolidator, snapshots) = Consolidator::new(
+        coordinator.clone(),
+        detector_activities.clone(),
+        operation_activities.clone(),
+        inventory_activities.clone(),
+        analyzer_activities.clone(),
+    );
     let task = tokio::spawn(async move {
         worker.run(files_rx, ownership).await;
     });
@@ -1011,7 +1056,17 @@ impl Orchestrator {
             *previous = next;
         });
     }
-    fn block(&mut self, item: SynchronizationItem, issue: SynchronizationIssue) {
+    fn block(&mut self, item: SynchronizationItem, mut issue: SynchronizationIssue) {
+        // An older/incomplete envelope cannot withdraw a durable conflict merely
+        // because it cannot compare current replicas. Only conclusive analysis or
+        // a verified receipt may retire that attention; preserve its original age.
+        if pending::transient(issue.kind) {
+            if let Some((_, existing)) = self.blockers.values().find(|(old, existing)| {
+                same_item(old, &item) && existing.kind == SynchronizationIssueKind::Conflict
+            }) {
+                issue = existing.clone();
+            }
+        }
         let previous = self
             .pending
             .values()
@@ -1372,13 +1427,27 @@ impl Orchestrator {
                 self.unchanged.insert(id.clone(), file.clone());
             }
         }
-        if decision.status == DecisionStatus::Conflict {
+        if decision.status == DecisionStatus::Conflict
+            && (file
+                .prior_conflict
+                .as_ref()
+                .is_none_or(|conflict| conflict.resolved)
+                || crate::conflicts::resolvable(&file.local, &file.remote))
+        {
             let attributes = analyzer::conflict_attributes(&file);
             let reason = if attributes.is_empty() {
                 decision.reason.clone()
             } else {
                 attributes.join(", ")
             };
+            // Publish the Analyzer's known conflict before its durable write can
+            // become externally visible. Progress coalescing must not hide this
+            // functional boundary while observers continue producing rounds.
+            self.block(
+                item.clone(),
+                issue(SynchronizationIssueKind::Conflict, false),
+            );
+            self.coordinator.update(self, None);
             let coordination = self
                 .coordinator
                 .begin(Phase::ConflictPersistence, correlation.clone());
@@ -1396,14 +1465,20 @@ impl Orchestrator {
                 )
                 .await;
             drop(coordination);
-            if result.is_err() {
+            if let Err(error) = result {
+                if error.code == OperatorErrorKind::ObservationInvalidated {
+                    // OCC rejected a metadata intent, not the known conflict.
+                    // Derive a fresh record from current evidence without losing attention.
+                    self.local_refresh.notify_one();
+                    self.remote_refresh.notify_one();
+                    self.settle();
+                    return outcome;
+                }
                 self.block(item, issue(SynchronizationIssueKind::OperationFailed, true));
                 self.settle();
                 return outcome;
             }
         }
-        self.blockers
-            .retain(|_, (blocked, _)| !same_item(blocked, &item));
         if decision.status != DecisionStatus::Ready
             && !(decision.status == DecisionStatus::Adopt
                 && decision.execution.status == ExecutionStatus::Executable
@@ -1476,14 +1551,14 @@ impl Orchestrator {
                     pending.missing = missing_evidence(&decision.changeset);
                 }
             } else {
+                self.blockers
+                    .retain(|_, (blocked, _)| !same_item(blocked, &item));
                 self.pending
                     .retain(|_, pending| !same_item(&pending.item, &item));
             }
             self.settle();
             return outcome;
         }
-        self.pending
-            .retain(|_, pending| !same_item(&pending.item, &item));
         if decision.execution.status != ExecutionStatus::Executable
             || decision.operations.is_empty()
         {
@@ -1512,6 +1587,15 @@ impl Orchestrator {
             self.settle();
             return outcome;
         };
+        // Admission is not proof that an unresolved conflict has been retired.
+        // Keep that durable attention until refreshed confirmed facts discharge it.
+        self.blockers.retain(|_, (blocked, issue)| {
+            !same_item(blocked, &item) || issue.kind == SynchronizationIssueKind::Conflict
+        });
+        self.pending.retain(|_, pending| {
+            !same_item(&pending.item, &item)
+                || pending.issue.kind == SynchronizationIssueKind::Conflict
+        });
         let total = operations.len() as u64;
         self.operation_counts.admitted += total;
         let dispatched = 0;

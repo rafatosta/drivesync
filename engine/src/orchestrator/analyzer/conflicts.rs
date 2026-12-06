@@ -46,9 +46,8 @@ pub(super) fn labels(dimensions: &[activity::ConflictDimension]) -> Vec<&'static
 
 pub(super) fn dimensions(file: &File, changes: &Changeset) -> Vec<activity::ConflictDimension> {
     use activity::ConflictDimension as Dimension;
-    if !complete(file) {
-        return vec![];
-    }
+    // Positive incompatible attribute evidence survives partial scope coverage.
+    // Coverage is required to infer absence, not to erase already known changes.
     let changed = |name, local| {
         changes.attributes.get(&name).is_some_and(|c| {
             if local {

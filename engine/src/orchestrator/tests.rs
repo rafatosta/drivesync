@@ -1298,12 +1298,12 @@ async fn empty_queue_with_missing_evidence_stays_pending_and_keeps_wait_identity
 
 #[tokio::test]
 async fn unresolved_conflict_coexists_with_an_independent_plan() {
-    struct ConflictOperator(MockOperator);
+    struct ConflictOperator(MockOperator, Arc<std::sync::Mutex<Option<Snapshots>>>);
 
     impl Operator for ConflictOperator {
         fn record_conflict<'a>(
             &'a self,
-            _: &'a File,
+            file: &'a File,
             _: String,
         ) -> std::pin::Pin<
             Box<
@@ -1312,7 +1312,19 @@ async fn unresolved_conflict_coexists_with_an_independent_plan() {
                     + 'a,
             >,
         > {
-            Box::pin(async { Ok(()) })
+            Box::pin(async move {
+                let published = self.1.lock().unwrap().as_ref().unwrap().latest();
+                assert!(
+                    published
+                        .work
+                        .pending
+                        .iter()
+                        .any(|pending| pending.item.item_id == file.identity.item_id
+                            && pending.issue.kind == SynchronizationIssueKind::Conflict),
+                    "conflict attention must be published before persistence starts"
+                );
+                Ok(())
+            })
         }
 
         fn recover_with<'a>(
@@ -1328,17 +1340,22 @@ async fn unresolved_conflict_coexists_with_an_independent_plan() {
     }
 
     let pause = Arc::new(Pause::default());
+    let published = Arc::new(std::sync::Mutex::new(None));
     let handle = start(
         config(),
-        Box::new(ConflictOperator(MockOperator {
-            calls: Arc::new(Calls::default()),
-            outcome: OperationResultStatus::Succeeded,
-            pause: Some(pause.clone()),
-            panic: false,
-        })),
+        Box::new(ConflictOperator(
+            MockOperator {
+                calls: Arc::new(Calls::default()),
+                outcome: OperationResultStatus::Succeeded,
+                pause: Some(pause.clone()),
+                panic: false,
+            },
+            published.clone(),
+        )),
         Arc::new(RwLock::new(())),
         4,
     );
+    *published.lock().unwrap() = Some(handle.snapshots.clone());
     let mut conflicting = changed_file();
     let conflicted_id = crate::models::ItemId("conflicting-item".into());
     conflicting.identity.item_id = Some(conflicted_id.clone());
@@ -2186,4 +2203,144 @@ async fn verified_writes_invalidate_related_transient_work_but_preserve_conflict
     assert!(worker
         .pending
         .contains_key(&key(&provisional("d/conflict.txt"))));
+}
+
+#[tokio::test]
+async fn incomplete_reanalysis_cannot_replace_a_durable_conflict_with_transient_work() {
+    let (operator, _) = mock(OperationResultStatus::Succeeded);
+    let (mut worker, _stop) = direct(operator);
+    let mut file = changed_file();
+    file.remote.checksum = Evidence::Unavailable;
+    file.observations.remote_coverage = ObservationCoverage::Partial;
+    let item = SynchronizationItem {
+        item_id: file.identity.item_id.clone(),
+        remote_id: file.identity.remote_id.clone(),
+        local_path: file.local.path.clone(),
+        display_name: None,
+    };
+    worker.block(
+        item.clone(),
+        issue(SynchronizationIssueKind::Conflict, false),
+    );
+    let since = worker.pending.get(&key(&item)).unwrap().since;
+    assert_eq!(analyzer::analyze(&file).status, DecisionStatus::Defer);
+    let outcome = worker.process(file).await;
+    assert_eq!(outcome.decision, DecisionStatus::Defer);
+    let pending = worker.pending.get(&key(&item)).unwrap();
+    assert_eq!(pending.issue.kind, SynchronizationIssueKind::Conflict);
+    assert_eq!(pending.since, since);
+    assert_eq!(
+        worker.blockers.get(&key(&item)).unwrap().1.kind,
+        SynchronizationIssueKind::Conflict
+    );
+    for kind in [
+        SynchronizationIssueKind::Deferred,
+        SynchronizationIssueKind::PreconditionFailed,
+        SynchronizationIssueKind::DeferredFor(SynchronizationWait::FreshObservations),
+    ] {
+        worker.block(item.clone(), issue(kind, true));
+        assert_eq!(
+            worker.pending.get(&key(&item)).unwrap().issue.kind,
+            SynchronizationIssueKind::Conflict
+        );
+    }
+}
+
+#[tokio::test]
+async fn durable_conflicts_exist_in_the_initial_snapshot_before_any_worker_or_provider_round() {
+    let configuration = config();
+    let scope = Scope {
+        account: configuration.roots.account_id.clone(),
+        root: configuration.sync_root_id.clone(),
+    };
+    let (operator, _) = mock(OperationResultStatus::Succeeded);
+    let item = SynchronizationItem {
+        item_id: Some(crate::models::ItemId("persisted".into())),
+        remote_id: None,
+        local_path: Some("old.txt".into()),
+        display_name: None,
+    };
+    let handle = start_guarded(
+        configuration.clone(),
+        operator,
+        Arc::new(RwLock::new(())),
+        8,
+        None,
+        Restored {
+            initial_sync: Default::default(),
+            conflicts: vec![SynchronizationPending {
+                item,
+                issue: issue(SynchronizationIssueKind::Conflict, false),
+                since: DateTime { unix_millis: 123 },
+                missing: vec![],
+            }],
+        },
+        ActivityChannels {
+            detectors: ActivityInbox::test_scope(scope),
+            inventory: InventoryInbox::new(crate::inventory::ActivityScope {
+                account: configuration.roots.account_id,
+                root: Some(configuration.sync_root_id),
+            }),
+        },
+    );
+    // No await: the newly spawned worker cannot have run on this test's runtime.
+    let snapshot = handle.snapshot();
+    assert_eq!(snapshot.work.conflicts, 1);
+    assert_eq!(snapshot.work.pending[0].since.unix_millis, 123);
+    handle.stop().await;
+}
+
+#[tokio::test]
+async fn metadata_occ_invalidation_preserves_conflicts_but_real_store_failures_remain_errors() {
+    struct ConflictResult(OperatorErrorKind);
+    impl Operator for ConflictResult {
+        fn record_conflict<'a>(
+            &'a self,
+            _: &'a File,
+            _: String,
+        ) -> std::pin::Pin<
+            Box<
+                dyn std::future::Future<Output = Result<(), operations::models::OperatorError>>
+                    + Send
+                    + 'a,
+            >,
+        > {
+            Box::pin(async move {
+                Err(operations::models::OperatorError {
+                    code: self.0,
+                    retryable: false,
+                    effect: crate::models::ExecutionEffect::NotApplied,
+                })
+            })
+        }
+        fn recover_with<'a>(
+            &'a self,
+            _: operations::RecoveryObserver<'a>,
+        ) -> operations::RecoveryFuture<'a> {
+            Box::pin(async { Ok(vec![]) })
+        }
+        fn execute(&self, _: ExecuteOperationRequest) -> OperationFuture<'_> {
+            Box::pin(async { unreachable!("conflicts never authorize effects") })
+        }
+    }
+    for (error, expected) in [
+        (
+            OperatorErrorKind::ObservationInvalidated,
+            SynchronizationIssueKind::Conflict,
+        ),
+        (
+            OperatorErrorKind::Unavailable,
+            SynchronizationIssueKind::OperationFailed,
+        ),
+    ] {
+        let (mut worker, _stop) = direct(Box::new(ConflictResult(error)));
+        let mut file = changed_file();
+        file.remote.checksum = Evidence::Known(Checksum {
+            algorithm: "sha256".into(),
+            value: "independent-content".into(),
+        });
+        let outcome = worker.process(file).await;
+        assert_eq!(outcome.decision, DecisionStatus::Conflict);
+        assert_eq!(worker.pending.values().next().unwrap().issue.kind, expected);
+    }
 }

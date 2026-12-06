@@ -1105,3 +1105,32 @@ fn all_directory_move_proposals_validate_ancestor_cycles_and_unknown_ancestry() 
     assert_eq!(analyze(&f).status, DecisionStatus::Conflict);
     assert!(analyze(&f).operations.is_empty());
 }
+
+#[test]
+fn partial_coverage_does_not_erase_positive_conflict_evidence() {
+    let mut file = content_conflict();
+    file.observations.remote_coverage = ObservationCoverage::Partial;
+    let decision = analyze(&file);
+    assert_eq!(decision.status, DecisionStatus::Conflict);
+    assert!(decision.operations.is_empty());
+    file.remote.checksum = Evidence::Unavailable;
+    assert_eq!(analyze(&file).status, DecisionStatus::Defer);
+}
+
+#[test]
+fn reverting_to_the_common_baseline_confirms_and_retires_the_recorded_conflict() {
+    let mut file = fixture();
+    file.environment.destination_local_parent = file.local.parent.clone();
+    file.environment.destination_remote_parent_id = Evidence::Known(RemoteId("parent-a".into()));
+    file.prior_conflict = Some(stored_conflict(&content_conflict(), None));
+    let decision = analyze(&file);
+    assert_eq!(decision.status, DecisionStatus::Ready, "{decision:?}");
+    assert_eq!(decision.operations.len(), 1);
+    assert_eq!(
+        decision.operations[0].action,
+        OperationAction::ConfirmBaseline
+    );
+    file.remote.checksum = Evidence::Unavailable;
+    assert_eq!(analyze(&file).status, DecisionStatus::Conflict);
+    assert!(analyze(&file).operations.is_empty());
+}

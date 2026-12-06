@@ -169,7 +169,10 @@ fn analyze_item(file: &File) -> Decision {
                         || old.parent != file.local.parent
                 }) || file.baseline.remote.as_ref().is_some_and(|old| {
                     old.name != file.remote.name || old.parents != file.remote.parents
-                }))))
+                }) || file
+                    .prior_conflict
+                    .as_ref()
+                    .is_some_and(|conflict| !conflict.resolved))))
     {
         return metadata_plan(
             file,

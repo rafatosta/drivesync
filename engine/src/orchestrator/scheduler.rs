@@ -566,12 +566,7 @@ impl Orchestrator {
             .pending
             .iter()
             .filter(|(_, pending)| {
-                matches!(
-                    pending.issue.kind,
-                    SynchronizationIssueKind::Deferred
-                        | SynchronizationIssueKind::DeferredFor(_)
-                        | SynchronizationIssueKind::PreconditionFailed
-                ) && resources.affects(&pending.item)
+                pending::transient(pending.issue.kind) && resources.affects(&pending.item)
             })
             .map(|(key, _)| key.clone())
             .collect();

@@ -14,7 +14,17 @@ impl PersistingOperator {
             || !file.environment.local_root_available
             || !file.environment.remote_available
         {
-            return Err(filesystem::stale());
+            return if file
+                .prior_conflict
+                .as_ref()
+                .is_some_and(|conflict| !conflict.resolved)
+            {
+                Ok(())
+            } else {
+                Err(OperatorError::new(
+                    OperatorErrorKind::ObservationInvalidated,
+                ))
+            };
         }
         let _lease = activity::measured_context(
             Phase::Acquire,
@@ -22,7 +32,7 @@ impl PersistingOperator {
             |context| {
                 self.inventory
                     .execution_lease_with_context(context)
-                    .map_err(|_| filesystem::stale())
+                    .map_err(|_| OperatorError::new(OperatorErrorKind::Unavailable))
             },
         )?;
         let mut identity = file.identity.clone();
@@ -106,10 +116,14 @@ impl PersistingOperator {
                 context,
             )
         });
-        if result.status != WriteStatus::Written {
-            return Err(filesystem::stale());
+        match result.status {
+            WriteStatus::Written => Ok(()),
+            WriteStatus::RevisionConflict => Err(OperatorError::new(
+                OperatorErrorKind::ObservationInvalidated,
+            )),
+            WriteStatus::Unavailable => Err(OperatorError::new(OperatorErrorKind::Unavailable)),
+            _ => Err(OperatorError::new(OperatorErrorKind::InvalidRequest)),
         }
-        Ok(())
     }
     pub(super) fn validate_consent(
         &self,

@@ -28,6 +28,16 @@ pub(crate) struct CompletedRound {
     pub retained_items: BTreeSet<SynchronizationItem>,
 }
 
+/// Disposable waits cannot erase durable conflicts or recovery evidence.
+pub(super) fn transient(kind: SynchronizationIssueKind) -> bool {
+    matches!(
+        kind,
+        SynchronizationIssueKind::Deferred
+            | SynchronizationIssueKind::DeferredFor(_)
+            | SynchronizationIssueKind::PreconditionFailed
+    )
+}
+
 #[derive(Default)]
 pub(super) struct Reconciliation {
     local: Option<(u64, BTreeSet<Path>)>,
@@ -63,12 +73,7 @@ impl Reconciliation {
         };
         *local_epoch >= epoch
             && remote_epoch >= epoch
-            && matches!(
-                pending.issue.kind,
-                SynchronizationIssueKind::Deferred
-                    | SynchronizationIssueKind::DeferredFor(_)
-                    | SynchronizationIssueKind::PreconditionFailed
-            )
+            && transient(pending.issue.kind)
             && !self.local_items.contains(&pending.item)
             && !self.remote_items.contains(&pending.item)
             && (pending.item.item_id.is_some()
