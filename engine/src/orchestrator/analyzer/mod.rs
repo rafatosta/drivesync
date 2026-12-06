@@ -24,7 +24,55 @@ pub(crate) use models::{
 };
 
 /// Analyzes one File using only its consolidated evidence and persisted baseline.
+/// Every proposed directory move must preserve the captured tree's acyclicity,
+/// including policy and assisted-conflict plans. Unknown remote ancestry defers
+/// a move; a known cycle is a conflict. This does not lock external replicas.
 pub(crate) fn analyze(file: &File) -> Decision {
+    let result = analyze_item(file);
+    if file.local.kind != Evidence::Known(crate::models::FileKind::Directory) {
+        return result;
+    }
+    let remote_move = result
+        .operations
+        .iter()
+        .any(|op| op.action == OperationAction::MoveRemote);
+    let local_cycle = result.operations.iter().any(|op| op.action == OperationAction::MoveLocal
+        && matches!((&file.local.path, &op.parent), (Some(source), Some(destination)) if destination.starts_with(source)));
+    let remote_cycle = remote_move && file.environment.remote_move_cycle == Evidence::Known(true);
+    if !local_cycle
+        && !remote_cycle
+        && (!remote_move || file.environment.remote_move_cycle == Evidence::Known(false))
+    {
+        return result;
+    }
+    let conflict = local_cycle || remote_cycle;
+    let blocked = decision(
+        if conflict {
+            DecisionStatus::Conflict
+        } else {
+            DecisionStatus::Defer
+        },
+        if conflict {
+            "Concurrent tree changes would create an ancestor cycle."
+        } else {
+            "The remote destination ancestry is not completely known."
+        },
+        result.validation,
+        result.changeset,
+        vec![],
+        ExecutionStatus::NotExecutable,
+        vec![],
+    );
+    if conflict {
+        blocked.with_dimensions(vec![activity::ConflictDimension::Parent])
+    } else {
+        blocked
+    }
+}
+
+/// Domain policies propose operations; the outer analysis validates tree invariants
+/// for every proposal, including explicitly selected conflict resolutions.
+fn analyze_item(file: &File) -> Decision {
     let _sample = crate::performance::Sample::begin("analysis");
     let validation = validate(file);
     let changeset = compare(file);

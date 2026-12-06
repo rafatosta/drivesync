@@ -422,3 +422,37 @@ async fn causal_rename_move_atomic_save_and_path_reuse_retire_only_obsolete_wait
     assert!(h.stale_pending("a").is_none());
     h.finish().await;
 }
+
+#[tokio::test]
+async fn concurrent_ancestor_moves_are_held_before_creating_a_cycle_suite_regular() {
+    for workers in [1, 2, 4] {
+        let mut h = Scenario::new("ancestor-cycle")
+            .concurrency(workers)
+            .account("a", Seed::new().remote_dir("A").remote_dir("B"))
+            .launch(Mode::Plain)
+            .await;
+        h.converge("a").await;
+        let a = h.remote_id("a", "A");
+        let b = h.remote_id("a", "B");
+        h.stop_sources("a").await;
+        let writes = h.api_mutations("a").len();
+        h.local("a").rename("A", "B/A");
+        h.remote("a").move_to(&b, &a);
+        h.restart_engine().await;
+        h.wait_until("both incompatible ancestor moves become conflicts", |h| {
+            h.inventory("a")
+                .iter()
+                .filter(|s| s.prior_conflict.as_ref().is_some_and(|c| !c.resolved))
+                .count()
+                == 2
+        })
+        .await;
+        assert_held(&h).await;
+        assert_eq!(h.api_mutations("a").len(), writes);
+        assert_eq!(h.remote_id("a", "A"), a);
+        assert_eq!(h.remote_id("a", "A/B"), b);
+        assert!(h.local("a").exists("B/A"));
+        assert!(!h.local("a").exists("B/A/B"));
+        h.finish().await;
+    }
+}

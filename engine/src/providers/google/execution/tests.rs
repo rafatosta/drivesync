@@ -909,3 +909,128 @@ async fn operations_observability_cost() {
     let (cpu, rss) = usage();
     println!("operations-fixture {case} {enabled} wall_us={wall} cpu_us={} rss_kib={rss} publications={}", cpu - start.1, inbox.publication_count());
 }
+
+#[tokio::test]
+async fn provider_ancestor_walk_rejects_cycles_and_self_descendant_move_targets_before_writes() {
+    for cyclic in [false, true] {
+        let sandbox = Sandbox::new();
+        let server = endpoint(move |request| {
+            let (id, parent) = if request.contains("/files/child?") {
+                ("child", if cyclic { "other" } else { "source" })
+            } else if request.contains("/files/other?") {
+                ("other", "child")
+            } else {
+                ("source", "remote-root")
+            };
+            let mut value: serde_json::Value =
+                serde_json::from_str(&metadata(id, parent, 1, "bytes")).unwrap();
+            value["id"] = id.into();
+            value["mimeType"] = FOLDER.into();
+            (
+                200,
+                value.to_string(),
+                vec![("ETag".into(), "\"v1\"".into())],
+            )
+        })
+        .await;
+        let provider = operator(&sandbox, server.client.clone());
+        let executor = setup(&sandbox);
+        let config = &executor.config;
+        let result = provider
+            .ancestry(
+                config,
+                &GoogleSession::new("test", "synthetic"),
+                vec![RemoteId("child".into())],
+            )
+            .await;
+        if cyclic {
+            assert!(result.is_err());
+        } else {
+            assert!(result
+                .unwrap()
+                .iter()
+                .any(|s| s.id == Some(RemoteId("source".into()))));
+        }
+        std::fs::create_dir_all(config.local_root.join("file")).unwrap();
+        let mut request = request(&executor, OperationAction::MoveRemote);
+        request.operation.remote_id = Some(RemoteId("source".into()));
+        request.remote.id = request.operation.remote_id.clone();
+        request.identity.remote_id = request.operation.remote_id.clone();
+        request.operation.parent_id = Some(RemoteId("child".into()));
+        let before = server.requests.lock().unwrap().len();
+        assert!(provider
+            .run(
+                config,
+                &request,
+                &executor.filesystem,
+                &GoogleSession::new("test", "synthetic")
+            )
+            .await
+            .is_err());
+        let calls = server.requests.lock().unwrap();
+        assert!(calls[before..].iter().any(|r| r.contains("/files/child?")));
+        assert!(
+            !calls[before..].iter().any(|r| r.contains("/files?")),
+            "reject before destination publication checks"
+        );
+        drop(calls);
+        assert!(server
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|r| r.starts_with("GET ")));
+    }
+}
+
+#[tokio::test]
+async fn finite_deep_provider_ancestry_has_no_fixed_depth_cutoff_and_shared_paths_are_read_once() {
+    let sandbox = Sandbox::new();
+    let executor = setup(&sandbox);
+    let server = endpoint(|request| {
+        let id = request
+            .split("/files/")
+            .nth(1)
+            .unwrap()
+            .split('?')
+            .next()
+            .unwrap();
+        let level = id.strip_prefix('n').unwrap().parse::<usize>().unwrap();
+        let parent = if level == 0 {
+            "remote-root".into()
+        } else {
+            format!("n{}", level - 1)
+        };
+        let mut value: serde_json::Value =
+            serde_json::from_str(&metadata(id, &parent, 1, "")).unwrap();
+        value["id"] = id.into();
+        value["mimeType"] = FOLDER.into();
+        (
+            200,
+            value.to_string(),
+            vec![("ETag".into(), "\"v1\"".into())],
+        )
+    })
+    .await;
+    let provider = operator(&sandbox, server.client.clone());
+    let session = GoogleSession::new("test", "synthetic");
+    provider
+        .within(
+            &session,
+            &RemoteId("n255".into()),
+            &executor.config.remote_root_id,
+        )
+        .await
+        .unwrap();
+    let before = server.requests.lock().unwrap().len();
+    let ancestors = provider
+        .ancestry(
+            &executor.config,
+            &session,
+            vec![RemoteId("n255".into()), RemoteId("n200".into())],
+        )
+        .await
+        .unwrap();
+    assert_eq!(ancestors.len(), 256);
+    assert_eq!(server.requests.lock().unwrap().len() - before, 256);
+}

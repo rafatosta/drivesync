@@ -146,7 +146,8 @@ impl GoogleOperator {
         }
         Ok(snapshot)
     }
-    /// Follow actual parent identities, never names, with bounded cycle rejection.
+    /// Follow actual parent identities, never names; reject repeated identities.
+    /// A finite stable provider tree needs O(depth) reads and O(depth) memory.
     async fn within(
         &self,
         session: &GoogleSession,
@@ -159,7 +160,7 @@ impl GoogleOperator {
             .within(async {
                 let mut next = id.clone();
                 let mut visited = BTreeSet::new();
-                for _ in 0..128 {
+                loop {
                     if &next == root {
                         return Ok(());
                     }
@@ -185,7 +186,6 @@ impl GoogleOperator {
                     }
                     next = RemoteId(parents[0].0.clone());
                 }
-                Err(filesystem::stale())
             })
             .await;
         span.progress(
@@ -270,6 +270,13 @@ impl GoogleOperator {
         Ok(())
     }
     /// Pins ancestor location evidence; child mutations may advance a folder version without relocating it.
+    ///
+    /// Google supplies one parent per item (see
+    /// <https://developers.google.com/workspace/drive/api/reference/rest/v3/files>).
+    /// Only complete root-reaching chains enter the shared memo; seeing an item
+    /// again in the current chain rejects a cycle instead of accepting a prefix.
+    /// A finite stable forest takes O(V log V) indexing work and O(V) reads/space
+    /// across all requested ancestors. External changes still require revalidation.
     async fn ancestry(
         &self,
         config: &OperatorConfig,
@@ -283,11 +290,14 @@ impl GoogleOperator {
                 let mut seen = BTreeSet::new();
                 let mut ancestors = Vec::new();
                 for mut next in parents {
-                    for _ in 0..128 {
+                    let mut chain = BTreeSet::new();
+                    loop {
                         if next == config.remote_root_id || seen.contains(&next) {
                             break;
                         }
-                        seen.insert(next.clone());
+                        if !chain.insert(next.clone()) {
+                            return Err(filesystem::stale());
+                        }
                         let state = normalize(&self.snapshot(session, &next).await?.file);
                         checked += 1;
                         span.progress(
@@ -312,9 +322,8 @@ impl GoogleOperator {
                         next = ids[0].clone();
                         ancestors.push(state);
                     }
-                    if next != config.remote_root_id && !seen.contains(&next) {
-                        return Err(filesystem::stale());
-                    }
+                    // Only fully validated chains can terminate later walks.
+                    seen.extend(chain);
                 }
                 Ok(ancestors)
             })
@@ -464,6 +473,15 @@ impl GoogleOperator {
             };
             parents.extend(op.parent_id.iter().cloned());
             let ancestors = self.ancestry(config, session, parents).await?;
+            if op.action == OperationAction::MoveRemote
+                && r.remote.id.as_ref().is_some_and(|id| {
+                    ancestors
+                        .iter()
+                        .any(|ancestor| ancestor.id.as_ref() == Some(id))
+                })
+            {
+                return Err(filesystem::stale());
+            }
             if let Some(journal) = journal {
                 journal.checkpoint(RecoveryCheckpoint::RemoteAncestry(ancestors.clone()))?;
             }

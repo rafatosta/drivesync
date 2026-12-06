@@ -62,6 +62,7 @@ pub(in crate::orchestrator) fn fixture() -> File {
             remote_available: true,
             destination_local_parent: Evidence::NotCollected,
             destination_remote_parent_id: Evidence::NotCollected,
+            remote_move_cycle: Evidence::Known(false),
             destination_remote_matches: Evidence::NotCollected,
             destination_local_occupied: Evidence::NotCollected,
         },
@@ -1059,4 +1060,48 @@ fn exhaustive_two_dimension_reference_model_preserves_permitted_effects() {
             assert!(permitted, "{state:?}: {:?}", operation.action);
         }
     }
+}
+
+#[test]
+fn all_directory_move_proposals_validate_ancestor_cycles_and_unknown_ancestry() {
+    let mut f = fixture();
+    f.local.kind = Evidence::Known(FileKind::Directory);
+    f.local.checksum = Evidence::NotApplicable;
+    f.local.size = Evidence::NotApplicable;
+    f.remote.mime_type = Evidence::Known("application/vnd.google-apps.folder".into());
+    f.remote.checksum = Evidence::NotApplicable;
+    f.remote.size = Evidence::NotApplicable;
+    f.baseline.local = Some(f.local.clone());
+    f.baseline.remote = Some(f.remote.clone());
+    f.local.parent = Evidence::Known("destination".into());
+    f.local.path = Some("destination/file.txt".into());
+    f.environment.destination_remote_parent_id = Evidence::Known(RemoteId("destination-id".into()));
+    f.environment.destination_remote_matches = Evidence::Known(vec![]);
+    f.environment.destination_local_parent = Evidence::Known("folder".into());
+    let safe = analyze(&f);
+    assert!(
+        safe.operations
+            .iter()
+            .any(|op| op.action == OperationAction::MoveRemote),
+        "{safe:?}"
+    );
+    f.environment.remote_move_cycle = Evidence::Known(true);
+    let cyclic = analyze(&f);
+    assert_eq!(cyclic.status, DecisionStatus::Conflict);
+    assert!(cyclic.operations.is_empty());
+    f.environment.remote_move_cycle = Evidence::NotCollected;
+    let unknown = analyze(&f);
+    assert_eq!(unknown.status, DecisionStatus::Defer);
+    assert!(unknown.operations.is_empty());
+
+    f.local = f.baseline.local.clone().unwrap();
+    f.remote.parents = Evidence::Known(vec![RemoteId("descendant".into())]);
+    f.environment.destination_local_parent = Evidence::Known("folder/file.txt/child".into());
+    f.environment.destination_local_occupied = Evidence::Known(false);
+    assert!(analyze_item(&f)
+        .operations
+        .iter()
+        .any(|op| op.action == OperationAction::MoveLocal));
+    assert_eq!(analyze(&f).status, DecisionStatus::Conflict);
+    assert!(analyze(&f).operations.is_empty());
 }

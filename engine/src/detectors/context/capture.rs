@@ -475,6 +475,7 @@ impl Context {
         // Destination evidence is rebuilt from this pair of rounds, never carried across failure.
         file.environment.destination_local_parent = Evidence::NotCollected;
         file.environment.destination_remote_parent_id = Evidence::NotCollected;
+        file.environment.remote_move_cycle = Evidence::NotCollected;
         file.environment.destination_remote_matches = Evidence::NotCollected;
         file.environment.destination_local_occupied = Evidence::NotCollected;
         if let (Evidence::Known(parents), Evidence::Known(name)) =
@@ -598,6 +599,15 @@ impl Context {
                     }
                     file.environment.destination_remote_matches = Evidence::Known(matches);
                 }
+            }
+        }
+        if file.local.kind == Evidence::Known(FileKind::Directory) {
+            if let (Some(id), Evidence::Known(parent)) = (
+                &file.identity.remote_id,
+                &file.environment.destination_remote_parent_id,
+            ) {
+                file.environment.remote_move_cycle =
+                    view.move_cycle(id, parent, &self.config.remote_root_id);
             }
         }
         file.environment.trash_tree_safe = if file.local.kind
@@ -781,6 +791,43 @@ struct View<'a> {
     remote_complete: bool,
 }
 impl<'a> View<'a> {
+    /// A proposed edge is cyclic iff its destination reaches its source. Captures
+    /// supply single-parent identities; an incomplete or cyclic chain stays unknown.
+    /// Uses the same acyclicity invariant/reference as [`projected_paths`]; this
+    /// read-only fact leaves the synchronization decision to Analyzer.
+    /// O(depth log depth) time and O(depth) space, with no wall-clock assumptions.
+    fn move_cycle(&self, source: &RemoteId, target: &RemoteId, root: &RemoteId) -> Evidence<bool> {
+        if !self.remote_complete {
+            return Evidence::NotCollected;
+        }
+        let mut next = target;
+        let mut seen = BTreeSet::new();
+        loop {
+            if next == source {
+                return Evidence::Known(true);
+            }
+            if next == root {
+                return Evidence::Known(false);
+            }
+            if !seen.insert(next) {
+                return Evidence::Unavailable;
+            }
+            let Some(entry) = self.remote.get(next) else {
+                return Evidence::NotCollected;
+            };
+            if entry.state != FileState::Present || entry.trashed != Evidence::Known(false) {
+                return Evidence::NotCollected;
+            }
+            let Evidence::Known(parents) = &entry.parents else {
+                return Evidence::NotCollected;
+            };
+            if parents.len() != 1 {
+                return Evidence::NotCollected;
+            }
+            next = &parents[0];
+        }
+    }
+
     /// History is not an active descendant only when both complete captures still prove
     /// its confirmed trash baseline. Unknown effects, conflicts, restored identities and
     /// reused paths remain blockers. Mere absence or tombstone age is never sufficient.
