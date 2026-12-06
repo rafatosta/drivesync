@@ -14,8 +14,10 @@ pub(crate) fn equivalent(local: &LocalState, remote: &RemoteState) -> bool {
         let mut present_remote = remote.clone();
         present_remote.state = FileState::Present;
         present_remote.trashed = Evidence::Known(false);
-        return !crate::projections::workspace(remote)
-            && equivalent(&present_local, &present_remote);
+        return equivalent(&present_local, &present_remote);
+    }
+    if crate::projections::workspace(remote) {
+        return crate::projections::equivalent(local, remote);
     }
     if matches!(
         local.representation,
@@ -23,9 +25,6 @@ pub(crate) fn equivalent(local: &LocalState, remote: &RemoteState) -> bool {
     ) {
         return crate::placeholder::matches(local, remote)
             && matches!((&local.name, &remote.name), (Evidence::Known(a), Evidence::Known(b)) if a == &format!("{b}.dsync"));
-    }
-    if crate::projections::workspace(remote) {
-        return crate::projections::equivalent(local, remote);
     }
     if local.state != FileState::Present
         || remote.state != FileState::Present

@@ -136,3 +136,71 @@ fn suffix_preserves_names_and_extensions_and_does_not_follow_paths() {
     );
     assert!(placeholder_path(Path::new(&"x".repeat(249))).is_ok());
 }
+
+#[test]
+fn native_references_are_bounded_versioned_scoped_and_distinct_from_binary_placeholders() {
+    let mut id = identity();
+    id.provider_id = ProviderId("google".into());
+    let source = ContentSource::OpenRemote {
+        mime_type: "application/vnd.google-apps.document".into(),
+    };
+    let reference = Placeholder::new(id.clone(), source.clone()).unwrap();
+    let bytes = reference.encode().unwrap();
+    assert_eq!(Placeholder::decode(&bytes).unwrap(), reference);
+    assert!(matches!(
+        inspect(&mut &bytes[..]).unwrap(),
+        LocalRepresentation::NativeReference(_)
+    ));
+    let binary = Placeholder::new(id.clone(), ContentSource::Download)
+        .unwrap()
+        .encode()
+        .unwrap();
+    assert!(matches!(
+        inspect(&mut &binary[..]).unwrap(),
+        LocalRepresentation::Placeholder(_)
+    ));
+    assert_eq!(
+        inspect(&mut &b"<!doctype html><html>real</html>"[..]).unwrap(),
+        LocalRepresentation::Content
+    );
+    let future = String::from_utf8(bytes.clone())
+        .unwrap()
+        .replace("\"version\":1", "\"version\":2");
+    assert_eq!(
+        Placeholder::decode(future.as_bytes()),
+        Err(PlaceholderError::UnsupportedVersion)
+    );
+    let unknown = String::from_utf8(bytes.clone())
+        .unwrap()
+        .replace("\"version\":1", "\"extra\":true,\"version\":1");
+    assert_eq!(
+        Placeholder::decode(unknown.as_bytes()),
+        Err(PlaceholderError::InvalidFormat)
+    );
+    let deep = format!(
+        "DriveSync placeholder\n{}0{}",
+        "[".repeat(256),
+        "]".repeat(256)
+    );
+    assert!(Placeholder::decode(deep.as_bytes()).is_err());
+    id.provider_id = ProviderId("other".into());
+    assert_eq!(
+        Placeholder::new(id, source),
+        Err(PlaceholderError::InvalidSource)
+    );
+    for mime in [
+        "text/html",
+        "application/vnd.google-apps.shortcut",
+        "application/vnd.google-apps.unknown",
+    ] {
+        assert_eq!(
+            Placeholder::new(
+                reference.identity().clone(),
+                ContentSource::OpenRemote {
+                    mime_type: mime.into()
+                }
+            ),
+            Err(PlaceholderError::InvalidSource)
+        );
+    }
+}

@@ -1509,6 +1509,22 @@ impl Remote {
             id
         })
     }
+    pub fn create_native(&self, parent: &str, name: &str, mime: &str) -> String {
+        self.with(|d| {
+            let id = d.fresh_id();
+            d.insert(
+                id.clone(),
+                name.into(),
+                vec![parent.into()],
+                mime.into(),
+                Vec::new(),
+            );
+            id
+        })
+    }
+    pub fn mime(&self, id: &str) -> String {
+        self.with(|d| d.nodes[id].mime.clone())
+    }
     pub fn create_file(&self, parent: &str, name: &str, content: &[u8]) -> String {
         self.create_file_marked(parent, name, content).0
     }

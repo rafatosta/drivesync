@@ -32,6 +32,11 @@ impl GoogleOperator {
                 fs.check(&r.local)?;
                 if r.local.kind == Evidence::Known(FileKind::Directory)
                     || crate::placeholder::matches(&r.local, &r.remote)
+                    || (crate::projections::workspace(&r.remote)
+                        && r.remote
+                            .id
+                            .as_ref()
+                            .is_some_and(|id| crate::projections::content_matches(&r.local, id)))
                 {
                     fs.archive_location(id, &r.execution_id, &r.local, &r.remote)?;
                     let after = Box::pin(self.verify_replica_effect(r, session, remote_id)).await?;

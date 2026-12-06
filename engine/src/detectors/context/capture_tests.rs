@@ -861,14 +861,14 @@ fn invalid_names_shortcuts_collisions_and_special_locals_are_per_item_refusals()
         .iter()
         .find(|f| f.remote.id == Some(RemoteId("doc".into())))
         .unwrap();
-    assert_eq!(f.local.path, Some("Report.html".into()));
+    assert_eq!(f.local.path, Some("Report.dsgdoc".into()));
     assert_eq!(f.local.state, FileState::Absent);
     assert!(f.environment.projection_issue.is_none());
     assert_eq!(
         f.environment.destination_remote_matches,
         Evidence::Known(vec![RemoteId("doc".into())])
     );
-    let mut blob = remote("blob", "Report.html", "drive-root", false);
+    let mut blob = remote("blob", "Report.dsgdoc", "drive-root", false);
     blob.checksum = Evidence::Known(crate::models::Checksum {
         algorithm: "sha256".into(),
         value: "a".repeat(64),
@@ -1243,13 +1243,13 @@ fn unassociated_workspace_link_is_an_occupied_slot_not_duplicate_names() {
             &context,
             1,
             ObservationCoverage::Complete,
-            CaptureEntries::Local(vec![local("Checklist.html", 7, false)]),
+            CaptureEntries::Local(vec![local("Checklist.dsgdoc", 7, false)]),
         ))
         .unwrap();
     let unassociated = files
         .iter()
         .find(|file| {
-            file.local.path.as_deref() == Some(std::path::Path::new("Checklist.html"))
+            file.local.path.as_deref() == Some(std::path::Path::new("Checklist.dsgdoc"))
                 && file.identity.remote_id.is_none()
         })
         .unwrap();

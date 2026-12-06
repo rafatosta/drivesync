@@ -450,19 +450,31 @@ impl GoogleOperator {
                     op.action,
                     OperationAction::RegisterIdentity
                         | OperationAction::CreateLocalShortcut
+                        | OperationAction::MigrateNativeReference
                         | OperationAction::RenameLocal
                         | OperationAction::MoveLocal
+                        | OperationAction::RenameRemote
+                        | OperationAction::MoveRemote
+                        | OperationAction::TrashRemote
+                        | OperationAction::RemoveLocal
                         | OperationAction::ConfirmBaseline
                 ) {
                     return Err(filesystem::stale());
                 }
-                self.projection_destination(config, session, &remote)
-                    .await?;
+                if op.action != OperationAction::RemoveLocal {
+                    self.projection_destination(config, session, &remote)
+                        .await?;
+                }
                 if r.local.state == FileState::Present
-                    && !remote
-                        .id
-                        .as_ref()
-                        .is_some_and(|id| crate::projections::content_matches(&r.local, id))
+                    && !remote.id.as_ref().is_some_and(|id| {
+                        crate::projections::content_matches(&r.local, id)
+                            || (op.action == OperationAction::MigrateNativeReference
+                                && crate::providers::google::workspace::matches_link(
+                                    id,
+                                    &r.local.size,
+                                    &r.local.checksum,
+                                ))
+                    })
                 {
                     return Err(filesystem::stale());
                 }
@@ -1051,7 +1063,7 @@ impl GoogleOperator {
                 local = Some(fs.install(r, &mut temp, journal)?);
                 after.file
             }
-            OperationAction::CreateLocalShortcut => {
+            OperationAction::CreateLocalShortcut | OperationAction::MigrateNativeReference => {
                 let snapshot = snapshot.as_ref().ok_or_else(filesystem::stale)?;
                 let remote = normalize(&snapshot.file);
                 if !crate::projections::workspace(&remote)
@@ -1066,8 +1078,12 @@ impl GoogleOperator {
                     }
                     _ => None,
                 };
-                if op
-                    .local_path
+                let destination = if op.action == OperationAction::MigrateNativeReference {
+                    Some(Filesystem::migration_target(op)?)
+                } else {
+                    op.local_path.clone()
+                };
+                if destination
                     .as_ref()
                     .and_then(|p| p.file_name())
                     .and_then(|s| s.to_str())
@@ -1076,7 +1092,13 @@ impl GoogleOperator {
                     return Err(filesystem::stale());
                 }
                 let mut temp = fs.temporary()?;
-                temp.write_all(&crate::providers::google::workspace::link_bytes(id))
+                let mime = match &remote.mime_type {
+                    Evidence::Known(mime) => mime,
+                    _ => return Err(filesystem::stale()),
+                };
+                let descriptor = crate::providers::google::workspace::reference(&r.identity, mime)
+                    .ok_or_else(filesystem::stale)?;
+                temp.write_all(&descriptor.encode().map_err(|_| filesystem::invalid())?)
                     .map_err(filesystem::error)?;
                 local = Some(fs.install(r, &mut temp, journal)?);
                 let after = self
@@ -1098,6 +1120,7 @@ impl GoogleOperator {
                 OperationAction::Download
                     | OperationAction::UpdateLocalContent
                     | OperationAction::CreateLocalShortcut
+                    | OperationAction::MigrateNativeReference
                     | OperationAction::CreatePlaceholder
                     | OperationAction::Materialize
             )

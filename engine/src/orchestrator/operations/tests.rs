@@ -853,8 +853,6 @@ async fn workspace_content_writes_and_remote_shortcuts_are_refused_before_dispat
         OperationAction::Upload,
         OperationAction::UpdateRemoteContent,
         OperationAction::Download,
-        OperationAction::RenameRemote,
-        OperationAction::TrashRemote,
     ] {
         let s = Sandbox::new();
         let executor = setup(&s);

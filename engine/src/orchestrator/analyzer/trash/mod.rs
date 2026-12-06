@@ -65,6 +65,7 @@ pub(super) fn analyze(
         Some(
             crate::inventory::models::ProjectionKind::Native
                 | crate::inventory::models::ProjectionKind::RemoteOnlyShortcut
+                | crate::inventory::models::ProjectionKind::GoogleWorkspaceShortcut
         )
     ) {
         return Some(blocked(

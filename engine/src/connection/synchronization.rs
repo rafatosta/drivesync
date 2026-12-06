@@ -582,7 +582,9 @@ fn recent_activity(
         Action::MoveLocal | Action::MoveRemote => Kind::Move,
         Action::RemoveLocal | Action::TrashRemote => Kind::Trash,
         Action::CreateLocalDirectory | Action::CreateRemoteDirectory => Kind::CreateFolder,
-        Action::CreateLocalShortcut | Action::CreatePlaceholder => Kind::ProjectShortcut,
+        Action::CreateLocalShortcut
+        | Action::CreatePlaceholder
+        | Action::MigrateNativeReference => Kind::ProjectShortcut,
         Action::RegisterIdentity | Action::Adopt | Action::ConfirmBaseline => return None,
     };
     let effect = operation.applied_effect.as_ref()?;

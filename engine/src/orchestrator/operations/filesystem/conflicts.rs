@@ -143,7 +143,13 @@ impl Filesystem {
             serde_json::from_reader(file.take(65536)).map_err(|_| stale())?;
         if record.id != id.0
             || (record.local.kind != Evidence::Known(FileKind::Directory)
-                && !crate::placeholder::matches(&record.local, &record.remote))
+                && !crate::placeholder::matches(&record.local, &record.remote)
+                && !(crate::projections::workspace(&record.remote)
+                    && record
+                        .remote
+                        .id
+                        .as_ref()
+                        .is_some_and(|id| crate::projections::content_matches(&record.local, id))))
             || !crate::conflicts::resolvable(&record.local, &record.remote)
         {
             return Err(stale());

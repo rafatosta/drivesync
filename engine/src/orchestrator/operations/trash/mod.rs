@@ -11,7 +11,11 @@ impl PersistingOperator {
             || stored.baseline.state != BaselineState::Synced
             || !matches!(
                 stored.baseline.projection,
-                Some(ProjectionKind::Native | ProjectionKind::RemoteOnlyShortcut)
+                Some(
+                    ProjectionKind::Native
+                        | ProjectionKind::RemoteOnlyShortcut
+                        | ProjectionKind::GoogleWorkspaceShortcut
+                )
             )
         {
             return Err(filesystem::stale());

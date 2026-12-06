@@ -413,11 +413,30 @@ impl Filesystem {
             {
                 return Err(stale());
             }
-            let destination = prepare(&source, &self.absolute.join(path))?;
             let journal = journal.ok_or_else(stale)?;
-            journal.checkpoint(crate::inventory::models::RecoveryCheckpoint::LocalTrash(
-                destination.reference.clone(),
-            ))?;
+            let record = journal.record();
+            let destination = if let Some(reference) = &record.local_trash {
+                // Reuse the durable receipt after interruption between checkpoint and rename.
+                if self.trashed(&record)?.is_some() {
+                    return Err(stale());
+                }
+                let parent = reference.destination.parent().ok_or_else(stale)?;
+                let name = reference.destination.file_name().ok_or_else(stale)?;
+                let trash = Filesystem::open(parent)?;
+                if trash.root_identity()? != reference.parent_identity {
+                    return Err(stale());
+                }
+                TrashDestination {
+                    destination: trash.entry(StdPath::new(name))?,
+                    reference: reference.clone(),
+                }
+            } else {
+                let destination = prepare(&source, &self.absolute.join(path))?;
+                journal.checkpoint(crate::inventory::models::RecoveryCheckpoint::LocalTrash(
+                    destination.reference.clone(),
+                ))?;
+                destination
+            };
             self.check(&request.local)?;
             if request.local.kind == Evidence::Known(FileKind::Directory) {
                 self.require_empty(path)?;

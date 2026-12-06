@@ -221,7 +221,17 @@ async fn installed_scope_public_audit_matches_provider_tree_hashes_and_reopens_w
                 } else if mime == "application/vnd.google-apps.document" {
                     assert_eq!(
                         std::fs::read(local.join(&dest)).unwrap(),
-                        crate::providers::google::workspace::link_bytes(&RemoteId(id.clone())),
+                        crate::providers::google::workspace::reference(
+                            &rows
+                                .iter()
+                                .find(|row| row.identity.remote_id == Some(RemoteId(id.clone())))
+                                .unwrap()
+                                .identity,
+                            mime,
+                        )
+                        .unwrap()
+                        .encode()
+                        .unwrap(),
                     );
                 } else {
                     let bytes = std::fs::read(local.join(&dest)).unwrap();

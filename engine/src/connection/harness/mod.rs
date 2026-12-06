@@ -60,6 +60,7 @@ pub(crate) struct Seed {
     local_files: Vec<(String, Vec<u8>)>,
     remote_dirs: Vec<String>,
     remote_files: Vec<(String, Vec<u8>)>,
+    native_files: Vec<(String, String)>,
 }
 impl Seed {
     pub fn new() -> Self {
@@ -75,6 +76,10 @@ impl Seed {
     }
     pub fn remote_dir(mut self, path: &str) -> Self {
         self.remote_dirs.push(path.into());
+        self
+    }
+    pub fn native_file(mut self, path: &str, mime: &str) -> Self {
+        self.native_files.push((path.into(), mime.into()));
         self
     }
     pub fn remote_file(mut self, path: &str, bytes: &[u8]) -> Self {
@@ -677,6 +682,11 @@ impl Harness {
             let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
             let parent = ensure_remote_dir(&remote, &remote_root, parent);
             remote.create_file(&parent, name, bytes);
+        }
+        for (path, mime) in &seed.native_files {
+            let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
+            let parent = ensure_remote_dir(&remote, &remote_root, parent);
+            remote.create_native(&parent, name, mime);
         }
         self.trace.action(format!(
             "initial[{label}]: local dirs={:?} files={:?}; remote dirs={:?} files={:?}",
@@ -1611,7 +1621,45 @@ impl Harness {
             entry.size = Some(bytes.len() as u64);
             entry.sha256 = Some(drive::sha256_hex(&bytes));
         }
+        // Native content has no local content digest. Independently assemble the exact wire
+        // contract from simulator identity and test Inventory keys, not Analyzer decisions.
+        for (path, id) in &index {
+            let mime = acct.remote.mime(id);
+            let Some(suffix) = native_suffix(&mime) else {
+                continue;
+            };
+            let Some(item) = inventory
+                .iter()
+                .find(|item| item.identity.remote_id.as_ref().is_some_and(|r| &r.0 == id))
+            else {
+                continue;
+            };
+            let Some(entry) = tree.iter_mut().find(|entry| &entry.path == path) else {
+                continue;
+            };
+            let bytes = expected_native_bytes(&item.identity, &mime);
+            entry.path = format!("{path}.{suffix}");
+            entry.size = Some(bytes.len() as u64);
+            entry.sha256 = Some(drive::sha256_hex(&bytes));
+        }
         tree.sort();
         tree
     }
+}
+
+/// Independent native-reference oracle: changing production mappings cannot change expectations.
+fn native_suffix(mime: &str) -> Option<&'static str> {
+    Some(match mime {
+        "application/vnd.google-apps.document" => "dsgdoc",
+        "application/vnd.google-apps.spreadsheet" => "dsgsheet",
+        "application/vnd.google-apps.presentation" => "dsgslides",
+        "application/vnd.google-apps.form" => "dsgform",
+        "application/vnd.google-apps.drawing" => "dsgdraw",
+        _ => return None,
+    })
+}
+fn expected_native_bytes(identity: &crate::models::FileIdentity, mime: &str) -> Vec<u8> {
+    let quote = |text: &str| serde_json::to_string(text).unwrap();
+    format!("DriveSync native reference\n{{\"version\":1,\"identity\":{{\"account_id\":{},\"provider_id\":\"google\",\"sync_root_id\":{},\"item_id\":{},\"remote_id\":{}}},\"source\":{{\"method\":\"OpenRemote\",\"mime_type\":{}}}}}\n",
+        quote(&identity.account_id.0), quote(&identity.sync_root_id.0), quote(&identity.item_id.as_ref().unwrap().0), quote(&identity.remote_id.as_ref().unwrap().0), quote(mime)).into_bytes()
 }

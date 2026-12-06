@@ -107,6 +107,14 @@ pub(crate) fn resolvable(local: &LocalState, remote: &RemoteState) -> bool {
     {
         return false;
     }
+    if crate::projections::workspace(remote)
+        && remote
+            .id
+            .as_ref()
+            .is_some_and(|id| crate::projections::content_matches(local, id))
+    {
+        return true;
+    }
     if crate::placeholder::matches(local, remote) {
         return true;
     }

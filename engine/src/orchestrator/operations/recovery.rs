@@ -61,6 +61,7 @@ pub(super) fn record(
                 | OperationAction::Download
                 | OperationAction::UpdateLocalContent
                 | OperationAction::CreateLocalShortcut
+                | OperationAction::MigrateNativeReference
                 | OperationAction::CreatePlaceholder
                 | OperationAction::Materialize
         ) {
@@ -95,6 +96,7 @@ impl PersistingOperator {
                 | OperationAction::Download
                 | OperationAction::CreateRemoteDirectory
                 | OperationAction::CreateLocalShortcut
+                | OperationAction::MigrateNativeReference
                 | OperationAction::CreatePlaceholder
                 | OperationAction::Materialize
                 | OperationAction::Upload
@@ -183,6 +185,7 @@ impl PersistingOperator {
                 | OperationAction::CreateLocalDirectory
                 | OperationAction::Download
                 | OperationAction::CreateLocalShortcut
+                | OperationAction::MigrateNativeReference
                 | OperationAction::CreatePlaceholder
                 | OperationAction::Materialize
                 | OperationAction::CreateRemoteDirectory
@@ -377,6 +380,42 @@ impl PersistingOperator {
                 }
             },
         };
+        if pending.action == OperationAction::MigrateNativeReference
+            && (assessment.outcome == ExecutionEffect::Applied
+                || assessment.issue == Some(RecoveryIssue::MigrationIncomplete))
+        {
+            if let Some(record) = &pending.recovery {
+                let request = ExecuteOperationRequest {
+                    operation: record.command.clone(),
+                    execution_id: record.execution_id.clone(),
+                    expected_revision: revision,
+                    identity: record.identity.clone(),
+                    local: record.local.clone(),
+                    remote: record.remote.clone(),
+                    completed_steps: record.completed_steps.clone(),
+                };
+                let journal = Journal::new(
+                    self.inventory.clone(),
+                    request,
+                    snapshot.revision,
+                    (**record).clone(),
+                );
+                match self.filesystem.migrated(record, Some(&journal)) {
+                    Ok(Some(local)) => {
+                        if let Some(effect) = &mut assessment.effect {
+                            effect.local = Some(local);
+                            effect.verified = true;
+                        }
+                        assessment.outcome = ExecutionEffect::Applied;
+                        assessment.issue = None;
+                    }
+                    _ => {
+                        assessment = RecoveryAssessment::unknown(RecoveryIssue::DestinationChanged)
+                    }
+                }
+                revision = journal.revision();
+            }
+        }
         let upload_resume = matches!(
             assessment.issue,
             Some(RecoveryIssue::TransferIncomplete | RecoveryIssue::TransferExpired)

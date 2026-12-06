@@ -350,11 +350,10 @@ fn check_with_observation_boundary(
                     || (paths[0] != *path
                         && !inventory.iter().any(|s| {
                             s.identity.remote_id.as_ref().is_some_and(|r| r.0 == *id)
-                            && s.baseline.projection
-                                == Some(
-                                    crate::inventory::models::ProjectionKind::RemoteOnlyShortcut,
-                                )
-                            && paths[0] == format!("{path}.dsync")
+                            && ((s.baseline.projection == Some(crate::inventory::models::ProjectionKind::RemoteOnlyShortcut)
+                                && paths[0] == format!("{path}.dsync"))
+                                || (s.baseline.projection == Some(crate::inventory::models::ProjectionKind::GoogleWorkspaceShortcut)
+                                    && super::native_suffix(&acct.remote.mime(id)).is_some_and(|suffix| paths[0] == format!("{path}.{suffix}"))))
                         })) =>
             {
                 out.push(violation(

@@ -575,8 +575,11 @@ impl Context {
                     let destination_name = if placeholder_name {
                         name.strip_suffix(".dsync").unwrap_or(name)
                     } else if crate::projections::workspace(&file.remote) {
-                        match &file.remote.name {
-                            Evidence::Known(remote_name) => remote_name,
+                        match &file.remote.mime_type {
+                            Evidence::Known(mime) => {
+                                crate::providers::google::workspace::logical_name(name, mime)
+                                    .unwrap_or(name)
+                            }
                             _ => name,
                         }
                     } else {

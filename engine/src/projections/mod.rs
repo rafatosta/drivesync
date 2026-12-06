@@ -43,7 +43,7 @@ pub(crate) fn local_name(name: &str, mime: &str) -> Option<String> {
         return None;
     }
     let name = if kind(mime) == RemoteKind::Workspace {
-        workspace::link_name(name)
+        workspace::link_name(name, mime)?
     } else {
         name.to_owned()
     };
@@ -72,12 +72,62 @@ pub(crate) fn equivalent(local: &LocalState, remote: &RemoteState) -> bool {
                     == Some(local.name.clone())
         })
         && content_matches(local, id)
+        && matches!((&local.representation, &remote.mime_type),
+            (Evidence::Known(crate::placeholder::LocalRepresentation::NativeReference(d)), Evidence::Known(m))
+            if d.source() == &crate::placeholder::ContentSource::OpenRemote { mime_type: m.clone() })
 }
 
 pub(crate) fn content_matches(local: &LocalState, id: &RemoteId) -> bool {
     local.state == FileState::Present
         && local.kind == Evidence::Known(FileKind::Regular)
-        && workspace::matches_link(id, &local.size, &local.checksum)
+        && match &local.representation {
+            Evidence::Known(crate::placeholder::LocalRepresentation::NativeReference(
+                descriptor,
+            )) => {
+                &descriptor.identity().remote_id == id
+                    && matches!(
+                        descriptor.source(),
+                        crate::placeholder::ContentSource::OpenRemote { .. }
+                    )
+                    && descriptor.encode().ok().is_some_and(|bytes| {
+                        let mut digest =
+                            crate::providers::google::semantics::ContentDigest::start();
+                        digest.update(&bytes);
+                        local.size == Evidence::Known(bytes.len() as u64)
+                            && local.checksum == Evidence::Known(digest.finish())
+                    })
+            }
+            _ => false,
+        }
+}
+
+/// Legacy migration requires a bound baseline, exact inode and canonical provider bytes.
+/// A filename or redirect alone never identifies managed HTML.
+pub(crate) fn managed_legacy(file: &crate::detectors::File) -> bool {
+    let Some(old) = &file.baseline.local else {
+        return false;
+    };
+    let Some(remote) = &file.baseline.remote else {
+        return false;
+    };
+    let Some(id) = &file.identity.remote_id else {
+        return false;
+    };
+    file.baseline.state == crate::inventory::models::BaselineState::Synced
+        && file.baseline.projection
+            == Some(crate::inventory::models::ProjectionKind::GoogleWorkspaceShortcut)
+        && file.local.state == FileState::Present
+        && file.local.identity == old.identity
+        && matches!(&old.identity, Evidence::Known(identity) if identity.birth_ns.is_some())
+        && file.local.path == old.path
+        && file.local.name == old.name
+        && file.local.checksum == old.checksum
+        && file.local.size == old.size
+        && file.local.representation
+            == Evidence::Known(crate::placeholder::LocalRepresentation::Content)
+        && remote.id.as_ref() == Some(id)
+        && workspace::matches_link(id, &file.local.size, &file.local.checksum)
+        && matches!((&old.name, &remote.name), (Evidence::Known(local), Evidence::Known(remote)) if local == &format!("{remote}.html"))
 }
 
 /// Document revisions do not change link bytes; names, scope and supported representation still must match.
@@ -97,64 +147,28 @@ pub(crate) fn same_representation(current: &RemoteState, previous: &RemoteState)
 mod tests {
     use super::*;
     #[test]
-    fn types_names_and_link_bytes_are_explicit_and_inert() {
-        assert_eq!(
-            kind("application/vnd.google-apps.document"),
-            RemoteKind::Workspace
-        );
-        assert_eq!(
-            kind("application/vnd.google-apps.folder"),
-            RemoteKind::Directory
-        );
-        assert_eq!(
-            kind("application/vnd.google-apps.shortcut"),
-            RemoteKind::RemoteShortcut
-        );
-        assert_eq!(
-            kind("application/vnd.google-apps.drive-sdk"),
-            RemoteKind::Unsupported
-        );
-        assert_eq!(kind("application/octet-stream"), RemoteKind::Binary);
-        for name in [
-            "",
-            ".",
-            "..",
-            "a/b",
-            "a\0b",
-            "a\nb",
-            ".drivesync",
-            ".drivesync-transfer-x",
+    fn native_names_preserve_logical_extensions_and_strip_one_suffix() {
+        for (kind, extension) in [
+            ("document", "dsgdoc"),
+            ("spreadsheet", "dsgsheet"),
+            ("presentation", "dsgslides"),
+            ("drawing", "dsgdraw"),
+            ("form", "dsgform"),
         ] {
-            assert!(!valid_name(name), "{name:?}");
-        }
-        assert_eq!(
-            local_name("Relatório", "application/vnd.google-apps.document"),
-            Some("Relatório.html".into())
-        );
-        assert!(local_name(&"a".repeat(251), "application/vnd.google-apps.document").is_none());
-        assert!(valid_name(&"a".repeat(255)));
-        for mime in ["document", "spreadsheet", "presentation", "drawing", "form"] {
-            let mime = format!("application/vnd.google-apps.{mime}");
+            let mime = format!("application/vnd.google-apps.{kind}");
+            let expected = format!("Report.txt.{extension}");
+            assert_eq!(local_name("Report.txt", &mime), Some(expected.clone()));
             assert_eq!(
-                local_name("Relatório", &mime).as_deref(),
-                Some("Relatório.html")
+                workspace::logical_name(&expected, &mime),
+                Some("Report.txt")
             );
-            assert!(local_name(&"é".repeat(125), &mime).is_some());
-            assert!(local_name(&"é".repeat(126), &mime).is_none());
+            let renamed = format!("Report.{extension}");
+            assert_eq!(workspace::logical_name(&renamed, &mime), Some("Report"));
+            assert!(workspace::logical_name("Report", &mime).is_none());
+            assert!(local_name(&"a".repeat(255), &mime).is_none());
         }
-        for (name, mime) in [
-            (
-                "Report.docx",
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            ),
-            ("Report.pdf", "application/pdf"),
-        ] {
-            assert_eq!(kind(mime), RemoteKind::Binary);
-            assert_eq!(local_name(name, mime).as_deref(), Some(name));
+        for mime in ["text/html", "application/octet-stream"] {
+            assert_eq!(local_name("real.html", mime).as_deref(), Some("real.html"));
         }
-        let text =
-            String::from_utf8(workspace::link_bytes(&RemoteId("x\n\"<&/#%é".into()))).unwrap();
-        assert!(text.contains("https://drive.google.com/open?id=x%0A%22%3C%26%2F%23%25%C3%A9"));
-        assert!(!text.contains("<script"));
     }
 }

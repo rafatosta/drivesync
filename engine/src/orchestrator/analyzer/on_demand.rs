@@ -11,6 +11,13 @@ pub(super) fn analyze(
     changeset: Changeset,
 ) -> Option<Decision> {
     let representation = &file.local.representation;
+    if matches!(
+        representation,
+        Evidence::Known(LocalRepresentation::NativeReference(_))
+    ) && file.baseline.projection == Some(ProjectionKind::GoogleWorkspaceShortcut)
+    {
+        return None;
+    }
     let projected = file.baseline.projection == Some(ProjectionKind::RemoteOnlyShortcut);
     if !projected
         && matches!(

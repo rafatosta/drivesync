@@ -18,7 +18,9 @@ pub(super) fn operation(action: OperationAction) -> (ActionKind, Option<Directio
         RemoveLocal => (A::Trash, Some(ToLocal)),
         CreateLocalDirectory => (A::CreateFolder, Some(ToLocal)),
         CreateRemoteDirectory => (A::CreateFolder, Some(ToRemote)),
-        CreateLocalShortcut | CreatePlaceholder => (A::ProjectShortcut, Some(ToLocal)),
+        CreateLocalShortcut | CreatePlaceholder | MigrateNativeReference => {
+            (A::ProjectShortcut, Some(ToLocal))
+        }
         RegisterIdentity | Adopt => (A::UpdateInformation, None),
         ConfirmBaseline => (A::Verify, None),
     }

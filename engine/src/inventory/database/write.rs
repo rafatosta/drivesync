@@ -407,7 +407,11 @@ fn apply_effect(snapshot: &mut InventorySnapshot, request: &InventoryWrite) -> b
                         checkpoint,
                         super::models::RecoveryCheckpoint::Transfer(_)
                             | super::models::RecoveryCheckpoint::RestartTransfer(_)
-                    ))
+                    )
+                    || (operation.state == OperationState::AppliedUnconfirmed
+                        && operation.action
+                            == super::models::OperationAction::MigrateNativeReference
+                        && matches!(checkpoint, super::models::RecoveryCheckpoint::LocalTrash(_))))
             {
                 return false;
             }
@@ -416,8 +420,11 @@ fn apply_effect(snapshot: &mut InventorySnapshot, request: &InventoryWrite) -> b
             };
             match checkpoint {
                 super::models::RecoveryCheckpoint::LocalTrash(reference) => {
-                    if record.command.action != super::models::OperationAction::RemoveLocal
-                        || record.local_trash.is_some()
+                    if !matches!(
+                        record.command.action,
+                        super::models::OperationAction::RemoveLocal
+                            | super::models::OperationAction::MigrateNativeReference
+                    ) || record.local_trash.is_some()
                         || !reference.destination.is_absolute()
                     {
                         return false;

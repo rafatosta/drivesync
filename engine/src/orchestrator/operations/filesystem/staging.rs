@@ -206,3 +206,109 @@ impl Filesystem {
         }
     }
 }
+
+impl Filesystem {
+    pub(in crate::orchestrator::operations) fn migration_target(
+        operation: &Operation,
+    ) -> Result<PathBuf, OperatorError> {
+        let source = operation.local_path.as_ref().ok_or_else(invalid)?;
+        let name = operation
+            .name
+            .as_deref()
+            .filter(|n| crate::projections::valid_name(n))
+            .ok_or_else(invalid)?;
+        let target = source.with_file_name(name);
+        if &target == source {
+            return Err(stale());
+        }
+        Ok(target)
+    }
+
+    pub(in crate::orchestrator::operations) fn migration_publication(
+        &self,
+        record: &RecoveryRecord,
+    ) -> Result<Option<LocalState>, OperatorError> {
+        let mut published = record.clone();
+        published.command.local_path = Some(Self::migration_target(&record.command)?);
+        self.published(&published)
+    }
+
+    pub(in crate::orchestrator::operations) fn migration_stage(
+        &self,
+        record: &RecoveryRecord,
+    ) -> Result<Option<LocalState>, OperatorError> {
+        let mut stage = record.clone();
+        stage.command.local_path = Some(record.stage_path.clone().ok_or_else(stale)?);
+        let Some(local) = self.published(&stage)? else {
+            return Ok(None);
+        };
+        let Evidence::Known(mime) = &record.remote.mime_type else {
+            return Err(stale());
+        };
+        let descriptor = crate::providers::google::workspace::reference(&record.identity, mime)
+            .ok_or_else(stale)?;
+        if local.representation
+            != Evidence::Known(crate::placeholder::LocalRepresentation::NativeReference(
+                Box::new(descriptor),
+            ))
+            || !record
+                .remote
+                .id
+                .as_ref()
+                .is_some_and(|id| crate::projections::content_matches(&local, id))
+        {
+            return Err(stale());
+        }
+        Ok(Some(local))
+    }
+
+    /// Resume only a publication attributable to this exact durable operation.
+    pub(in crate::orchestrator::operations) fn migrated(
+        &self,
+        record: &RecoveryRecord,
+        journal: Option<&dyn ExecutionJournal>,
+    ) -> Result<Option<LocalState>, OperatorError> {
+        self.validate_root()?;
+        let target = Self::migration_target(&record.command)?;
+        if self.check_absent(&target).is_ok() {
+            self.check(&record.local)?;
+            let stage = self.migration_stage(record)?.ok_or_else(stale)?;
+            let path = stage.path.as_ref().ok_or_else(stale)?;
+            let file = self.read(path)?;
+            file.set_permissions(std::fs::Permissions::from_mode(0o444))
+                .map_err(error)?;
+            file.sync_all().map_err(error)?;
+            journal.ok_or_else(stale)?.check_current()?;
+            rename(
+                &self.entry(path)?,
+                &self.entry(&target)?,
+                libc::RENAME_NOREPLACE,
+            )?;
+            self.entry(&target)?
+                .parent
+                .sync_all()
+                .map_err(|e| error(e).uncertain())?;
+        }
+        let mut published = record.clone();
+        published.command.local_path = Some(target);
+        let Some(local) = self.published(&published)? else {
+            return Ok(None);
+        };
+        if record.local_trash.is_some() && self.trashed(record).is_ok_and(|v| v.is_some()) {
+            return Ok(Some(local));
+        }
+        self.check(&record.local)?;
+        let journal = journal.ok_or_else(stale)?;
+        let request = ExecuteOperationRequest {
+            operation: record.command.clone(),
+            execution_id: record.execution_id.clone(),
+            expected_revision: None,
+            identity: record.identity.clone(),
+            local: record.local.clone(),
+            remote: record.remote.clone(),
+            completed_steps: vec![],
+        };
+        self.remove_to_trash(&request, Some(journal))?;
+        Ok(Some(local))
+    }
+}

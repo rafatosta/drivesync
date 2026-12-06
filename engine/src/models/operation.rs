@@ -39,6 +39,8 @@ pub(crate) enum OperationAction {
     CreatePlaceholder,
     /// Replace a verified placeholder with downloaded content and restore its original name.
     Materialize,
+    /// Replace a proven managed HTML reference without changing the remote document.
+    MigrateNativeReference,
 }
 
 /// One ordered operation in a proposed plan.

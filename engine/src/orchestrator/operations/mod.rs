@@ -541,18 +541,27 @@ impl PersistingOperator {
                         op.action,
                         OperationAction::RegisterIdentity
                             | OperationAction::CreateLocalShortcut
+                            | OperationAction::MigrateNativeReference
                             | OperationAction::RenameLocal
                             | OperationAction::MoveLocal
+                            | OperationAction::RenameRemote
+                            | OperationAction::MoveRemote
+                            | OperationAction::TrashRemote
+                            | OperationAction::RemoveLocal
                             | OperationAction::ConfirmBaseline
                     ) {
                         return Err(filesystem::stale());
                     }
                     if r.local.state == FileState::Present
-                        && !r
-                            .remote
-                            .id
-                            .as_ref()
-                            .is_some_and(|id| crate::projections::content_matches(&r.local, id))
+                        && !r.remote.id.as_ref().is_some_and(|id| {
+                            crate::projections::content_matches(&r.local, id)
+                                || (op.action == OperationAction::MigrateNativeReference
+                                    && crate::providers::google::workspace::matches_link(
+                                        id,
+                                        &r.local.size,
+                                        &r.local.checksum,
+                                    ))
+                        })
                     {
                         return Err(filesystem::stale());
                     }
@@ -562,6 +571,23 @@ impl PersistingOperator {
                     return Err(OperatorError::new(OperatorErrorKind::UnsupportedOperation))
                 }
                 _ => {}
+            }
+        }
+        if crate::projections::workspace(&r.remote)
+            && r.local.state == FileState::Present
+            && op.action != OperationAction::MigrateNativeReference
+        {
+            let Evidence::Known(mime) = &r.remote.mime_type else {
+                return Err(filesystem::stale());
+            };
+            let expected = crate::providers::google::workspace::reference(&r.identity, mime)
+                .ok_or_else(filesystem::stale)?;
+            if r.local.representation
+                != Evidence::Known(crate::placeholder::LocalRepresentation::NativeReference(
+                    Box::new(expected),
+                ))
+            {
+                return Err(filesystem::stale());
             }
         }
         // A second unresolved execution must be recovered before any new mutation.
@@ -595,6 +621,31 @@ impl PersistingOperator {
                     && !crate::projections::workspace(&r.remote)
                 {
                     return Err(filesystem::stale());
+                }
+                if op.action == OperationAction::MigrateNativeReference {
+                    let old = snapshot
+                        .baseline
+                        .local
+                        .as_ref()
+                        .ok_or_else(filesystem::stale)?;
+                    let remote = snapshot
+                        .baseline
+                        .remote
+                        .as_ref()
+                        .ok_or_else(filesystem::stale)?;
+                    if old.identity != r.local.identity
+                        || old.path != r.local.path
+                        || old.checksum != r.local.checksum
+                        || old.size != r.local.size
+                        || remote.id != r.remote.id
+                        || remote.name != r.remote.name
+                        || remote.parents != r.remote.parents
+                        || !matches!((&old.name, &remote.name), (Evidence::Known(local), Evidence::Known(remote)) if local == &format!("{remote}.html"))
+                    {
+                        return Err(filesystem::stale());
+                    }
+                    self.filesystem
+                        .check_absent(&Filesystem::migration_target(op)?)?;
                 }
                 self.validate_consent(r, &snapshot)?;
                 if r.local.state == FileState::Present && snapshot.local_path != r.local.path {
@@ -986,4 +1037,68 @@ pub(super) async fn test_response(
     persist: impl std::future::Future<Output = ()>,
 ) {
     activity::test_response(request, work, persist).await;
+}
+
+/// Resolve an activation only after checking the current descriptor through anchored filesystem I/O.
+pub(crate) fn native_reference_url(
+    config: &super::OrchestratorConfig,
+    file: &crate::detectors::File,
+) -> Result<String, OperatorError> {
+    use crate::placeholder::{ContentSource, LocalRepresentation};
+    if file.identity.account_id != config.roots.account_id
+        || file.identity.sync_root_id != config.sync_root_id
+        || file.inventory_lookup != InventoryLookupStatus::Found
+        || file.environment.projection_issue.is_some()
+        || file.identity.local_identity != file.local.identity
+        || file.baseline.projection != Some(ProjectionKind::GoogleWorkspaceShortcut)
+        || !file
+            .baseline
+            .local
+            .as_ref()
+            .is_some_and(|old| old.identity == file.local.identity)
+        || file.pending_operations.iter().any(|op| {
+            matches!(
+                op.state,
+                OperationState::Pending
+                    | OperationState::Running
+                    | OperationState::AppliedUnconfirmed
+            )
+        })
+    {
+        return Err(filesystem::stale());
+    }
+    let fs = Filesystem::open(&config.roots.local_root)?;
+    if config.expected_root_identity.as_ref() != Some(&fs.root_identity()?) {
+        return Err(filesystem::stale());
+    }
+    let local = fs.check(&file.local)?;
+    let Evidence::Known(LocalRepresentation::NativeReference(descriptor)) = &local.representation
+    else {
+        return Err(filesystem::invalid());
+    };
+    let ContentSource::OpenRemote { mime_type } = descriptor.source() else {
+        return Err(filesystem::invalid());
+    };
+    let expected = crate::providers::google::workspace::reference(&file.identity, mime_type)
+        .ok_or_else(filesystem::stale)?;
+    if descriptor.as_ref() != &expected
+        || config.provider_id != descriptor.identity().provider_id
+        || !crate::projections::content_matches(&local, &descriptor.identity().remote_id)
+        || !matches!(&file.baseline.remote, Some(remote) if remote.id.as_ref() == Some(&descriptor.identity().remote_id) && remote.mime_type == Evidence::Known(mime_type.clone()))
+        || crate::providers::google::workspace::logical_name(
+            match &local.name {
+                Evidence::Known(name) => name,
+                _ => return Err(filesystem::stale()),
+            },
+            mime_type,
+        )
+        .is_none()
+        || file.remote.state == FileState::Absent
+        || matches!(&file.remote.mime_type, Evidence::Known(current) if current != mime_type)
+        || file.remote.trashed == Evidence::Known(true)
+    {
+        return Err(filesystem::stale());
+    }
+    crate::providers::google::workspace::open_url(&descriptor.identity().remote_id, mime_type)
+        .ok_or_else(filesystem::invalid)
 }

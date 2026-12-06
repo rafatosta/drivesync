@@ -176,12 +176,24 @@ impl PersistingOperator {
                 r.local.representation,
                 Evidence::Known(crate::placeholder::LocalRepresentation::Placeholder(_))
             );
+            let native_mime = match &r.remote.mime_type {
+                Evidence::Known(mime) if crate::projections::workspace(&r.remote) => Some(mime),
+                _ => None,
+            };
             let desired = if resolution.choice == crate::conflicts::ConflictChoice::KeepLocal {
                 match &r.local.name {
                     Evidence::Known(name) if placeholder => Evidence::Known(
                         name.strip_suffix(".dsync")
                             .ok_or_else(filesystem::stale)?
                             .to_owned(),
+                    ),
+                    Evidence::Known(name) if native_mime.is_some() => Evidence::Known(
+                        crate::providers::google::workspace::logical_name(
+                            name,
+                            native_mime.unwrap(),
+                        )
+                        .ok_or_else(filesystem::stale)?
+                        .to_owned(),
                     ),
                     other => other.clone(),
                 }
@@ -190,6 +202,10 @@ impl PersistingOperator {
                     Evidence::Known(name) if placeholder => {
                         Evidence::Known(format!("{name}.dsync"))
                     }
+                    Evidence::Known(name) if native_mime.is_some() => Evidence::Known(
+                        crate::projections::local_name(name, native_mime.unwrap())
+                            .ok_or_else(filesystem::stale)?,
+                    ),
                     other => other.clone(),
                 }
             };

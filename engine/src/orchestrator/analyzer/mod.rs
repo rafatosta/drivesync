@@ -1400,6 +1400,7 @@ fn assess_execution(
                 }
             }
             OperationAction::UpdateLocalContent
+            | OperationAction::MigrateNativeReference
             | OperationAction::Materialize
             | OperationAction::RenameLocal
             | OperationAction::MoveLocal => {
@@ -1498,9 +1499,9 @@ fn local_capability(file: &File, action: OperationAction) -> Evidence<bool> {
                 capabilities.can_write.clone()
             }
             OperationAction::UpdateRemoteContent => capabilities.can_read.clone(),
-            OperationAction::RenameLocal | OperationAction::MoveLocal => {
-                capabilities.can_rename.clone()
-            }
+            OperationAction::RenameLocal
+            | OperationAction::MoveLocal
+            | OperationAction::MigrateNativeReference => capabilities.can_rename.clone(),
             _ => Evidence::Unsupported,
         },
         other => unavailable_capability(other),

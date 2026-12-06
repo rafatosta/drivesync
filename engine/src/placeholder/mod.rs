@@ -10,6 +10,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 const MAGIC: &[u8] = b"DriveSync placeholder\n";
+const NATIVE_MAGIC: &[u8] = b"DriveSync native reference\n";
 const VERSION: u32 = 1;
 /// Maximum serialized descriptor size accepted during activation.
 pub const MAX_DESCRIPTOR_BYTES: usize = 16 * 1024;
@@ -19,7 +20,13 @@ pub const MAX_DESCRIPTOR_BYTES: usize = 16 * 1024;
 #[serde(tag = "method", deny_unknown_fields)]
 pub enum ContentSource {
     Download,
-    Export { mime_type: String },
+    /// Open provider-owned native content in the browser; never a binary transfer.
+    OpenRemote {
+        mime_type: String,
+    },
+    Export {
+        mime_type: String,
+    },
 }
 
 /// Complete logical scope retained when a placeholder is renamed, moved or copied.
@@ -101,6 +108,17 @@ impl Placeholder {
         {
             return Err(PlaceholderError::InvalidIdentity);
         }
+        if let ContentSource::OpenRemote { mime_type } = &self.source {
+            if self.identity.provider_id.0 != "google"
+                || crate::providers::google::workspace::open_url(
+                    &self.identity.remote_id,
+                    mime_type,
+                )
+                .is_none()
+            {
+                return Err(PlaceholderError::InvalidSource);
+            }
+        }
         if let ContentSource::Export { mime_type } = &self.source {
             let Some((kind, subtype)) = mime_type.split_once('/') else {
                 return Err(PlaceholderError::InvalidSource);
@@ -119,7 +137,12 @@ impl Placeholder {
 
     pub fn encode(&self) -> Result<Vec<u8>, PlaceholderError> {
         self.validate()?;
-        let mut bytes = MAGIC.to_vec();
+        let mut bytes = if matches!(self.source, ContentSource::OpenRemote { .. }) {
+            NATIVE_MAGIC
+        } else {
+            MAGIC
+        }
+        .to_vec();
         serde_json::to_writer(
             &mut bytes,
             &Envelope {
@@ -142,13 +165,17 @@ impl Placeholder {
         if bytes.len() > MAX_DESCRIPTOR_BYTES {
             return Err(PlaceholderError::TooLarge);
         }
+        let native = bytes.starts_with(NATIVE_MAGIC);
         let json = bytes
-            .strip_prefix(MAGIC)
+            .strip_prefix(if native { NATIVE_MAGIC } else { MAGIC })
             .ok_or(PlaceholderError::InvalidFormat)?;
         let envelope: Envelope =
             serde_json::from_slice(json).map_err(|_| PlaceholderError::InvalidFormat)?;
         if envelope.version != VERSION {
             return Err(PlaceholderError::UnsupportedVersion);
+        }
+        if native != matches!(envelope.source, ContentSource::OpenRemote { .. }) {
+            return Err(PlaceholderError::InvalidSource);
         }
         Self::new(envelope.identity, envelope.source)
     }
@@ -199,6 +226,8 @@ mod tests;
 pub enum LocalRepresentation {
     Content,
     Placeholder(Box<Placeholder>),
+    /// An inert native-document reference, distinct from deferred binary content.
+    NativeReference(Box<Placeholder>),
     InvalidPlaceholder,
 }
 
@@ -217,16 +246,22 @@ impl<'de> Deserialize<'de> for Placeholder {
 
 /// Inspect only a bounded prefix. Callers must pin the inode and verify its stamp around this read.
 pub(crate) fn inspect(reader: &mut impl std::io::Read) -> std::io::Result<LocalRepresentation> {
-    let mut header = vec![0; MAGIC.len()];
+    let mut header = vec![0; MAGIC.len().max(NATIVE_MAGIC.len())];
     let mut count = 0;
     while count < header.len() {
         let n = reader.read(&mut header[count..])?;
         if n == 0 {
-            return Ok(LocalRepresentation::Content);
+            return Ok(
+                if header[..count].starts_with(MAGIC) || header[..count].starts_with(NATIVE_MAGIC) {
+                    LocalRepresentation::InvalidPlaceholder
+                } else {
+                    LocalRepresentation::Content
+                },
+            );
         }
         count += n;
     }
-    if header != MAGIC {
+    if !header.starts_with(MAGIC) && !header.starts_with(NATIVE_MAGIC) {
         return Ok(LocalRepresentation::Content);
     }
     let mut bytes = header;
@@ -234,6 +269,9 @@ pub(crate) fn inspect(reader: &mut impl std::io::Read) -> std::io::Result<LocalR
         .take((MAX_DESCRIPTOR_BYTES + 1) as u64)
         .read_to_end(&mut bytes)?;
     Ok(match Placeholder::decode(&bytes) {
+        Ok(value) if matches!(value.source(), ContentSource::OpenRemote { .. }) => {
+            LocalRepresentation::NativeReference(Box::new(value))
+        }
         Ok(value) => LocalRepresentation::Placeholder(Box::new(value)),
         Err(_) => LocalRepresentation::InvalidPlaceholder,
     })

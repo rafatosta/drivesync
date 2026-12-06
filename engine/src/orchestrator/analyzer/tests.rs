@@ -819,8 +819,8 @@ fn workspace_fixture() -> File {
     f.environment.destination_local_parent = Evidence::Known(std::path::PathBuf::new());
     f.environment.destination_local_occupied = Evidence::Known(false);
     f.local.state = FileState::Absent;
-    f.local.path = Some("Document.html".into());
-    f.local.name = Evidence::Known("Document.html".into());
+    f.local.path = Some("Document.dsgdoc".into());
+    f.local.name = Evidence::Known("Document.dsgdoc".into());
     f.local.parent = Evidence::Known(std::path::PathBuf::new());
     f.local.identity = Evidence::NotCollected;
     f.identity.local_identity = Evidence::NotCollected;
@@ -843,7 +843,16 @@ fn workspace_creation_baseline_refresh_and_remote_rename_never_plan_uploads() {
             OperationAction::CreateLocalShortcut
         ]
     );
-    let bytes = crate::providers::google::workspace::link_bytes(f.remote.id.as_ref().unwrap());
+    f.identity.item_id = fixture().identity.item_id;
+    let descriptor = crate::providers::google::workspace::reference(
+        &f.identity,
+        "application/vnd.google-apps.document",
+    )
+    .unwrap();
+    let bytes = descriptor.encode().unwrap();
+    f.local.representation = Evidence::Known(
+        crate::placeholder::LocalRepresentation::NativeReference(Box::new(descriptor)),
+    );
     f.local.state = FileState::Present;
     f.local.kind = Evidence::Known(crate::models::FileKind::Regular);
     f.local.identity = fixture().local.identity;
@@ -867,7 +876,7 @@ fn workspace_creation_baseline_refresh_and_remote_rename_never_plan_uploads() {
     f.remote.name = Evidence::Known("Renamed".into());
     let p = analyze(&f);
     assert_eq!(p.operations[0].action, OperationAction::RenameLocal);
-    assert_eq!(p.operations[0].name, Some("Renamed.html".into()));
+    assert_eq!(p.operations[0].name, Some("Renamed.dsgdoc".into()));
     f.local.checksum = checksum("edited");
     let p = analyze(&f);
     assert_eq!(p.status, DecisionStatus::Unsupported);
@@ -1134,4 +1143,59 @@ fn reverting_to_the_common_baseline_confirms_and_retires_the_recorded_conflict()
     file.remote.checksum = Evidence::Unavailable;
     assert_eq!(analyze(&file).status, DecisionStatus::Conflict);
     assert!(analyze(&file).operations.is_empty());
+}
+
+#[test]
+fn native_migration_requires_exact_managed_association_and_preserves_remote_identity() {
+    use sha2::{Digest, Sha256};
+    let mut f = workspace_fixture();
+    f.identity.item_id = fixture().identity.item_id;
+    f.identity.local_identity = Evidence::Known(crate::models::LocalIdentity {
+        device_id: 1,
+        inode: 2,
+        mount_id: None,
+        birth_ns: Some(123),
+    });
+    f.local.identity = f.identity.local_identity.clone();
+    f.local.state = FileState::Present;
+    f.local.path = Some("Document.html".into());
+    f.local.name = Evidence::Known("Document.html".into());
+    f.local.kind = Evidence::Known(crate::models::FileKind::Regular);
+    let bytes = crate::providers::google::workspace::link_bytes(f.remote.id.as_ref().unwrap());
+    f.local.size = Evidence::Known(bytes.len() as u64);
+    f.local.checksum = checksum(&format!("{:x}", Sha256::digest(&bytes)));
+    f.inventory_lookup = InventoryLookupStatus::Found;
+    f.inventory_revision = Some(4);
+    f.baseline = Baseline {
+        state: BaselineState::Synced,
+        local: Some(f.local.clone()),
+        remote: Some(f.remote.clone()),
+        confirmed_at: Some(timestamp(9)),
+        projection: Some(crate::inventory::models::ProjectionKind::GoogleWorkspaceShortcut),
+    };
+    let plan = analyze(&f);
+    assert_eq!(plan.status, DecisionStatus::Ready, "{}", plan.reason);
+    assert_eq!(plan.operations.len(), 1);
+    assert_eq!(
+        plan.operations[0].action,
+        OperationAction::MigrateNativeReference
+    );
+    assert_eq!(plan.operations[0].name.as_deref(), Some("Document.dsgdoc"));
+    for scenario in 0..5 {
+        let mut bad = f.clone();
+        match scenario {
+            0 => bad.local.checksum = checksum("edited"),
+            1 => bad.local.identity = Evidence::NotCollected,
+            2 => bad.baseline.projection = Some(crate::inventory::models::ProjectionKind::Native),
+            3 => bad.environment.destination_local_occupied = Evidence::Known(true),
+            _ => bad.identity.remote_id = Some(RemoteId("other".into())),
+        }
+        assert!(
+            analyze(&bad)
+                .operations
+                .iter()
+                .all(|op| op.action != OperationAction::MigrateNativeReference),
+            "case {scenario}"
+        );
+    }
 }

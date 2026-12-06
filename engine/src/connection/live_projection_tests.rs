@@ -122,7 +122,7 @@ async fn real_workspace_projection_mixed_scope_and_restart() {
             ("duplicate.bin", "application/octet-stream"),
             ("duplicate.bin", "application/octet-stream"),
             ("Collision", "application/vnd.google-apps.document"),
-            ("Collision.html", "application/octet-stream"),
+            ("Collision.dsgdoc", "application/octet-stream"),
         ] {
             let file = engine
                 .inner
@@ -184,7 +184,7 @@ async fn real_workspace_projection_mixed_scope_and_restart() {
             && r.local_path.as_ref().is_some_and(|p| {
                 matches!(
                     p.file_name().and_then(|n| n.to_str()),
-                    Some("Report.html" | "Renamed.html")
+                    Some("Report.dsgdoc" | "Renamed.dsgdoc")
                 )
             })
     });
@@ -263,8 +263,8 @@ async fn real_workspace_projection_mixed_scope_and_restart() {
             && rows
                 .iter()
                 .all(|r| r.baseline.state == BaselineState::Synced)
-            && (phase != "rename" || local.join("Renamed.html").exists())
-            && (phase != "move" || local.join("Folder/Renamed.html").exists())
+            && (phase != "rename" || local.join("Renamed.dsgdoc").exists())
+            && (phase != "move" || local.join("Folder/Renamed.dsgdoc").exists())
         {
             break;
         }
@@ -291,7 +291,7 @@ async fn real_workspace_projection_mixed_scope_and_restart() {
             .count(),
         2
     );
-    assert!(!local.join("Collision.html").exists());
+    assert!(!local.join("Collision.dsgdoc").exists());
     assert!(!local.join("duplicate.bin").exists());
     assert!(local.join("ignored-link").is_symlink());
     for row in rows
@@ -306,9 +306,16 @@ async fn real_workspace_projection_mixed_scope_and_restart() {
         } else {
             assert_eq!(
                 std::fs::read(&path).unwrap(),
-                crate::providers::google::workspace::link_bytes(
-                    row.identity.remote_id.as_ref().unwrap()
+                crate::providers::google::workspace::reference(
+                    &row.identity,
+                    match &row.baseline.remote.as_ref().unwrap().mime_type {
+                        Evidence::Known(mime) => mime,
+                        _ => panic!("native MIME is required"),
+                    }
                 )
+                .unwrap()
+                .encode()
+                .unwrap()
             );
             assert_eq!(std::fs::metadata(path).unwrap().mode() & 0o777, 0o444);
         }

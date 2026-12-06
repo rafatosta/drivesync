@@ -5,7 +5,7 @@
 - Preserve account and scope isolation, durable identities, verified baselines and revision-bound conflict choices.
 - Validate initial and incremental transfers, content updates, renames, moves, directory dependencies, conflicts and restart recovery in both directions.
 - Never infer deletion from absence or access loss. Permanent deletion is prohibited. Trash propagation is opt-in per session and requires recoverable evidence; refuse unsupported transport.
-- Workspace Docs, Sheets, Slides, Drawings and Forms use read-only HTML links (0444); DOCX and PDF remain binary. Do not silently migrate old desktop projections or overwrite occupied destinations. Remote shortcuts and unsupported native types are refused.
+- Workspace Docs, Sheets, Slides, Drawings and Forms use scoped native references (0444); DOCX and PDF remain binary. Only confirmed, byte-exact managed HTML is migrated through durable staged publication and recoverable trash. Occupied destinations and unassociated artifacts are preserved. Remote shortcuts and unsupported native types are refused.
 - Recovery must not blindly replay uncertain effects. Preserve both copies and durable evidence.
 - GUI tests must cover account switching, stale callbacks, independent observation and verification, unknown progress, conflict choices and stopped workers. Idle is not a convergence audit.
 

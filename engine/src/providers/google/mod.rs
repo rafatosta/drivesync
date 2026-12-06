@@ -15,3 +15,4 @@ pub(crate) mod folders;
 pub(crate) mod observation;
 pub(crate) mod semantics;
 pub(crate) mod workspace;
+pub use workspace::{reference_type as native_reference_type, NativeReferenceType};

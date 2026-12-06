@@ -16,7 +16,7 @@ pub struct GoogleDocumentExport {
 /// Native document capabilities; unsupported formats never imply binary download support.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GoogleDocumentRepresentations {
-    /// Conventional Google reference extension, without a leading dot.
+    /// DriveSync native-reference extension, without a leading dot.
     pub reference_extension: &'static str,
     pub exports: Vec<GoogleDocumentExport>,
 }
@@ -30,14 +30,7 @@ impl GoogleAbout {
         mime_type: &str,
         capabilities: Option<&GoogleFileCapabilities>,
     ) -> Option<GoogleDocumentRepresentations> {
-        let reference_extension = match mime_type {
-            "application/vnd.google-apps.document" => "gdoc",
-            "application/vnd.google-apps.spreadsheet" => "gsheet",
-            "application/vnd.google-apps.presentation" => "gslides",
-            "application/vnd.google-apps.drawing" => "gdraw",
-            "application/vnd.google-apps.form" => "gform",
-            _ => return None,
-        };
+        let reference_extension = super::workspace::reference_type(mime_type)?.extension;
         let mut exports = Vec::new();
         if mime_type != "application/vnd.google-apps.form"
             && capabilities.and_then(|c| c.can_download) == Some(true)
@@ -122,7 +115,7 @@ mod tests {
         let reps = discovery()
             .document_representations(DOC, Some(&allowed))
             .unwrap();
-        assert_eq!(reps.reference_extension, "gdoc");
+        assert_eq!(reps.reference_extension, "dsgdoc");
         assert_eq!(
             reps.exports.iter().map(|f| f.extension).collect::<Vec<_>>(),
             ["pdf", "txt"]
@@ -168,7 +161,7 @@ mod tests {
         let form = about
             .document_representations("application/vnd.google-apps.form", Some(&allowed))
             .unwrap();
-        assert_eq!(form.reference_extension, "gform");
+        assert_eq!(form.reference_extension, "dsgform");
         assert!(form.exports.is_empty());
     }
 }
