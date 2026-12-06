@@ -144,11 +144,11 @@ erase a violation already recorded.
 
 | Suite | Tests | Purpose |
 | --- | ---: | --- |
-| Regular | 78 | Essential functional and infrastructure regressions |
-| Extended | 41 | Broader recovery, monitoring and concurrent scenarios |
-| Complete | 119 | Disjoint union of regular and extended |
-| Known issues | 1 | Ignored reproductions, excluded from passing suites |
-| Python helper tests | 23 | Classification, outcomes and process supervision |
+| Regular | 93 | Essential functional and infrastructure regressions |
+| Extended | 49 | Broader recovery, monitoring and concurrent scenarios |
+| Complete | 142 | Disjoint union of regular and extended |
+| Known selections | 1 | Stable selector for the resolved gated F4 regression |
+| Python helper tests | 25 | Classification, outcomes and process supervision |
 
 The compiled inventory is authoritative. Every passing Harness test has exactly one
 `_suite_regular` or `_suite_extended` suffix. `list` rejects missing classifications, empty suites,
@@ -386,9 +386,15 @@ F5's original lost-upload-start reproduction is regular. An unrecorded initial s
 continued under its durable reserved ID after source, root, parent and destination revalidation.
 A missing/inaccessible provider result remains Unknown; it is not evidence of NotApplied. A new
 session is checkpointed before sending bytes, and confirmation still requires marker, identity,
-content and stable revision proof. Existing-file updates and destructive actions are not replayed.
+content and stable revision proof. Existing-file content replacements are not resumed blindly.
+An unchanged metadata snapshot cannot prove that a timed-out rename, move or trash request will
+never apply. Google may resume the same durable intent under its original revision and execution
+marker, through the ordinary conditional executor. A failed retry remains uncertain; policy,
+source, ancestry and scope checks still apply. Held-before-effect crash cases verify one successful
+mutation with N=1, 2 and 4; dropped-request cases verify execution identity reuse, and changed-source
+cases require recovery attention without advancing the baseline.
 Extended cases cover lost session responses before/after provider processing, empty/multipart files,
-restart, changed-source attention, and recovery of rename/move/trash effects without replay. Ordinary
+restart, changed-source attention, and attribution of completed rename/move/trash effects. Ordinary
 interrupted download and provider-outage regressions remain in their existing suites.
 
 ## Named regressions and investigations

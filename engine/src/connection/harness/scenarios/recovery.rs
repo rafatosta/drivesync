@@ -526,3 +526,263 @@ async fn remote_reparenting_after_partial_initial_download_retires_old_paths_sui
     )
     .await;
 }
+
+#[tokio::test]
+async fn a_metadata_request_held_before_apply_is_not_proven_absent_after_crash_suite_extended() {
+    super::super::run_isolated_trash_test(concat!(module_path!(), "::a_metadata_request_held_before_apply_is_not_proven_absent_after_crash_suite_extended"), metadata_requests_in_flight()).await;
+}
+async fn metadata_requests_in_flight() {
+    for workers in [1, 2, 4] {
+        for action in ["rename", "move", "trash"] {
+            let mut h = Scenario::new("metadata-request-in-flight")
+                .concurrency(workers)
+                .account(
+                    "a",
+                    Seed::new().local_file("f.txt", b"content").local_dir("dst"),
+                )
+                .launch(Mode::TrashPropagation)
+                .await;
+            h.converge("a").await;
+            let identity = h.remote_id("a", "f.txt");
+            let before = h.remote("a").revision();
+            let writes_before = h.api_mutations("a").len();
+            let old_request = Gate::new();
+            h.inject(
+                "a",
+                Endpoint::Update,
+                Fault::Hold(old_request.clone()),
+                Some(1),
+            );
+            let destination = if action == "move" {
+                "dst/f.txt"
+            } else {
+                "renamed.txt"
+            };
+            if action == "trash" {
+                h.local("a").trash("f.txt");
+            } else {
+                h.local("a").rename("f.txt", destination);
+            }
+            h.refresh("a").await;
+            h.wait_gate(&old_request).await;
+            h.stop_sources("a").await;
+            let capture = Gate::new();
+            let retry = Gate::new();
+            h.inject("a", Endpoint::List, Fault::Hold(capture.clone()), Some(1));
+            h.inject("a", Endpoint::Update, Fault::Hold(retry.clone()), None);
+            h.crash_engine().await;
+            h.wait_until(
+                "the recovery probe completed or conditionally resumed the intent",
+                |h| {
+                    retry.arrivals() > 0
+                        || h.inventory("a")
+                            .iter()
+                            .flat_map(|s| &s.pending_operations)
+                            .any(|op| op.recovery_diagnostic.is_some())
+                },
+            )
+            .await;
+            assert!(
+                retry.arrivals() > 0,
+                "unchanged metadata must resume the same conditional intent"
+            );
+            let retained = h
+                .inventory("a")
+                .iter()
+                .flat_map(|s| &s.pending_operations)
+                .any(|op| {
+                    matches!(
+                        op.action,
+                        crate::models::OperationAction::RenameRemote
+                            | crate::models::OperationAction::MoveRemote
+                            | crate::models::OperationAction::TrashRemote
+                    ) && matches!(
+                        op.state,
+                        crate::inventory::models::OperationState::Pending
+                            | crate::inventory::models::OperationState::Running
+                            | crate::inventory::models::OperationState::AppliedUnconfirmed
+                    )
+                });
+            assert!(retained || h.remote("a").revision() > before,
+                "an unchanged remote observation cannot retire an intent while its original request can still apply");
+            assert_ne!(
+                h.view("a").unwrap().state.convergence,
+                Convergence::Confirmed
+            );
+            old_request.release();
+            retry.release();
+            capture.release();
+            h.converge("a").await;
+            assert_eq!(
+                h.api_mutations("a").len(),
+                writes_before + 1,
+                "at most one conditional mutation succeeds"
+            );
+            if action == "trash" {
+                assert!(h.remote("a").is_trashed(&identity));
+                assert_eq!(h.remote("a").read(&identity), b"content");
+            } else {
+                assert_eq!(h.remote_id("a", destination), identity);
+                assert_eq!(h.local("a").read(destination), b"content");
+            }
+            h.finish().await;
+        }
+    }
+}
+
+/// A failed transport does not authorize a new execution identity for a conditional write.
+#[tokio::test]
+async fn dropped_metadata_requests_resume_the_original_intent_suite_extended() {
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::dropped_metadata_requests_resume_the_original_intent_suite_extended"
+        ),
+        dropped_metadata_requests(),
+    )
+    .await;
+}
+async fn dropped_metadata_requests() {
+    for action in ["rename", "move", "trash"] {
+        let mut h = Scenario::new("metadata-request-dropped")
+            .concurrency(2)
+            .account(
+                "a",
+                Seed::new().local_file("f.txt", b"content").local_dir("dst"),
+            )
+            .launch(Mode::TrashPropagation)
+            .await;
+        h.converge("a").await;
+        let identity = h.remote_id("a", "f.txt");
+        let writes = h.api_mutations("a").len();
+        h.inject("a", Endpoint::Update, Fault::Drop, Some(1));
+        let retry = Gate::new();
+        h.inject("a", Endpoint::Update, Fault::Hold(retry.clone()), None);
+        let destination = if action == "move" {
+            "dst/f.txt"
+        } else {
+            "renamed.txt"
+        };
+        if action == "trash" {
+            h.local("a").trash("f.txt");
+        } else {
+            h.local("a").rename("f.txt", destination);
+        }
+        h.refresh("a").await;
+        h.wait_until("the request was dropped before its effect", |h| {
+            h.faults_hit("a") >= 1
+        })
+        .await;
+        h.crash_engine().await;
+        h.wait_gate(&retry).await;
+        let executions: Vec<_> = h
+            .inventory("a")
+            .iter()
+            .flat_map(|s| &s.pending_operations)
+            .filter(|op| {
+                matches!(
+                    op.action,
+                    crate::models::OperationAction::RenameRemote
+                        | crate::models::OperationAction::MoveRemote
+                        | crate::models::OperationAction::TrashRemote
+                )
+            })
+            .map(|op| op.id.clone())
+            .collect();
+        assert_eq!(
+            executions.len(),
+            1,
+            "resumption must reuse the durable intent"
+        );
+        retry.release();
+        h.converge("a").await;
+        let after: Vec<_> = h
+            .inventory("a")
+            .iter()
+            .flat_map(|s| &s.pending_operations)
+            .filter(|op| {
+                matches!(
+                    op.action,
+                    crate::models::OperationAction::RenameRemote
+                        | crate::models::OperationAction::MoveRemote
+                        | crate::models::OperationAction::TrashRemote
+                )
+            })
+            .map(|op| op.id.clone())
+            .collect();
+        assert_eq!(after, executions);
+        assert_eq!(h.api_mutations("a").len(), writes + 1);
+        if action == "trash" {
+            assert!(h.remote("a").is_trashed(&identity));
+        } else {
+            assert_eq!(h.remote_id("a", destination), identity);
+        }
+        h.finish().await;
+    }
+}
+
+#[tokio::test]
+async fn a_changed_source_during_metadata_recovery_never_advances_baseline_suite_extended() {
+    let mut h = Scenario::new("metadata-recovery-source-changed")
+        .account("a", Seed::new().local_file("f.txt", b"original"))
+        .launch(Mode::Plain)
+        .await;
+    h.converge("a").await;
+    let old = Gate::new();
+    h.inject("a", Endpoint::Update, Fault::Hold(old.clone()), Some(1));
+    h.local("a").rename("f.txt", "renamed.txt");
+    h.refresh("a").await;
+    h.wait_gate(&old).await;
+    h.stop_sources("a").await;
+    let retry = Gate::new();
+    h.inject("a", Endpoint::Update, Fault::Hold(retry.clone()), None);
+    h.crash_engine().await;
+    h.wait_until(
+        "recovery reached the held retry or reported its assessment",
+        |h| {
+            retry.arrivals() > 0
+                || h.inventory("a")
+                    .iter()
+                    .flat_map(|s| &s.pending_operations)
+                    .any(|op| {
+                        op.action == crate::models::OperationAction::RenameRemote
+                            && op.recovery_diagnostic.is_some()
+                    })
+        },
+    )
+    .await;
+    assert!(
+        retry.arrivals() > 0,
+        "conditional retry was not dispatched: {}",
+        h.dump()
+    );
+    h.local("a")
+        .write("renamed.txt", b"new source during recovery");
+    old.release();
+    retry.release();
+    h.wait_until("the changed source remains protected by recovery", |h| {
+        h.blocker("a") == Some(crate::SynchronizationIssueKind::RecoveryRequired)
+    })
+    .await;
+    assert_ne!(
+        h.view("a").unwrap().state.convergence,
+        Convergence::Confirmed
+    );
+    assert_eq!(
+        h.local("a").read("renamed.txt"),
+        b"new source during recovery"
+    );
+    let inventory = h.inventory("a");
+    let item = inventory
+        .iter()
+        .find(|s| s.identity.remote_id.is_some())
+        .unwrap();
+    assert_eq!(
+        item.baseline.remote.as_ref().unwrap().name,
+        crate::models::Evidence::Known("f.txt".into())
+    );
+    assert!(item.pending_operations.iter().any(|op| op.action
+        == crate::models::OperationAction::RenameRemote
+        && op.state != crate::inventory::models::OperationState::Confirmed));
+    h.finish().await;
+}

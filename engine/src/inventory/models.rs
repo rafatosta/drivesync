@@ -577,6 +577,10 @@ pub(crate) enum RecoveryIssue {
     RemoteInconclusive,
     TransferIncomplete,
     TransferExpired,
+    /// An unchanged observation cannot exclude an older request still applying.
+    /// Only a provider with an atomic original-revision precondition may request
+    /// resumption of the exact prepared metadata intent, retaining its execution ID.
+    ConditionalWritePending,
     NotDispatched,
     InventoryConflict,
 }

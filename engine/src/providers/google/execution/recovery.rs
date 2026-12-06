@@ -2,6 +2,19 @@
 use super::*;
 use crate::inventory::models::RecoveryIssue;
 impl GoogleOperator {
+    /// An unchanged snapshot is not proof that a timed-out conditional write cannot
+    /// still apply. Only this provider's original, known revision authorizes retry;
+    /// the caller must retain the prepared execution identity and checkpoints.
+    pub(super) fn pending_conditional_write(record: &RecoveryRecord) -> RecoveryAssessment {
+        let conditional = matches!(&record.remote.version, Evidence::Known(version)
+            if crate::providers::valid_revision(*version)
+                && record.command.preconditions.as_ref().is_some_and(|p| p.observed_remote_version == Some(*version)));
+        RecoveryAssessment::unknown(if conditional {
+            RecoveryIssue::ConditionalWritePending
+        } else {
+            RecoveryIssue::RemoteInconclusive
+        })
+    }
     pub(super) async fn probe_recovery(
         &self,
         config: &OperatorConfig,
@@ -111,11 +124,10 @@ impl GoogleOperator {
                         && remote.parents == record.remote.parents
                         && remote.checksum == record.remote.checksum
                     {
-                        return RecoveryAssessment {
-                            outcome: ExecutionEffect::NotApplied,
-                            issue: Some(RecoveryIssue::NotDispatched),
-                            effect: None,
-                        };
+                        // The old HTTP request may still be running. Google can
+                        // fence it by executing this same intent under its original
+                        // If-Match revision: at most one such mutation can succeed.
+                        return Self::pending_conditional_write(record);
                     }
                     if snapshot
                         .file

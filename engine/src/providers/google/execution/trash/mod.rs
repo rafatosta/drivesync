@@ -111,11 +111,7 @@ impl GoogleOperator {
             if record.command.action == OperationAction::TrashRemote
                 && crate::conflicts::remote_matches(&remote, &record.remote)
             {
-                return RecoveryAssessment {
-                    outcome: ExecutionEffect::NotApplied,
-                    issue: Some(RecoveryIssue::NotDispatched),
-                    effect: None,
-                };
+                return Self::pending_conditional_write(record);
             }
             return unknown();
         }

@@ -1,4 +1,13 @@
-//! Reconcile durable intents; initial uploads retain reserved identity across expired or unrecorded sessions.
+//! Reconcile durable intents without interpreting a lost response as an absent effect.
+//!
+//! Initial uploads retain their reserved identity across expired or unrecorded sessions.
+//! A provider may authorize conditional metadata resumption only under the original
+//! revision, execution identity and journal. The ordinary executor must revalidate
+//! source, scope, policy and ancestry; a failed resumption remains uncertain because
+//! an earlier request may still apply. Confirmation additionally checks the source
+//! after the effect. This relies on the provider atomically enforcing If-Match,
+//! rather than on internal locks preventing external changes (RFC 9110, §13.1.1).
+//! See <https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.1>.
 use super::*;
 use crate::synchronization::SynchronizationItem;
 
@@ -275,7 +284,7 @@ impl PersistingOperator {
                 // The observer carries the existing public item projection only.
                 checking(item.clone());
                 let outcome = attempt
-                    .within(self.recover_item(&snapshot, &pending, &attempt))
+                    .within(Box::pin(self.recover_item(&snapshot, &pending, &attempt)))
                     .await;
                 let (assessment, receipt) = match outcome {
                     Ok(outcome) => outcome,
@@ -359,30 +368,44 @@ impl PersistingOperator {
                 }
             },
         };
-        if matches!(
+        let upload_resume = matches!(
             assessment.issue,
             Some(RecoveryIssue::TransferIncomplete | RecoveryIssue::TransferExpired)
-        ) && (pending.state == OperationState::Running
-            || (pending.state == OperationState::AppliedUnconfirmed
-                && !pending
-                    .applied_effect
-                    .as_ref()
-                    .is_some_and(|effect| effect.verified)))
+        );
+        let metadata_resume = assessment.issue == Some(RecoveryIssue::ConditionalWritePending);
+        if (upload_resume || metadata_resume)
+            && (pending.state == OperationState::Running
+                || (pending.state == OperationState::AppliedUnconfirmed
+                    && !pending
+                        .applied_effect
+                        .as_ref()
+                        .is_some_and(|effect| effect.verified)))
         {
-            if let Some(record) = pending
-                .recovery
-                .as_ref()
-                .filter(|r| r.command.action == OperationAction::Upload)
-            {
-                let parent = match &record.local.parent {
-                    Evidence::Known(parent) => self.confirmed_parent_with_context(
-                        parent,
-                        &record.command.parent_id.iter().cloned().collect::<Vec<_>>(),
-                        attempt.activity_context().as_ref(),
-                    ),
-                    _ => None,
+            if let Some(record) = pending.recovery.as_ref().filter(|r| {
+                (upload_resume && r.command.action == OperationAction::Upload)
+                    || (metadata_resume
+                        && matches!(
+                            r.command.action,
+                            OperationAction::RenameRemote
+                                | OperationAction::MoveRemote
+                                | OperationAction::TrashRemote
+                        ))
+            }) {
+                let parent_valid = if upload_resume {
+                    match &record.local.parent {
+                        Evidence::Known(parent) => self
+                            .confirmed_parent_with_context(
+                                parent,
+                                &record.command.parent_id.iter().cloned().collect::<Vec<_>>(),
+                                attempt.activity_context().as_ref(),
+                            )
+                            .is_some(),
+                        _ => false,
+                    }
+                } else {
+                    true
                 };
-                if parent.is_some() {
+                if parent_valid {
                     let request = ExecuteOperationRequest {
                         operation: record.command.clone(),
                         execution_id: record.execution_id.clone(),
@@ -392,18 +415,62 @@ impl PersistingOperator {
                         remote: record.remote.clone(),
                         completed_steps: record.completed_steps.clone(),
                     };
-                    let journal = Journal::new(
-                        self.inventory.clone(),
-                        request,
-                        snapshot.revision,
-                        (**record).clone(),
-                    );
-                    attempt.phase(Phase::Resume, State::Running);
-                    assessment = self
-                        .remote
-                        .resume_upload(&self.config, record, &self.filesystem, &journal)
-                        .await;
-                    revision = journal.revision();
+                    if self.validate_consent(&request, snapshot).is_err() {
+                        assessment = RecoveryAssessment::unknown(RecoveryIssue::SourceChanged);
+                    } else {
+                        let journal = Journal::new(
+                            self.inventory.clone(),
+                            request.clone(),
+                            snapshot.revision,
+                            (**record).clone(),
+                        );
+                        attempt.phase(Phase::Resume, State::Running);
+                        assessment = if upload_resume {
+                            self.remote
+                                .resume_upload(&self.config, record, &self.filesystem, &journal)
+                                .await
+                        } else {
+                            // This provider explicitly supplied ConditionalWritePending.
+                            // Reuse the durable execution identity and original revision,
+                            // with ordinary executor preconditions and journal checkpoints.
+                            // A failed attempt says nothing about the older request's effect.
+                            match self
+                                .remote
+                                .execute(&self.config, &request, &self.filesystem, Some(&journal))
+                                .await
+                            {
+                                Ok(mut effect) if effect.verified => {
+                                    let source =
+                                        if record.command.action == OperationAction::TrashRemote {
+                                            self.filesystem
+                                                .confirm_missing_incarnation(
+                                                    &record.local,
+                                                    &self.config.sync_root_id,
+                                                    &self.config.provider_id,
+                                                )
+                                                .map(|()| record.local.clone())
+                                        } else {
+                                            self.filesystem.check(&record.local)
+                                        };
+                                    match source {
+                                        Ok(local) => {
+                                            effect.local = Some(local);
+                                            RecoveryAssessment {
+                                                outcome: ExecutionEffect::Applied,
+                                                issue: None,
+                                                effect: Some(effect),
+                                            }
+                                        }
+                                        Err(_) => RecoveryAssessment::unknown(
+                                            RecoveryIssue::SourceChanged,
+                                        ),
+                                    }
+                                }
+                                _ => RecoveryAssessment::unknown(RecoveryIssue::RemoteInconclusive),
+                            }
+                        };
+                        revision = journal.revision();
+                    }
                 } else {
                     assessment = RecoveryAssessment::unknown(RecoveryIssue::ParentChanged);
                 }

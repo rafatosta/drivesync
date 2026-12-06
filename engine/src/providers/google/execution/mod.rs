@@ -483,7 +483,13 @@ impl GoogleOperator {
                 return Err(filesystem::stale());
             }
             if let Some(journal) = journal {
-                journal.checkpoint(RecoveryCheckpoint::RemoteAncestry(ancestors.clone()))?;
+                if let Some(prepared) = journal.record().remote_ancestry {
+                    // A conditional recovery retains the original durable read set.
+                    // Revalidate it instead of replacing its checkpoint with fresh facts.
+                    self.check_ancestry(session, &prepared).await?;
+                } else {
+                    journal.checkpoint(RecoveryCheckpoint::RemoteAncestry(ancestors.clone()))?;
+                }
             }
             ancestors
         } else {
