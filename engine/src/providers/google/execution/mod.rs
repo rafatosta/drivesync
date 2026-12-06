@@ -387,7 +387,21 @@ impl GoogleOperator {
         span.result(&result);
         result
     }
-    async fn run_with_journal(
+    /// Keep the large provider future heap-owned at the execution boundary, including
+    /// component callers. Nested coordinator futures must not copy its full state
+    /// into their own stack frames; the same executor runs in production and tests.
+    fn run_with_journal<'a>(
+        &'a self,
+        config: &'a OperatorConfig,
+        r: &'a ExecuteOperationRequest,
+        fs: &'a Filesystem,
+        session: &'a GoogleSession,
+        journal: Option<&'a dyn ExecutionJournal>,
+    ) -> EffectFuture<'a> {
+        Box::pin(self.execute_request(config, r, fs, session, journal))
+    }
+
+    async fn execute_request(
         &self,
         config: &OperatorConfig,
         r: &ExecuteOperationRequest,
@@ -483,10 +497,12 @@ impl GoogleOperator {
                 return Err(filesystem::stale());
             }
             if let Some(journal) = journal {
-                if let Some(prepared) = journal.record().remote_ancestry {
+                // Drop the other fields of the cloned record before suspending.
+                let prepared = journal.record().remote_ancestry;
+                if let Some(prepared) = prepared {
                     // A conditional recovery retains the original durable read set.
                     // Revalidate it instead of replacing its checkpoint with fresh facts.
-                    self.check_ancestry(session, &prepared).await?;
+                    Box::pin(self.check_ancestry(session, &prepared)).await?;
                 } else {
                     journal.checkpoint(RecoveryCheckpoint::RemoteAncestry(ancestors.clone()))?;
                 }
@@ -1248,7 +1264,8 @@ impl RemoteExecutor for GoogleOperator {
             )
             .await
             .map_err(|_| OperatorError::new(OperatorErrorKind::PermissionDenied))?;
-            Box::pin(self.run_with_journal(config, r, fs, session.session.google(), journal)).await
+            self.run_with_journal(config, r, fs, session.session.google(), journal)
+                .await
         })
     }
 }
