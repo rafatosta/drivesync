@@ -19,6 +19,12 @@ spec.loader.exec_module(harness)
 
 class InventoryTests(unittest.TestCase):
     def setUp(self):
+        issues = patch.object(harness, "ISSUES", {"F4": "unresolved_fixture"})
+        resolved = patch.object(harness, "RESOLVED", set())
+        issues.start()
+        resolved.start()
+        self.addCleanup(issues.stop)
+        self.addCleanup(resolved.stop)
         self.known = {harness.PREFIX + "scenarios::known_issues::" + name for name in harness.ISSUES.values()}
         self.regular = harness.PREFIX + "fixture_suite_regular"
         self.extended = harness.PREFIX + "fixture_suite_extended"
@@ -44,6 +50,15 @@ class InventoryTests(unittest.TestCase):
     def test_missing_known_issue_is_rejected(self):
         with self.assertRaises(RuntimeError):
             self.inventory(self.all - {next(iter(self.known))}, self.known)
+
+    def test_resolved_selector_must_be_a_nonignored_regular_regression(self):
+        with patch.object(harness, "ISSUES", {"F4": "fixture_suite_regular"}), patch.object(harness, "RESOLVED", {"F4"}):
+            regression = harness.PREFIX + "scenarios::known_issues::fixture_suite_regular"
+            suites = self.inventory({self.regular, self.extended, regression}, set())
+            self.assertEqual(suites["regressions"], {regression})
+            self.assertFalse(suites["known"])
+            with self.assertRaises(RuntimeError):
+                self.inventory({self.regular, self.extended, regression}, {regression})
 
     def test_empty_native_listing_is_rejected(self):
         with self.assertRaises(RuntimeError):
@@ -108,6 +123,19 @@ class SupervisionTests(unittest.TestCase):
             self.assertEqual(result["outcome"], "external_timeout")
             self.assertTrue(result["external_timeout"])
             self.assertIsNone(result["counts"])
+
+    def test_resolved_selection_runs_without_ignore_and_preserves_success(self):
+        name = harness.PREFIX + "scenarios::known_issues::" + harness.ISSUES["F4"]
+        build = SimpleNamespace(returncode=0, stdout=harness.json.dumps({
+            "reason": "compiler-artifact", "executable": "/unused",
+            "target": {"name": "drivesync_engine"}}))
+        with patch.object(sys, "argv", ["engine-harness", "known", "F4"]), \
+             patch.object(harness.subprocess, "run", return_value=build), \
+             patch.object(harness, "inventory", return_value={"known": set(), "regressions": {name}}), \
+             patch.object(harness, "supervise", return_value=(0, "test result: ok. 1 passed; 0 failed; 0 ignored", False, 1.0)) as run, \
+             patch.object(sys, "stdout", io.StringIO()):
+            self.assertEqual(harness.main(), 0)
+            self.assertNotIn("--ignored", run.call_args.args[0])
 
     def test_budget_respects_native_waves(self):
         self.assertEqual(harness.execution_limit(96, 8), 7380)

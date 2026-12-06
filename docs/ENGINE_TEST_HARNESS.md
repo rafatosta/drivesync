@@ -203,14 +203,19 @@ python3 scripts/engine-harness.py complete --threads 8
 python3 scripts/engine-harness.py complete --threads 1
 python3 scripts/engine-harness.py scenario local_creation_reaches_the_remote_suite_regular
 python3 scripts/engine-harness.py known F4
-python3 scripts/engine-harness.py known                 # remaining known issues, each independently
+python3 scripts/engine-harness.py known                 # named regressions/investigations, each independently
 ```
 
 `--threads` controls native libtest concurrency (default eight, one for serial execution).
+This is independent of `StartSynchronizationRequest.max_concurrent_operations`, the positive
+per-session effect limit. Existing application callers select one. Harness scenarios use
+`Scenario::concurrency(1|2|4)` to exercise the same production pipeline with different limits;
+held provider effects and queued work establish the bound, rather than counts of spawned tasks.
 Scenario selection must match exactly one regular/extended test; full native names also work.
-`known F4` selects the remaining issue explicitly. The collective known command attempts every
-remaining known reproduction even if earlier ones fail, and prints each full test name and outcome. It runs the reproductions
-one at a time so failure evidence and exit statuses stay attributable.
+`known F4` selects the deterministic regular regression. Resolved selections run without
+`--ignored` and preserve ordinary success/failure statuses. The collective known command attempts
+every named selection independently; unresolved selections retain the conservative investigation
+classification. Selection does not skip the ordinary regular/extended suite inventory checks.
 `--output _build/results.json` retains execution times, statuses and adjacent native output logs.
 `--measure-individual` runs selected tests in separate native invocations to obtain preliminary
 individual durations; it is optional measurement, not the normal execution path.
@@ -296,10 +301,14 @@ or undetermined cause. Named invariants and collection errors supply more specif
 Findings are observations for investigation, not automatic attribution to Engine or F1–F5.
 Issue evidence can be compared against actions, status and Inventory;
 F2 against descendant records and trash operations; F4 against published pending paths and material;
-F5 against request phases, mutations and unconfirmed/recovery records. F4’s original loop is still probabilistic. A separate causal extended regression holds an old
-changes response until an anonymous old-path wait exists, then exercises successive renames, a move,
-an atomic replacement, restart and reuse of the old path by a distinct identity. Passing these
-controlled cases does not establish a cause or a fix for the original F4 finding.
+F5 against request phases, mutations and unconfirmed/recovery records. F4 has a regular gated
+regression: old remote evidence is held while the local child is observed, the parent changes on both
+replicas, and the child's applied upload is held before its receipt. Obsolete work must already be
+retired at that boundary, without waiting for a later queue seal. It runs with limits 1, 2 and 4.
+The original uncontrolled loop is retained as extended coverage. Separate gated extended scenarios
+also exercise successive renames, a move, atomic replacement, restart and reuse of the old path by
+a distinct identity. Pure coordination tests retain real conflicts/uncertain effects and check
+invalidation of related transient work independently of the old wait reason.
 A separate stopped-session regression covers partial initial downloads, remote reparenting to the
 root and wrapper trash while observers are stopped, followed by reopen. It includes graceful
 shutdown and interrupted transfers, and requires complete material, Inventory and public convergence.
@@ -382,38 +391,22 @@ Extended cases cover lost session responses before/after provider processing, em
 restart, changed-source attention, and recovery of rename/move/trash effects without replay. Ordinary
 interrupted download and provider-outage regressions remain in their existing suites.
 
-## Known Engine issues
+## Named regressions and investigations
 
-The ignored F4 reproduction remains available through `known F4`. It expresses desired
-behavior and is separate from passing-suite acceptance. Passing suites do not establish its correction.
+There are no ignored Harness scenarios in the current inventory. `known F4` is a stable selector
+for the gated regular regression; the historical loop is an ordinary extended scenario. Neither
+uses `--ignored`. Assertions cover data, identity, durable work and the public convergence proof.
 
-| Issue | Behavior under investigation | Reproduction limit |
-| --- | --- | --- |
-| F4 | Obsolete pending paths after concurrent changes | Probabilistic repeated interleaving; a pass does not establish a fix |
+For unresolved selections, the helper preserves native failure statuses and distinguishes a specific
+oracle violation (`expected_failure`), an uncontrolled pass (`unexpected_pass`), an inconclusive
+failure and infrastructure failure. Timeouts never prove an Engine defect. Resolved selections use
+ordinary `passed`/`failed` outcomes; invalid counts, residual processes or collection failures still
+fail validation. Native logs and JSON remain the evidence, not the selection label.
 
-### Known reproduction outcomes
-
-The helper always preserves non-success for known-issue investigation, including an unexpected pass;
-expected failures are not converted to successful validation. It records the native exit status and:
-
-* `expected_failure`: only F4's explicit stale-path finding, with no timeout/deadline/infrastructure marker in the captured output. This is
-  narrowly recognized reproduction evidence; inspect the retained report and timeline before attribution.
-* `unexpected_pass`: native test passed; investigate rather than declaring the issue fixed. In particular,
-  F4 repeats an uncontrolled interleaving up to 80 times: a pass means the defect was not observed.
-* `inconclusive`: a completed failing test without the specific evidence above. Timeouts alone
-  never count as successful reproduction; inspect the retained material, Inventory and public evidence.
-* `infrastructure_failure`: abnormal native process termination, invalid native completion/count, or
-  classification/build/selection failure. A recognized spawn failure or collection failure also requires
-  infrastructure investigation rather than defect attribution.
-
-Generic panics and timeout failures are conservative, inconclusive evidence even if the defect is known.
-Classification of a failure is limited to available output; generic test setup panics cannot always be
-separated automatically from functional failures. The existing reports remain authoritative evidence,
-including collection errors and temporally incompatible observations. Known runs do not delete failed
-scenario directories. With direct `flatpak run`, the SDK has its own `/tmp`; inspect those paths
-inside the same SDK environment. For a caller-selected persistent temporary location, export `TMPDIR`
-to an accessible directory before starting the suite; the helper itself never changes it. Use `--output` to retain native output beside timing/outcome JSON. No F1–F5 oracle
-is relaxed or corrected here.
+Failed scenarios retain their original directories. Direct `flatpak run` has a private `/tmp`;
+inspect those paths inside the same SDK. Set an accessible `TMPDIR` before running when evidence
+must survive outside that namespace. The runner does not change it. `--output` retains native logs
+beside timing/outcome JSON. No behavioral oracle is relaxed to retire a selection.
 
 ## Limitations and deferred work
 
@@ -434,10 +427,28 @@ is relaxed or corrected here.
   SIGKILL, abort, resource exhaustion or failure before writable initialization.
 - Controlled offline tests do not establish real-provider, installed Flatpak, portal, accessibility or
   manual GUI acceptance. See [Validation](VALIDATION.md).
-- Extensive CPU/I/O load validation, deeper parallelism/resource analysis and diagnostic overhead
-  benchmarks are deliberately deferred. `scripts/engine-harness-validation.py` retains optional
-  bounded repeated/load campaign support; it is not a routine acceptance requirement. The next
-  project priority is functional Engine investigation using real-use findings and these reproductions.
+- `scripts/engine-harness-validation.py` retains optional bounded repeated/load campaign support.
+  Finite scenarios and descriptive cost measurements do not establish unbounded fairness or
+  production throughput under arbitrary host/provider load.
+
+Pure tests enumerate 729 independent name/content baseline/replica combinations and all 512 directed
+dependency graphs on three nodes, using value and permutation oracles independent of production
+comparison and scheduling. The extended reference scenario uses three logical file slots and two
+parents, reproducible action seeds, independent expected trees, duplicate refresh requests, observed
+provider outages, crash/reopen and limits 1, 2 and 4. Failures are replayed with chunk deletion, bounded
+to twelve reduction attempts; the retained witness is not necessarily globally minimal. These
+bounded models complement the held-effect scenarios; they do not model every provider behavior.
+
+The ignored manual fixture `connection::benchmarks::reconciliation_cost` runs outside the Harness
+suite inventory. Run it alone with `--ignored --nocapture --test-threads=1`; the environment variables
+`DRIVESYNC_BENCH_FILES`, `DRIVESYNC_BENCH_WORKERS` and `DRIVESYNC_BENCH_REMOTE=1` select the input.
+It measures initial reconciliation, subtree rename, incremental edit, provider reconnection and
+reopen against the real Engine and isolated worlds. JSON records contain elapsed time, process CPU,
+process lifetime peak RSS, provider requests, Inventory queries and Rust allocation requests/bytes.
+Rust counters exclude C allocations; requested bytes are not retained heap size. SQLite counters
+begin after connection initialization, and intervals include account background work. Use identical
+instrumentation/builds and fresh processes when comparing revisions; host load and repetitions
+must be reported with the results.
 
 Initial synchronization regressions hold download responses while applying independent local
 creations, parent renames, moves into new local ancestors, destination collisions and parent

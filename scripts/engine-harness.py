@@ -15,8 +15,10 @@ import time
 
 PREFIX = "connection::harness::"
 ISSUES = {
-    "F4": "a_concurrent_rename_and_addition_leaves_no_stale_pending_item",
+    "F4": "gated_parent_change_during_creation_retires_obsolete_work_suite_regular",
 }
+# Resolved selectors execute ordinary gated regressions without --ignored.
+RESOLVED = {"F4"}
 
 
 def listing(binary, *flags):
@@ -27,14 +29,15 @@ def listing(binary, *flags):
 def inventory(binary):
     all_tests = listing(binary)
     ignored = listing(binary, "--ignored")
-    known = {PREFIX + "scenarios::known_issues::" + name for name in ISSUES.values()}
+    known = {PREFIX + "scenarios::known_issues::" + name for issue, name in ISSUES.items() if issue not in RESOLVED}
+    regressions = {PREFIX + "scenarios::known_issues::" + name for issue, name in ISSUES.items() if issue in RESOLVED}
     regular = {name for name in all_tests if name.endswith("_suite_regular")}
     extended = {name for name in all_tests if name.endswith("_suite_extended")}
-    if ignored != known or all_tests != regular | extended | known or regular & extended:
+    if ignored != known or all_tests != regular | extended | known or regular & extended or known & (regular | extended):
         raise RuntimeError(f"Invalid classification: unclassified={all_tests - regular - extended - known}, ignored={ignored}")
-    if not regular or not extended or not known <= all_tests:
+    if not regular or not extended or not known <= all_tests or not regressions <= regular:
         raise RuntimeError("Empty or incomplete suite")
-    return {"regular": regular, "extended": extended, "complete": regular | extended, "known": known}
+    return {"regular": regular, "extended": extended, "complete": regular | extended, "known": known, "regressions": regressions}
 
 
 def shell_status(returncode):
@@ -161,7 +164,7 @@ def main():
         if len(selected) != 1:
             parser.error(f"Selection must match exactly one non-ignored test, got {len(selected)}")
     else:
-        selected = suites[args.mode]
+        selected = (suites["known"] | suites["regressions"]) if args.mode == "known" else suites[args.mode]
         if args.selection:
             if args.selection not in ISSUES:
                 parser.error("known selection must be F1, F2, F3, F4 or F5")
@@ -179,7 +182,8 @@ def main():
         args.output.parent.mkdir(parents=True, exist_ok=True)
     for index, names in enumerate(groups):
         command = [binary, *names, "--exact", f"--test-threads={args.threads}"]
-        if args.mode == "known":
+        investigation = args.mode == "known" and names[0] in suites["known"]
+        if investigation:
             command.append("--ignored")
         limit = execution_limit(len(names), args.threads)
         timestamp = datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -190,16 +194,17 @@ def main():
         valid = len(counts) == 1 and sum(map(int, counts[0][:2])) == len(names) and counts[0][2] == "0"
         issue = (next(issue for issue, name in ISSUES.items() if names[0].endswith("::" + name))
                  if args.mode == "known" else None)
-        outcome = outcome_for(returncode, valid, output, args.mode == "known", issue)
+        outcome = outcome_for(returncode, valid, output, investigation, issue)
         if forced:
             outcome = "external_timeout"
-        if forced or returncode or not valid or outcome == "infrastructure_failure" or args.mode == "known":
+        if forced or returncode or not valid or outcome == "infrastructure_failure" or investigation:
             exit_code = 124 if forced else (shell_status(returncode) or (2 if outcome == "infrastructure_failure" else 1))
         result = {"tests": names, "seconds": round(seconds, 3), "returncode": returncode, "outcome": outcome, "external_timeout": forced, "limit_seconds": limit,
                   "forced_descendant_cleanup": "residual process group forcibly terminated" in output,
                   "started_utc": timestamp, "counts": list(map(int, counts[0])) if valid else None}
         if args.mode == "known":
             result["issue"] = issue
+            result["resolved_regression"] = not investigation
         results.append(result)
         print(json.dumps(result), flush=True)
         if args.output:
