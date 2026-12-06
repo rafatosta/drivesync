@@ -1434,7 +1434,7 @@ impl Orchestrator {
                 .is_none_or(|conflict| conflict.resolved)
                 || crate::conflicts::resolvable(&file.local, &file.remote))
         {
-            let attributes = analyzer::conflict_attributes(&file);
+            let attributes = decision.conflict_attributes();
             let reason = if attributes.is_empty() {
                 decision.reason.clone()
             } else {

@@ -6,7 +6,6 @@ mod models;
 mod on_demand;
 mod projections;
 mod trash;
-pub(crate) use conflicts::attributes as conflict_attributes;
 
 use crate::{
     detectors::File,
@@ -28,7 +27,10 @@ pub(crate) use models::{
 /// including policy and assisted-conflict plans. Unknown remote ancestry defers
 /// a move; a known cycle is a conflict. This does not lock external replicas.
 pub(crate) fn analyze(file: &File) -> Decision {
-    let result = analyze_item(file);
+    let mut result = analyze_item(file);
+    if result.status == DecisionStatus::Conflict && result.conflict_dimensions.is_empty() {
+        result.conflict_dimensions = conflicts::dimensions(file, &result.changeset);
+    }
     if file.local.kind != Evidence::Known(crate::models::FileKind::Directory) {
         return result;
     }

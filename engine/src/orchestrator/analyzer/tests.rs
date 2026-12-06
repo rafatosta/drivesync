@@ -1088,6 +1088,7 @@ fn all_directory_move_proposals_validate_ancestor_cycles_and_unknown_ancestry() 
     f.environment.remote_move_cycle = Evidence::Known(true);
     let cyclic = analyze(&f);
     assert_eq!(cyclic.status, DecisionStatus::Conflict);
+    assert_eq!(cyclic.conflict_attributes(), vec!["Parent"]);
     assert!(cyclic.operations.is_empty());
     f.environment.remote_move_cycle = Evidence::NotCollected;
     let unknown = analyze(&f);

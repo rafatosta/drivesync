@@ -25,10 +25,6 @@ pub(super) fn initial_incompatible(
             == crate::models::ChecksumComparison::Different
         || matches!((&local.size,&remote.size),(Evidence::Known(a),Evidence::Known(b)) if a!=b)
 }
-pub(crate) fn attributes(file: &File) -> Vec<&'static str> {
-    labels(&dimensions(file, &compare(file)))
-}
-
 pub(super) fn labels(dimensions: &[activity::ConflictDimension]) -> Vec<&'static str> {
     use activity::ConflictDimension::*;
     dimensions

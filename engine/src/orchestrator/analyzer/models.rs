@@ -146,6 +146,11 @@ pub(crate) struct Decision {
 }
 
 impl Decision {
+    /// Diagnostic labels of this decision, without repeating comparison or policy.
+    pub(crate) fn conflict_attributes(&self) -> Vec<&'static str> {
+        super::conflicts::labels(&self.conflict_dimensions)
+    }
+
     /// Current descendants prevent automatic tree trash; expose the policy result,
     /// without exposing Analyzer's diagnostic reason taxonomy to its coordinator.
     pub(crate) fn trash_tree_blocked(&self) -> bool {
