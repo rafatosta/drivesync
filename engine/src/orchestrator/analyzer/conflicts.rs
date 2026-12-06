@@ -26,7 +26,7 @@ pub(super) fn initial_incompatible(
         || matches!((&local.size,&remote.size),(Evidence::Known(a),Evidence::Known(b)) if a!=b)
 }
 pub(crate) fn attributes(file: &File) -> Vec<&'static str> {
-    labels(&dimensions(file))
+    labels(&dimensions(file, &compare(file)))
 }
 
 pub(super) fn labels(dimensions: &[activity::ConflictDimension]) -> Vec<&'static str> {
@@ -44,12 +44,11 @@ pub(super) fn labels(dimensions: &[activity::ConflictDimension]) -> Vec<&'static
         .collect()
 }
 
-pub(super) fn dimensions(file: &File) -> Vec<activity::ConflictDimension> {
+pub(super) fn dimensions(file: &File, changes: &Changeset) -> Vec<activity::ConflictDimension> {
     use activity::ConflictDimension as Dimension;
     if !complete(file) {
         return vec![];
     }
-    let changes = compare(file);
     let changed = |name, local| {
         changes.attributes.get(&name).is_some_and(|c| {
             if local {
@@ -64,12 +63,14 @@ pub(super) fn dimensions(file: &File) -> Vec<activity::ConflictDimension> {
         (
             AttributeName::Name,
             Dimension::Name,
-            file.local.name == file.remote.name,
+            matches!((&file.local.name, &file.remote.name), (Evidence::Known(a), Evidence::Known(b)) if a == b),
         ),
         (
             AttributeName::Content,
             Dimension::Content,
-            file.local.checksum == file.remote.checksum && file.local.size == file.remote.size,
+            crate::models::Checksum::compare(&file.local.checksum, &file.remote.checksum)
+                == crate::models::ChecksumComparison::Equal
+                && matches!((&file.local.size, &file.remote.size), (Evidence::Known(a), Evidence::Known(b)) if a == b),
         ),
         (
             AttributeName::Parent,
@@ -77,7 +78,11 @@ pub(super) fn dimensions(file: &File) -> Vec<activity::ConflictDimension> {
             parents_correspond(file),
         ),
     ] {
-        if changed(attribute, true) && changed(attribute, false) && !equal {
+        if changes
+            .attributes
+            .get(&attribute)
+            .is_some_and(|pair| pair.reconcile(equal) == models::Reconciliation::Conflict)
+        {
             result.push(dimension);
         }
     }
@@ -87,11 +92,11 @@ pub(super) fn dimensions(file: &File) -> Vec<activity::ConflictDimension> {
         result.push(Dimension::Kind);
     }
     if (file.remote.trashed == Evidence::Known(true) || file.remote.state == FileState::Absent)
-        && side_changed(&changes, true)
+        && side_changed(changes, true)
     {
         result.push(Dimension::TrashOrExistence);
     }
-    if file.local.state == FileState::Absent && side_changed(&changes, false) {
+    if file.local.state == FileState::Absent && side_changed(changes, false) {
         result.push(Dimension::Existence);
     }
     result

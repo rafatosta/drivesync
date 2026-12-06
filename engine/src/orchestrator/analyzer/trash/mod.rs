@@ -12,7 +12,7 @@ pub(super) fn analyze(
     {
         return None;
     }
-    if !conflicts::dimensions(file).is_empty() {
+    if !conflicts::dimensions(file, &changeset).is_empty() {
         return None;
     }
     let blocked = |reason: &str, cause, status| {

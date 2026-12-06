@@ -75,7 +75,7 @@ pub(crate) fn analyze(file: &File) -> Decision {
     if conflicts::authorized(file) {
         return conflicts::selected(file, validation, changeset);
     }
-    let incompatible = conflicts::dimensions(file);
+    let incompatible = conflicts::dimensions(file, &changeset);
     if !incompatible.is_empty() {
         return decision(
             DecisionStatus::Conflict,

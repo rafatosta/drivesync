@@ -1003,3 +1003,60 @@ fn remote_trash_of_an_emptied_directory_uses_identity_and_current_tree_proof() {
     f.environment.trash_tree_safe = Evidence::Known(false);
     assert!(analyze(&f).operations.is_empty());
 }
+
+/// Independent small-state oracle: enumerate two dimensions, three baseline/current
+/// values each, and every combination of updates on either side. The oracle uses
+/// replica values, not production Changesets, direction selection or plan ordering.
+#[test]
+fn exhaustive_two_dimension_reference_model_preserves_permitted_effects() {
+    for code in 0..729u32 {
+        let mut n = code;
+        let mut state = [0; 6];
+        for value in &mut state {
+            *value = n % 3;
+            n /= 3;
+        }
+        let [bn, ln, rn, bc, lc, rc] = state;
+        let mut file = fixture();
+        let name = |v| Evidence::Known(format!("n{v}.txt"));
+        let content = |v: u32| checksum(&char::from(b'a' + v as u8).to_string().repeat(64));
+        file.baseline.local.as_mut().unwrap().name = name(bn);
+        file.baseline.remote.as_mut().unwrap().name = name(bn);
+        file.baseline.local.as_mut().unwrap().checksum = content(bc);
+        file.baseline.remote.as_mut().unwrap().checksum = content(bc);
+        file.local.name = name(ln);
+        file.remote.name = name(rn);
+        file.local.path = Some(format!("folder/n{ln}.txt").into());
+        file.local.checksum = content(lc);
+        file.remote.checksum = content(rc);
+        file.environment.destination_local_parent = file.local.parent.clone();
+        file.environment.destination_remote_parent_id =
+            Evidence::Known(RemoteId("parent-a".into()));
+        file.environment.destination_remote_matches = Evidence::Known(vec![]);
+        file.environment.destination_local_occupied = Evidence::Known(false);
+        let conflict = [(bn, ln, rn), (bc, lc, rc)]
+            .iter()
+            .any(|(b, l, r)| l != r && l != b && r != b);
+        let d = analyze(&file);
+        if conflict {
+            assert_eq!(d.status, DecisionStatus::Conflict, "{state:?}");
+            assert!(d.operations.is_empty());
+            continue;
+        }
+        assert!(
+            matches!(d.status, DecisionStatus::Ready | DecisionStatus::NoOp),
+            "{state:?}: {d:?}"
+        );
+        for operation in &d.operations {
+            let permitted = match operation.action {
+                OperationAction::RenameRemote => ln != rn && rn == bn,
+                OperationAction::RenameLocal => ln != rn && ln == bn,
+                OperationAction::UpdateRemoteContent => lc != rc && rc == bc,
+                OperationAction::UpdateLocalContent => lc != rc && lc == bc,
+                OperationAction::ConfirmBaseline => ln == rn && lc == rc,
+                _ => false,
+            };
+            assert!(permitted, "{state:?}: {:?}", operation.action);
+        }
+    }
+}

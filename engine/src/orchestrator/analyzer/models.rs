@@ -222,3 +222,36 @@ pub(crate) struct ExecutionCheck {
     /// Human-readable explanation.
     pub detail: String,
 }
+
+/// Three-way resolution for one normalized dimension with a confirmed baseline.
+///
+/// Pierce and Vouillon, *What's in Unison?* (2004), sections 3–7,
+/// https://www.cis.upenn.edu/~bcpierce/papers/unisonspec.pdf.
+/// Side changes compare against their corresponding baseline representation;
+/// `equal` must mean proven semantic equality, never two unknown values.
+/// Initial association and domain policies remain explicit Analyzer branches.
+/// This finite algebra is O(1), allocates nothing and performs no I/O.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Reconciliation {
+    Equal,
+    Local,
+    Remote,
+    Conflict,
+    Unknown,
+}
+impl AttributePairChange {
+    pub(super) fn reconcile(&self, equal: bool) -> Reconciliation {
+        use ChangeStatus::*;
+        use Reconciliation as R;
+        if equal {
+            return R::Equal;
+        }
+        match (self.local.status, self.remote.status) {
+            (Indeterminate, _) | (_, Indeterminate) => R::Unknown,
+            (Changed, Changed) => R::Conflict,
+            (Changed, _) => R::Local,
+            (_, Changed) => R::Remote,
+            _ => R::Equal,
+        }
+    }
+}
