@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""Check desktop metadata in an isolated MIME database; never change user defaults."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+TYPES = (('document', 'dsgdoc'), ('spreadsheet', 'dsgsheet'),
+         ('presentation', 'dsgslides'), ('form', 'dsgform'), ('drawing', 'dsgdraw'))
+
+with tempfile.TemporaryDirectory(prefix='drivesync-native-mime-') as directory:
+    root = Path(directory)
+    mime = root / 'share/mime'
+    (mime / 'packages').mkdir(parents=True)
+    shutil.copy(ROOT / 'data/mime/com.rtosta.DriveSync.xml', mime / 'packages/drivesync.xml')
+    subprocess.run(['update-mime-database', str(mime)], check=True, capture_output=True)
+    environment = dict(os.environ, XDG_DATA_DIRS=str(root / 'share') + ':/usr/share')
+    for category, suffix in TYPES:
+        # MIME discovery is not descriptor authorization; parser/Engine tests validate that schema.
+        content = ('DriveSync native reference\n{"source":{"method":"OpenRemote",'
+                   '"mime_type":"application/vnd.google-apps.' + category + '"}}\n')
+        for name in (f'file.{suffix}', f'content-only-{category}'):
+            path = root / name
+            path.write_text(content)
+            result = subprocess.check_output(
+                ['gio', 'info', '-a', 'standard::content-type,standard::icon', str(path)],
+                env=environment, text=True)
+            assert f'application/x-drivesync-google-{category}' in result, result
+            assert f'com.rtosta.DriveSync-{category}' in result, result
+        print(f'{suffix}: MIME and icon recognized with and without suffix')
+    for name, content, expected in (
+        ('real.html', '<!doctype html><html>user content</html>', 'text/html'),
+        ('file.dsync', 'DriveSync placeholder\n{}\n', 'application/x-drivesync-placeholder'),
+    ):
+        path = root / name
+        path.write_text(content)
+        result = subprocess.check_output(['gio', 'info', '-a', 'standard::content-type', str(path)],
+                                         env=environment, text=True)
+        assert expected in result, result
+    for profile in ('', '.Devel'):
+        subprocess.run(['desktop-file-validate', str(ROOT / f'data/com.rtosta.DriveSync{profile}.desktop')], check=True)
+print('Desktop metadata passed; installed Nautilus/portal activation remains a separate check.')

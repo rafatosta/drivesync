@@ -9,7 +9,7 @@ use gettextrs::gettext;
 pub(super) fn install(app: &adw::Application, context: &Context) {
     let context = context.clone();
     let action = gio::SimpleAction::new(
-        "materialize-files",
+        "open-managed-files",
         Some(&Vec::<String>::static_variant_type()),
     );
     let weak_app = app.downgrade();
@@ -26,6 +26,11 @@ pub(super) fn install(app: &adw::Application, context: &Context) {
                     super::lifecycle::restore_engine(super::lifecycle::config(), &context).await.map_err(|error| crate::core::error_messages::engine_error(&error))?;
                     let engine = context.engine.borrow().clone().ok_or_else(|| gettext("Synchronization is unavailable. Prepare the account and try again."))?;
                     let path = crate::services::local_folder::activation_path(&file).await.map_err(|error| error.to_string())?;
+                    if path.extension().is_none_or(|suffix| suffix != "dsync") {
+                        let url = engine.native_reference_url(path).await.map_err(|error| crate::core::error_messages::engine_error(&error))?;
+                        gtk::UriLauncher::new(&url).launch_future(None::<&gtk::Window>).await.map_err(|error| error.to_string())?;
+                        return Ok::<_, String>(());
+                    }
                     // No consumer acknowledges a visible per-file progress surface. An installed
                     // extension or an optional hidden column is not that acknowledgement.
                     let notice = gio::Notification::new(&gettext("Downloading file"));

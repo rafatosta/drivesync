@@ -48,12 +48,12 @@ pub(crate) fn install_startup(
             })
             .map(|arg| command.create_file_for_arg(&arg).uri().to_string())
             .collect();
-        if !files.is_empty() && app.lookup_action("materialize-files").is_some() {
-            app.activate_action("materialize-files", Some(&files.to_variant()));
+        if !files.is_empty() && app.lookup_action("open-managed-files").is_some() {
+            app.activate_action("open-managed-files", Some(&files.to_variant()));
         } else if !hidden {
             app.activate();
         }
-        if first.replace(false) {
+        if first.replace(false) && files.is_empty() {
             let weak_window = weak_window.clone();
             let weak_toasts = weak_toasts.clone();
             glib::spawn_future_local(async move {

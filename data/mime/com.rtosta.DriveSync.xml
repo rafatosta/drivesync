@@ -7,4 +7,34 @@
     <glob pattern="*.dsync" weight="50"/>
     <magic priority="80"><match type="string" value="DriveSync placeholder&#10;" offset="0"/></magic>
   </mime-type>
+  <mime-type type="application/x-drivesync-google-document">
+    <comment>DriveSync Google Document reference</comment>
+    <glob pattern="*.dsgdoc" weight="50"/>
+    <icon name="com.rtosta.DriveSync-document"/>
+    <magic priority="80"><match type="string" value="DriveSync native reference&#10;" offset="0"><match type="string" value="&quot;mime_type&quot;:&quot;application/vnd.google-apps.document&quot;" offset="26:16384"/></match></magic>
+  </mime-type>
+  <mime-type type="application/x-drivesync-google-spreadsheet">
+    <comment>DriveSync Google Spreadsheet reference</comment>
+    <glob pattern="*.dsgsheet" weight="50"/>
+    <icon name="com.rtosta.DriveSync-spreadsheet"/>
+    <magic priority="80"><match type="string" value="DriveSync native reference&#10;" offset="0"><match type="string" value="&quot;mime_type&quot;:&quot;application/vnd.google-apps.spreadsheet&quot;" offset="26:16384"/></match></magic>
+  </mime-type>
+  <mime-type type="application/x-drivesync-google-presentation">
+    <comment>DriveSync Google Presentation reference</comment>
+    <glob pattern="*.dsgslides" weight="50"/>
+    <icon name="com.rtosta.DriveSync-presentation"/>
+    <magic priority="80"><match type="string" value="DriveSync native reference&#10;" offset="0"><match type="string" value="&quot;mime_type&quot;:&quot;application/vnd.google-apps.presentation&quot;" offset="26:16384"/></match></magic>
+  </mime-type>
+  <mime-type type="application/x-drivesync-google-form">
+    <comment>DriveSync Google Form reference</comment>
+    <glob pattern="*.dsgform" weight="50"/>
+    <icon name="com.rtosta.DriveSync-form"/>
+    <magic priority="80"><match type="string" value="DriveSync native reference&#10;" offset="0"><match type="string" value="&quot;mime_type&quot;:&quot;application/vnd.google-apps.form&quot;" offset="26:16384"/></match></magic>
+  </mime-type>
+  <mime-type type="application/x-drivesync-google-drawing">
+    <comment>DriveSync Google Drawing reference</comment>
+    <glob pattern="*.dsgdraw" weight="50"/>
+    <icon name="com.rtosta.DriveSync-drawing"/>
+    <magic priority="80"><match type="string" value="DriveSync native reference&#10;" offset="0"><match type="string" value="&quot;mime_type&quot;:&quot;application/vnd.google-apps.drawing&quot;" offset="26:16384"/></match></magic>
+  </mime-type>
 </mime-info>

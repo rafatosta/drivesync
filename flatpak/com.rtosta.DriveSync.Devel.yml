@@ -46,6 +46,12 @@ modules:
       - install -Dm644 data/com.rtosta.DriveSync.Devel.desktop /app/share/applications/com.rtosta.DriveSync.Devel.desktop
       - install -Dm644 data/com.rtosta.DriveSync.Devel.metainfo.xml /app/share/metainfo/com.rtosta.DriveSync.Devel.metainfo.xml
       - install -Dm644 data/mime/com.rtosta.DriveSync.xml /app/share/mime/packages/com.rtosta.DriveSync.Devel.xml
+      - install -Dm644 data/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-document.svg /app/share/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync.Devel-document.svg
+      - install -Dm644 data/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-spreadsheet.svg /app/share/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync.Devel-spreadsheet.svg
+      - install -Dm644 data/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-presentation.svg /app/share/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync.Devel-presentation.svg
+      - install -Dm644 data/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-form.svg /app/share/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync.Devel-form.svg
+      - install -Dm644 data/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-drawing.svg /app/share/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync.Devel-drawing.svg
+      - sed -i "s/com.rtosta.DriveSync-/com.rtosta.DriveSync.Devel-/g" /app/share/mime/packages/com.rtosta.DriveSync.Devel.xml
       - update-mime-database /app/share/mime
     sources:
       - type: dir
