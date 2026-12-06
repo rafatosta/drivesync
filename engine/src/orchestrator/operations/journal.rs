@@ -5,6 +5,15 @@
 //! revision check. A rejected local commit does not roll back a filesystem/network
 //! effect. Durable reserved identities and checkpoints instead drive recovery.
 //! SQLite provides local atomicity; this is not a distributed transaction or ARIES.
+//!
+//! For the distinction between logging, durable intent, checkpoints and restart
+//! recovery, see Gray and Reuter, *Transaction Processing: Concepts and Techniques*
+//! (Morgan Kaufmann, 1993), chapters 9–11,
+//! <https://www.vldb.org/dblp/db/books/dbtext/Gray93.html>.
+//! The Engine records evidence for subsequent reconciliation of external effects;
+//! it does not implement database-level undo/redo across the filesystem and provider.
+//! See Operations recovery tests and the Harness recovery scenarios for uncertain
+//! effects and restart validation.
 use super::*;
 use std::sync::Mutex;
 
