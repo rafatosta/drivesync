@@ -1,5 +1,27 @@
 //! Account-scoped cloud synchronization, including observation, analysis, execution and persistence.
 //! Applications consume public account and synchronization contracts without accessing private workers.
+//!
+//! # Reconciliation and concurrency: algorithm index
+//!
+//! The Engine separates observation, pure decisions, admission, effects and durable
+//! confirmation. The following paths are relative to `engine/src`; implementation
+//! modules remain private and are visible in Rustdoc with `--document-private-items`.
+//!
+//! | Technique | Implementation | Validation |
+//! | --- | --- | --- |
+//! | Three-way B/L/R reconciliation (Pierce and Vouillon) | `orchestrator/analyzer/models.rs` | `orchestrator/analyzer/tests.rs`: 729 value combinations |
+//! | Iterative memoized DFS and tree invariants (Kleppmann et al.) | `detectors/context/capture.rs` | `detectors/context/capture_tests.rs`, Harness tree scenarios |
+//! | Source-local logical revisions (Lamport) | `orchestrator/observations.rs` | `orchestrator/tests.rs`, Harness known issues |
+//! | Kahn topological ordering | `orchestrator/scheduler.rs` | Scheduler unit tests: 512 directed graphs |
+//! | Hierarchical atomic resource reservation (Gray et al.) | `orchestrator/scheduler.rs` | Scheduler unit tests, Harness concurrency |
+//! | Bounded producer/consumer admission and compatible-work scheduling | `orchestrator/mod.rs` | `connection/harness/scenarios/concurrency.rs`: limits 1, 2, 4 |
+//! | Optimistic validation (Kung and Robinson) and durable checkpoints | `orchestrator/operations/journal.rs`, `inventory/database/write.rs` | Inventory and Operations tests |
+//! | Recovery of uncertain effects and conditional HTTP writes | `orchestrator/operations/recovery.rs`, `providers/google/execution/recovery.rs` | `connection/harness/scenarios/recovery.rs`, F5 |
+//! | Invalidation of disposable pending work | `orchestrator/pending.rs`, `orchestrator/observations.rs` | Harness known issues, F4 |
+//!
+//! The Harness methodology and validation commands are in `docs/ENGINE_TEST_HARNESS.md`
+//! at the repository root. Finite tests do not prove universal fairness, provider
+//! quota compliance, distributed atomicity or production throughput.
 
 pub mod accounts;
 pub mod conflicts;
