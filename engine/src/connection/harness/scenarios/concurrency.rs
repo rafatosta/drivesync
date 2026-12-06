@@ -32,11 +32,12 @@ async fn independent_effects_share_the_session_limit_suite_regular() {
             h.start("a", Mode::Plain).await;
             let handle = {
                 let sessions = h.engine.inner.synchronizations.lock().await;
-                sessions
-                    .get(&h.acct("a").account.id)
-                    .unwrap()
-                    .orchestrator
-                    .clone()
+                let handle = &sessions.get(&h.acct("a").account.id).unwrap().orchestrator;
+                assert_eq!(
+                    handle.config().roots.max_concurrent_operations.get(),
+                    workers
+                );
+                handle.clone()
             };
             h.wait_until("N held effects and bounded queued work", |_| {
                 let frame = handle.snapshot();
@@ -115,11 +116,12 @@ async fn materializations_and_mixed_effects_share_the_limit_suite_extended() {
             }
             let handle = {
                 let sessions = h.engine.inner.synchronizations.lock().await;
-                sessions
-                    .get(&h.acct("a").account.id)
-                    .unwrap()
-                    .orchestrator
-                    .clone()
+                let handle = &sessions.get(&h.acct("a").account.id).unwrap().orchestrator;
+                assert_eq!(
+                    handle.config().roots.max_concurrent_operations.get(),
+                    workers
+                );
+                handle.clone()
             };
             handle.request_refresh();
             h.wait_until("N material effects held with bounded queued work", |_| {
@@ -237,4 +239,56 @@ async fn concurrent_applied_effects_recover_after_crash_without_duplicate_create
         }
         h.finish().await;
     }
+}
+
+/// Every account owns capacity; no Engine-wide permit pool restricts the fifth session.
+#[tokio::test]
+async fn five_accounts_each_admit_four_independent_effects_suite_extended() {
+    let mut scenario = Scenario::new("five-account-capacity").concurrency(4);
+    for index in 0..5 {
+        let seed = (0..5).fold(Seed::new(), |seed, file| {
+            seed.remote_file(
+                &format!("file-{file}.txt"),
+                format!("account-{index}").as_bytes(),
+            )
+        });
+        scenario = scenario.account(&format!("account-{index}"), seed);
+    }
+    let mut h = scenario.prepare().await;
+    let mut held = Vec::new();
+    for label in h.labels() {
+        let gate = Gate::new();
+        h.inject(&label, Endpoint::Download, Fault::Hold(gate.clone()), None);
+        h.start(&label, Mode::Plain).await;
+        let handle = {
+            let sessions = h.engine.inner.synchronizations.lock().await;
+            sessions[&h.acct(&label).account.id].orchestrator.clone()
+        };
+        held.push((label, gate, handle));
+    }
+    h.wait_until(
+        "twenty effects held across five independent sessions",
+        |_| {
+            held.iter().all(|(_, gate, handle)| {
+                let frame = handle.snapshot();
+                gate.arrivals() == 4
+                    && frame.work.active_plans == 4
+                    && frame.queued_commands.is_some_and(|count| count > 0)
+            })
+        },
+    )
+    .await;
+    for (label, gate, _) in &held {
+        assert_eq!(gate.arrivals(), 4);
+        gate.release();
+        h.converge(label).await;
+        assert_eq!(gate.arrivals(), 5);
+        for file in 0..5 {
+            assert_eq!(
+                h.local(label).read(&format!("file-{file}.txt")),
+                label.as_bytes()
+            );
+        }
+    }
+    h.finish().await;
 }

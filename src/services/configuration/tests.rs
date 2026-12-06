@@ -148,3 +148,20 @@ fn on_demand_is_explicitly_persisted_without_legacy_defaults() {
         .join("\n");
     assert!(Configuration::decode(&configuration.account_id, &without_policy).is_err());
 }
+
+#[test]
+fn new_and_restored_scopes_use_the_internal_effect_limit() {
+    let new = fixture();
+    let restored = Configuration::decode(&new.account_id, &new.encode()).unwrap();
+    for config in [new, restored] {
+        let request = synchronization::request(&config).unwrap();
+        assert_eq!(request.max_concurrent_operations.get(), 4);
+        assert_eq!(request.account_id, config.account_id);
+        assert_eq!(request.on_demand, config.on_demand);
+        assert_eq!(
+            request.local_root,
+            std::path::PathBuf::from("/tmp/with spaces")
+        );
+        assert_eq!(request.remote_root_id.0, config.remote_id);
+    }
+}

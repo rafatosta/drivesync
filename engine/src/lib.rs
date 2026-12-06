@@ -19,6 +19,13 @@
 //! | Recovery of uncertain effects and conditional HTTP writes | `orchestrator/operations/recovery.rs`, `providers/google/execution/recovery.rs` | `connection/harness/scenarios/recovery.rs`, F5 |
 //! | Invalidation of disposable pending work | `orchestrator/pending.rs`, `orchestrator/observations.rs` | Harness known issues, F4 |
 //!
+//! Admission is currently per session: each Engine instance owns at most one active
+//! session per account. There is no global effect limit or account-count cap.
+//! A proposed future policy (not implemented) is four effects per session and eight
+//! per Engine, with bounded admission requests and round-robin opportunities between
+//! eligible accounts. It requires separate lifecycle, cancellation and revalidation
+//! acceptance; finite tests cannot establish universal fairness or optimal limits.
+//!
 //! The Harness methodology and validation commands are in `docs/ENGINE_TEST_HARNESS.md`
 //! at the repository root. Finite tests do not prove universal fairness, provider
 //! quota compliance, distributed atomicity or production throughput.

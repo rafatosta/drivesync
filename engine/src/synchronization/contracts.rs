@@ -7,8 +7,8 @@ use tokio::sync::watch;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StartSynchronizationRequest {
     /// Maximum simultaneous independent synchronization effects in this session.
-    /// Use `NonZeroUsize::MIN` for the default sequential policy. All effect kinds
-    /// share this limit; changing it requires configuring/restarting the session.
+    /// Clients explicitly select a positive limit; `NonZeroUsize::MIN` is sequential.
+    /// All effect kinds share this limit; changing it requires configuring/restarting the session.
     pub max_concurrent_operations: std::num::NonZeroUsize,
     /// Defer content retrieval for new remote files; never evict local content.
     pub on_demand: bool,
