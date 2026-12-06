@@ -208,7 +208,8 @@ python3 scripts/engine-harness.py known                 # named regressions/inve
 
 `--threads` controls native libtest concurrency (default eight, one for serial execution).
 This is independent of `StartSynchronizationRequest.max_concurrent_operations`, the positive
-per-session effect limit. Existing application callers select one. Harness scenarios use
+per-session effect limit. The application internally selects four for new and restored scopes;
+this is not persisted. Harness scenarios use
 `Scenario::concurrency(1|2|4)` to exercise the same production pipeline with different limits;
 held provider effects and queued work establish the bound, rather than counts of spawned tasks.
 Scenario selection must match exactly one regular/extended test; full native names also work.
@@ -447,9 +448,13 @@ bounded models complement the held-effect scenarios; they do not model every pro
 
 The ignored manual fixture `connection::benchmarks::reconciliation_cost` runs outside the Harness
 suite inventory. Run it alone with `--ignored --nocapture --test-threads=1`; the environment variables
-`DRIVESYNC_BENCH_FILES`, `DRIVESYNC_BENCH_WORKERS` and `DRIVESYNC_BENCH_REMOTE=1` select the input.
-It measures initial reconciliation, subtree rename, incremental edit, provider reconnection and
-reopen against the real Engine and isolated worlds. JSON records contain elapsed time, process CPU,
+`DRIVESYNC_BENCH_FILES`, `DRIVESYNC_BENCH_WORKERS`, `DRIVESYNC_BENCH_ACCOUNTS` (default one)
+and `DRIVESYNC_BENCH_REMOTE=1` select the input. Use fresh processes for each repetition
+with one, two and five accounts and limits one and four; account count is a fixture input,
+not an application cap.
+It measures initial reconciliation, subtree rename, incremental edit, provider reconnection,
+reopen and explicit concurrent materialization against the real Engine and isolated worlds.
+JSON records contain elapsed time, process CPU,
 process lifetime peak RSS, provider requests, Inventory queries and Rust allocation requests/bytes.
 Rust counters exclude C allocations; requested bytes are not retained heap size. SQLite counters
 begin after connection initialization, and intervals include account background work. Use identical
