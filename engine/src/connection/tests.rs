@@ -836,6 +836,7 @@ impl Fixture {
         let root = self.directory.join("local-root");
         std::fs::create_dir_all(&root).unwrap();
         crate::StartSynchronizationRequest {
+            max_concurrent_operations: std::num::NonZeroUsize::MIN,
             on_demand: false,
             account_id: account.id.clone(),
             local_root: root,
@@ -1046,6 +1047,7 @@ async fn disconnect_stops_the_account_worker_without_touching_local_files() {
 async fn invalid_synchronization_configuration_has_no_filesystem_effect() {
     let fixture = Fixture::new(vec![]).await;
     let request = crate::StartSynchronizationRequest {
+        max_concurrent_operations: std::num::NonZeroUsize::MIN,
         on_demand: false,
         account_id: AccountId("missing".into()),
         local_root: PathBuf::from("relative"),

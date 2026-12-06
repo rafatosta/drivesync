@@ -1,12 +1,18 @@
-//! Retires superseded observation waits and bounds retries without discarding durable work.
+//! Reconciles disposable work against current normalized candidates, retaining durable work.
+//!
+//! Both completed source rounds must cover the effect epoch. Their candidate union
+//! includes every Inventory record, including journal/conflict/tombstone facts, not
+//! just material paths. A transient wait without any current candidate or owned
+//! path is obsolete irrespective of its old reason or provisional identity. Durable
+//! recovery and conflict conditions are never retired by this algorithm. With
+//! conditional fair delivery and stable complete evidence, superseded work vanishes
+//! without a path-specific retry or a second synchronization decision maker.
 use super::{key, same_item, Source};
 use crate::{
     detectors::File,
     inventory::models::OperationState,
-    models::Path,
-    synchronization::{
-        SynchronizationIssueKind, SynchronizationItem, SynchronizationPending, SynchronizationWait,
-    },
+    models::{ItemId, Path, RemoteId},
+    synchronization::{SynchronizationIssueKind, SynchronizationItem, SynchronizationPending},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -19,12 +25,15 @@ pub(crate) struct CompletedRound {
     pub source: Source,
     pub epoch: Option<u64>,
     pub retained_paths: BTreeSet<Path>,
+    pub retained_items: BTreeSet<SynchronizationItem>,
 }
 
 #[derive(Default)]
 pub(super) struct Reconciliation {
     local: Option<(u64, BTreeSet<Path>)>,
     remote: Option<u64>,
+    local_items: Candidates,
+    remote_items: Candidates,
 }
 impl Reconciliation {
     pub(super) fn invalidate(&mut self, source: Source) {
@@ -35,8 +44,14 @@ impl Reconciliation {
     }
     pub(super) fn complete(&mut self, round: CompletedRound) {
         match round.source {
-            Source::Local => self.local = round.epoch.map(|epoch| (epoch, round.retained_paths)),
-            Source::Remote => self.remote = round.epoch,
+            Source::Local => {
+                self.local = round.epoch.map(|epoch| (epoch, round.retained_paths));
+                self.local_items = Candidates::from(round.retained_items);
+            }
+            Source::Remote => {
+                self.remote = round.epoch;
+                self.remote_items = Candidates::from(round.retained_items);
+            }
         }
     }
     pub(super) fn current(&self, epoch: u64) -> bool {
@@ -48,15 +63,55 @@ impl Reconciliation {
         };
         *local_epoch >= epoch
             && remote_epoch >= epoch
-            && pending.item.item_id.is_none()
-            && pending.item.remote_id.is_none()
-            && pending.issue.kind
-                == SynchronizationIssueKind::DeferredFor(SynchronizationWait::FreshObservations)
-            && pending
-                .item
-                .local_path
-                .as_ref()
-                .is_some_and(|path| !path.as_os_str().is_empty() && !paths.contains(path))
+            && matches!(
+                pending.issue.kind,
+                SynchronizationIssueKind::Deferred
+                    | SynchronizationIssueKind::DeferredFor(_)
+                    | SynchronizationIssueKind::PreconditionFailed
+            )
+            && !self.local_items.contains(&pending.item)
+            && !self.remote_items.contains(&pending.item)
+            && (pending.item.item_id.is_some()
+                || pending.item.remote_id.is_some()
+                || pending
+                    .item
+                    .local_path
+                    .as_ref()
+                    .is_some_and(|path| !path.as_os_str().is_empty() && !paths.contains(path)))
+    }
+}
+
+/// Identity indexes replace repeated scans of all normalized candidates. A path
+/// reused by another identity cannot keep an old identified transient intent alive.
+/// Building costs O(n log n); each work-membership check costs O(log n).
+#[derive(Default)]
+struct Candidates {
+    items: BTreeSet<ItemId>,
+    remotes: BTreeSet<RemoteId>,
+    paths: BTreeSet<Path>,
+}
+impl From<BTreeSet<SynchronizationItem>> for Candidates {
+    fn from(items: BTreeSet<SynchronizationItem>) -> Self {
+        let mut result = Self::default();
+        for item in items {
+            result.items.extend(item.item_id);
+            result.remotes.extend(item.remote_id);
+            result.paths.extend(item.local_path);
+        }
+        result
+    }
+}
+impl Candidates {
+    fn contains(&self, item: &SynchronizationItem) -> bool {
+        if let Some(id) = &item.item_id {
+            return self.items.contains(id);
+        }
+        if let Some(id) = &item.remote_id {
+            return self.remotes.contains(id);
+        }
+        item.local_path
+            .as_ref()
+            .is_some_and(|path| self.paths.contains(path))
     }
 }
 

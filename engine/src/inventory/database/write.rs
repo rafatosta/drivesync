@@ -711,7 +711,14 @@ impl IndexValues {
             Evidence::Known(identity) => Some(identity),
             _ => None,
         };
-        let local_path = snapshot.local_path.as_ref().map(path_bytes).transpose()?;
+        // A confirmed trash baseline retains its historical location in the
+        // snapshot, but no longer owns the live namespace. Identity indexes and
+        // the tombstone itself remain available for restoration/recovery.
+        let local_path = if snapshot.confirmed_trash_tombstone() {
+            None
+        } else {
+            snapshot.local_path.as_ref().map(path_bytes).transpose()?
+        };
         Ok(Self {
             remote_id: snapshot.identity.remote_id.as_ref().map(|id| id.0.clone()),
             local_device_id: local_identity.map(|identity| identity.device_id.to_string()),

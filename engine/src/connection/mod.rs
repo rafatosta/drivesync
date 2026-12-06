@@ -286,3 +286,6 @@ mod harness;
 
 #[cfg(test)]
 mod live_on_demand_tests;
+
+#[cfg(test)]
+mod benchmarks;

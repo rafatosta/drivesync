@@ -103,7 +103,7 @@ pub(super) fn setup(s: &Sandbox) -> PersistingOperator {
         ),
         filesystem: Filesystem::open(&root).unwrap(),
         remote: Arc::new(LocalBackend),
-        gate: tokio::sync::Mutex::new(()),
+        gate: tokio::sync::RwLock::new(()),
     }
 }
 pub(super) fn request(

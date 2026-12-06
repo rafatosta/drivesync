@@ -449,6 +449,124 @@ fn confirmed_current_location_is_indexed_without_replacing_historical_baseline()
 }
 
 #[test]
+fn confirmed_trash_releases_only_the_live_path_index_and_keeps_history() {
+    let mut db = database("account-a");
+    let mut local = local_state();
+    local.state = FileState::Absent;
+    let mut remote = remote_state();
+    remote.state = FileState::Absent;
+    remote.trashed = Evidence::Known(true);
+    let baseline = Baseline {
+        state: BaselineState::Synced,
+        local: Some(local.clone()),
+        remote: Some(remote.clone()),
+        confirmed_at: Some(timestamp(1)),
+        projection: Some(ProjectionKind::Native),
+    };
+    let mut request = write(
+        "item-a",
+        "remote-a",
+        "trash",
+        Some(0),
+        PersistedEffect::ConvergenceConfirmed {
+            baseline: baseline.clone(),
+            effect: Box::new(AppliedEffect {
+                local: Some(local.clone()),
+                remote: Some(remote),
+                remote_id: Some(RemoteId("remote-a".into())),
+                verified: true,
+            }),
+            parent: None,
+        },
+        1,
+    );
+    request.identity.local_identity = local.identity.clone();
+    assert_eq!(db.write(request).status, WriteStatus::Written);
+    let old = db
+        .lookup(lookup(Some("item-a"), Some("remote-a")))
+        .snapshot
+        .unwrap();
+    assert!(old.confirmed_trash_tombstone());
+    assert_eq!(old.baseline, baseline);
+    assert_eq!(old.local_path, local.path);
+    let mut path = lookup(None, None);
+    path.local_path = local.path.clone();
+    assert_eq!(
+        db.lookup(path.clone()).status,
+        InventoryLookupStatus::NotFound
+    );
+    let mut create = write(
+        "new-item",
+        "new-remote",
+        "register",
+        Some(0),
+        PersistedEffect::ItemRegistered {
+            local_path: local.path,
+        },
+        2,
+    );
+    create.identity.local_identity = Evidence::Known(LocalIdentity {
+        device_id: 7,
+        inode: 999,
+        mount_id: Some(2),
+        birth_ns: Some(2),
+    });
+    assert_eq!(db.write(create).status, WriteStatus::Written);
+    assert_eq!(
+        db.lookup(path).snapshot.unwrap().identity.item_id,
+        Some(ItemId("new-item".into()))
+    );
+    assert!(db
+        .lookup(lookup(Some("item-a"), None))
+        .snapshot
+        .unwrap()
+        .confirmed_trash_tombstone());
+}
+
+#[test]
+fn reused_inode_is_disambiguated_only_by_known_incarnation_evidence() {
+    let mut db = database("account-a");
+    let identity = LocalIdentity {
+        device_id: 7,
+        inode: 123,
+        mount_id: Some(2),
+        birth_ns: Some(1),
+    };
+    for (item, remote, birth) in [("old", "old-remote", 1), ("new", "new-remote", 2)] {
+        let mut request = write(
+            item,
+            remote,
+            item,
+            Some(0),
+            PersistedEffect::ItemRegistered { local_path: None },
+            1,
+        );
+        request.identity.local_identity = Evidence::Known(LocalIdentity {
+            birth_ns: Some(birth),
+            ..identity.clone()
+        });
+        assert_eq!(db.write(request).status, WriteStatus::Written);
+    }
+    for (birth, expected) in [(1, "old"), (2, "new")] {
+        let mut query = lookup(None, None);
+        query.local_identity = Evidence::Known(LocalIdentity {
+            birth_ns: Some(birth),
+            ..identity.clone()
+        });
+        assert_eq!(
+            db.lookup(query).snapshot.unwrap().identity.item_id,
+            Some(ItemId(expected.into()))
+        );
+    }
+    let mut query = lookup(None, None);
+    query.local_identity = Evidence::Known(LocalIdentity {
+        birth_ns: None,
+        ..identity
+    });
+    assert_eq!(db.lookup(query).status, InventoryLookupStatus::Ambiguous);
+}
+
+#[test]
 fn initial_scope_completion_is_durable_and_bound_to_the_root_incarnation() {
     let mut db = database("account-a");
     let root = SyncRootId("root-a".into());

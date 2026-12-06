@@ -132,6 +132,7 @@ impl Engine {
                         .orchestrator
                         .clone()
                 };
+                let _effects = worker.effects.write().await;
                 let _admission = worker.admission.lock().await;
                 if worker.stopping() {
                     return Err(ConflictError::NotStarted);

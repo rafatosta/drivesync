@@ -325,7 +325,7 @@ async fn real_receipt_loss_and_new_engine_recovery() {
                 accounts.clone(),
                 client.clone(),
             ))),
-            gate: tokio::sync::Mutex::new(()),
+            gate: tokio::sync::RwLock::new(()),
         };
         std::fs::create_dir(local_root.join("remote-dir")).unwrap();
         std::fs::create_dir(local_root.join("uncertain-dir")).unwrap();
@@ -440,6 +440,7 @@ async fn real_receipt_loss_and_new_engine_recovery() {
     .unwrap();
     engine
         .start_synchronization(StartSynchronizationRequest {
+            max_concurrent_operations: std::num::NonZeroUsize::MIN,
             on_demand: false,
             account_id: expected.account.clone(),
             local_root: local_root.clone(),

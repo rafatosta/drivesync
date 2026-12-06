@@ -248,6 +248,7 @@ async fn real_workspace_projection_mixed_scope_and_restart() {
     }
     engine
         .start_synchronization(StartSynchronizationRequest {
+            max_concurrent_operations: std::num::NonZeroUsize::MIN,
             on_demand: false,
             account_id: account.clone(),
             local_root: local.clone(),

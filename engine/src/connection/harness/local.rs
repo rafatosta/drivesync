@@ -131,6 +131,15 @@ impl Local {
         use std::os::unix::fs::MetadataExt;
         std::fs::metadata(self.path(rel)).unwrap().ino()
     }
+    pub fn identity(&self, rel: &str) -> crate::models::LocalIdentity {
+        let metadata = std::fs::symlink_metadata(self.path(rel)).unwrap();
+        crate::models::LocalIdentity {
+            device_id: metadata.dev(),
+            inode: metadata.ino(),
+            mount_id: None,
+            birth_ns: crate::models::birth_ns(&metadata),
+        }
+    }
     /// User-visible tree rendered like the remote one; Engine bookkeeping is excluded.
     pub fn tree(&self) -> Vec<Entry> {
         let mut out = Vec::new();

@@ -226,7 +226,7 @@ pub(crate) struct ExecutionCheck {
 /// Three-way resolution for one normalized dimension with a confirmed baseline.
 ///
 /// Pierce and Vouillon, *What's in Unison?* (2004), sections 3–7,
-/// https://www.cis.upenn.edu/~bcpierce/papers/unisonspec.pdf.
+/// <https://www.cis.upenn.edu/~bcpierce/papers/unisonspec.pdf>.
 /// Side changes compare against their corresponding baseline representation;
 /// `equal` must mean proven semantic equality, never two unknown values.
 /// Initial association and domain policies remain explicit Analyzer branches.

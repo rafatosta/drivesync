@@ -278,12 +278,17 @@ async fn held_old_remote_snapshot_interleaves_with_local_addition_and_remote_ren
 
     h.note("local: add A/two.txt while the old changes response is held");
     h.local("a").write("A/two.txt", b"2");
-    h.wait_until("A/two.txt to become pending", |h| {
-        h.status("a")
-            .and_then(|status| status.pending)
-            .and_then(|pending| pending.item.local_path)
-            .is_some_and(|path| path.ends_with("A/two.txt"))
-    })
+    h.wait_until(
+        "new local evidence while the old remote response is held",
+        |h| {
+            h.status("a")
+                .and_then(|s| s.work.local)
+                .is_some_and(|scan| scan.items >= 3)
+                && h.view("a").is_some_and(|view| {
+                    view.state.convergence != crate::sync_view::Convergence::Confirmed
+                })
+        },
+    )
     .await;
 
     h.note("remote: rename A to B before releasing the old changes response");
@@ -354,8 +359,8 @@ async fn a_local_edit_of_a_read_only_remote_file_is_kept_and_not_uploaded_suite_
     h.finish().await;
 }
 
-/// Force an anonymous pre-rename wait, then supersede its path and reuse that path for
-/// another identity. Neither a missing path nor its later reuse proves an old effect.
+/// Hold old remote evidence while a local child is observed, then change its parent
+/// and reuse the old path for another identity. Missing paths never prove old effects.
 #[tokio::test]
 async fn causal_rename_move_atomic_save_and_path_reuse_retire_only_obsolete_waits_suite_extended() {
     let mut h = Scenario::new("f4-causal-path-reuse")
@@ -378,11 +383,19 @@ async fn causal_rename_move_atomic_save_and_path_reuse_retire_only_obsolete_wait
     h.refresh("a").await;
     h.wait_gate(&gate).await;
     h.local("a").write_atomic("A/two.txt", b"two");
-    h.wait_until("anonymous old-path wait", |h| {
-        h.status("a").and_then(|s| s.pending).is_some_and(|p| {
-            p.item.item_id.is_none() && p.item.local_path.is_some_and(|p| p.ends_with("A/two.txt"))
-        })
-    })
+    // Superseded captures no longer create anonymous item waits. The causal
+    // barrier is fresh local evidence and a withdrawn proof while R stays held.
+    h.wait_until(
+        "new local evidence with old remote response still held",
+        |h| {
+            h.status("a")
+                .and_then(|s| s.work.local)
+                .is_some_and(|scan| scan.items >= 4)
+                && h.view("a").is_some_and(|view| {
+                    view.state.convergence != crate::sync_view::Convergence::Confirmed
+                })
+        },
+    )
     .await;
     h.remote("a").rename(&directory, "B");
     h.remote("a").rename(&directory, "C");

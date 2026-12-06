@@ -112,6 +112,7 @@ async fn real_remote_tree_converges_and_reopens_without_duplicate_downloads() {
         assert_eq!(std::fs::read_dir(&local).unwrap().count(), 0);
     }
     let request = StartSynchronizationRequest {
+        max_concurrent_operations: std::num::NonZeroUsize::MIN,
         on_demand: false,
         account_id: account.clone(),
         local_root: local.clone(),

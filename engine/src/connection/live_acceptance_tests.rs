@@ -100,6 +100,7 @@ async fn installed_scope_public_audit_matches_provider_tree_hashes_and_reopens_w
             .unwrap();
     }
     let request = StartSynchronizationRequest {
+        max_concurrent_operations: std::num::NonZeroUsize::MIN,
         on_demand: false,
         account_id: account.clone(),
         local_root: local.clone(),
@@ -334,6 +335,7 @@ async fn installed_default_trash_confirms_recoverable_effect_or_refuses_without_
     let bytes = b"stage11 installed default trash must preserve these bytes\n";
     std::fs::write(local.join("retained.bin"), bytes).unwrap();
     let request = StartSynchronizationRequest {
+        max_concurrent_operations: std::num::NonZeroUsize::MIN,
         on_demand: false,
         account_id: account.clone(),
         local_root: local.clone(),

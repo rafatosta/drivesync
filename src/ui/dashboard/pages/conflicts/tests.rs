@@ -45,6 +45,7 @@ fn real_conflict_button_submits_reviewed_choice_and_preserves_both_versions() {
         let account = selected[0].clone();
         engine
             .start_synchronization(drivesync_engine::StartSynchronizationRequest {
+                max_concurrent_operations: std::num::NonZeroUsize::MIN,
                 on_demand: false,
                 account_id: account.id.clone(),
                 local_root: local.clone(),

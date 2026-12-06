@@ -138,6 +138,7 @@ fn config() -> OrchestratorConfig {
         trash_propagation_authorized: false,
         initial_association_authorized: false,
         roots: StartSynchronizationRequest {
+            max_concurrent_operations: std::num::NonZeroUsize::MIN,
             on_demand: false,
             account_id: f.identity.account_id,
             local_root: f.environment.local_root.0,
@@ -185,7 +186,10 @@ pub(super) fn direct(operator: Box<dyn Operator>) -> (Orchestrator, watch::Sende
             local_refresh: Arc::new(Notify::new()),
             remote_refresh: Arc::new(Notify::new()),
             config,
-            operator,
+            operator: Arc::from(operator),
+            queued: Default::default(),
+            active_items: Default::default(),
+            effects: Default::default(),
             status,
             stop: rx,
             blockers: BTreeMap::new(),
@@ -1595,6 +1599,7 @@ async fn consolidated_publication_cost() {
 
 fn completed_round(source: Source, epoch: Option<u64>, paths: &[&str]) -> pending::CompletedRound {
     pending::CompletedRound {
+        retained_items: Default::default(),
         source,
         epoch,
         retained_paths: paths.iter().map(PathBuf::from).collect(),
@@ -1615,6 +1620,20 @@ async fn vanished_provisional_path_wait_retires_only_after_current_complete_batc
     stale.local.path = Some("intermediate/sub".into());
     stale.observations.local_epoch = Some(0);
     stale.observations.remote_epoch = Some(0);
+    // This wait predates invalidation. An old queued File must neither create
+    // another wait nor remove existing work before current evidence arrives.
+    worker.block(
+        SynchronizationItem {
+            item_id: None,
+            remote_id: None,
+            local_path: stale.local.path.clone(),
+            display_name: None,
+        },
+        issue(
+            SynchronizationIssueKind::DeferredFor(SynchronizationWait::FreshObservations),
+            true,
+        ),
+    );
     worker.process(stale).await;
     assert_eq!(worker.pending.len(), 1);
     let mut final_file = fixture();
@@ -1679,13 +1698,15 @@ async fn reconciliation_preserves_real_conditions_and_unavailable_or_owned_paths
         item_id: Some(crate::models::ItemId("registered".into())),
         ..anonymous("registered")
     };
-    worker.block(registered, fresh.clone());
+    worker.block(registered.clone(), fresh.clone());
     worker.block(anonymous("vanished"), fresh);
-    worker.reconciliation.complete(completed_round(
+    let mut round = completed_round(
         Source::Local,
         Some(0),
         &["still-present", "inventory-owned"],
-    ));
+    );
+    round.retained_items.insert(registered);
+    worker.reconciliation.complete(round);
     worker
         .reconciliation
         .complete(completed_round(Source::Remote, None, &[]));
@@ -1776,7 +1797,14 @@ async fn queue_completion_barriers_retire_a_provisional_wait_after_both_batches(
     stale.observations.local_epoch = Some(0);
     stale.observations.remote_epoch = Some(0);
     handle.submit(stale).await.unwrap();
-    consolidated_when(handle.subscribe_snapshots(), |s| s.work.pending_count == 2).await;
+    consolidated_when(handle.subscribe_snapshots(), |s| {
+        s.work.pending_count == 1 && s.queued_commands == Some(0)
+    })
+    .await;
+    // Invalidated queue entries no longer mint a second, obsolete item wait.
+    assert!(!handle.snapshot().work.pending.iter().any(
+        |p| p.item.local_path.as_deref() == Some(std::path::Path::new("intermediate/obsolete"))
+    ));
     handle
         .source_capture(Source::Local, Some(epoch))
         .await
@@ -1793,7 +1821,8 @@ async fn queue_completion_barriers_retire_a_provisional_wait_after_both_batches(
         s.work.verification.local_read && s.work.verification.remote_read
     })
     .await;
-    assert_eq!(local_only.work.pending_count, 2);
+    assert_eq!(local_only.work.pending_count, 1);
+    assert!(local_only.work.awaiting_refresh);
     handle
         .complete_round(completed_round(Source::Remote, Some(epoch), &[]))
         .await
@@ -1927,4 +1956,234 @@ async fn a_policy_change_rejects_queued_evidence_before_dispatch() {
         .store(true, std::sync::atomic::Ordering::Release);
     assert_eq!(worker.process(file).await.decision, DecisionStatus::Defer);
     assert!(calls.requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn discarded_candidates_retire_transient_work_independently_of_old_reason_or_identity() {
+    let (operator, _) = mock(OperationResultStatus::Succeeded);
+    let (mut worker, _stop) = direct(operator);
+    for (index, kind) in [
+        SynchronizationIssueKind::Deferred,
+        SynchronizationIssueKind::PreconditionFailed,
+        SynchronizationIssueKind::DeferredFor(SynchronizationWait::LocalObservation),
+        SynchronizationIssueKind::DeferredFor(SynchronizationWait::FreshObservations),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        worker.block(
+            SynchronizationItem {
+                item_id: Some(crate::models::ItemId(format!("old-{index}"))),
+                remote_id: None,
+                local_path: Some(format!("old-{index}").into()),
+                display_name: None,
+            },
+            issue(kind, true),
+        );
+    }
+    worker
+        .reconciliation
+        .complete(completed_round(Source::Local, Some(0), &[]));
+    worker
+        .reconciliation
+        .complete(completed_round(Source::Remote, Some(0), &[]));
+    worker.reconcile_pending();
+    assert!(worker.pending.is_empty());
+    assert!(worker.blockers.is_empty());
+}
+
+#[tokio::test]
+async fn subtree_reservation_excludes_a_parent_while_an_unrelated_effect_progresses() {
+    let calls = Arc::new(Calls::default());
+    let pause = Arc::new(Pause::default());
+    let mut configuration = config();
+    configuration.roots.max_concurrent_operations = std::num::NonZeroUsize::new(4).unwrap();
+    let handle = start(
+        configuration,
+        Box::new(MockOperator {
+            calls: calls.clone(),
+            outcome: OperationResultStatus::Succeeded,
+            pause: Some(pause.clone()),
+            panic: false,
+        }),
+        Arc::new(RwLock::new(())),
+        8,
+    );
+    let content_file = |id: &str, path: &str| {
+        let mut file = fixture();
+        file.identity.item_id = Some(crate::models::ItemId(id.into()));
+        file.identity.remote_id = Some(crate::models::RemoteId(id.into()));
+        file.remote.id = file.identity.remote_id.clone();
+        file.remote.parents = Evidence::Known(vec![crate::models::RemoteId("drive-root".into())]);
+        file.local.name = Evidence::Known(
+            PathBuf::from(path)
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .into(),
+        );
+        file.remote.name = file.local.name.clone();
+        file.baseline.remote = Some(file.remote.clone());
+        file.local.path = Some(path.into());
+        file.baseline.local = Some(file.local.clone());
+        file.local.checksum = Evidence::Known(Checksum {
+            algorithm: "sha256".into(),
+            value: "edited".into(),
+        });
+        file
+    };
+    handle
+        .submit(content_file("child", "d/x.txt"))
+        .await
+        .unwrap();
+    consolidated_when(handle.subscribe_snapshots(), |s| {
+        s.work.operations.dispatched == 1
+    })
+    .await;
+    let mut parent = content_file("parent", "d");
+    parent.local.kind = Evidence::Known(crate::models::FileKind::Directory);
+    parent.remote.mime_type = Evidence::Known("application/vnd.google-apps.folder".into());
+    parent.local.checksum = Evidence::NotApplicable;
+    parent.local.size = Evidence::NotApplicable;
+    parent.remote.checksum = Evidence::NotApplicable;
+    parent.remote.size = Evidence::NotApplicable;
+    parent.local.name = Evidence::Known("d".into());
+    parent.remote.name = parent.local.name.clone();
+    parent.local.parent = Evidence::Known(PathBuf::new());
+    parent.baseline.local = Some(parent.local.clone());
+    parent.baseline.remote = Some(parent.remote.clone());
+    parent.local.name = Evidence::Known("e".into());
+    parent.local.path = Some("e".into());
+    handle.submit(parent).await.unwrap();
+    handle
+        .submit(content_file("sibling", "unrelated.txt"))
+        .await
+        .unwrap();
+    consolidated_when(handle.subscribe_snapshots(), |s| {
+        s.work.operations.dispatched == 2
+            && s.work.queued_plans == 1
+            && calls.requests.lock().unwrap().len() == 2
+    })
+    .await;
+    assert!(!calls
+        .requests
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|r| r.operation.item_ref.0 == "parent"));
+    pause.release.notify_waiters();
+    consolidated_when(handle.subscribe_snapshots(), |s| {
+        s.work.operations.dispatched == 3
+            && calls
+                .requests
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|r| r.operation.item_ref.0 == "parent")
+    })
+    .await;
+    assert!(calls
+        .requests
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|r| r.operation.item_ref.0 == "parent"));
+    pause.release.notify_one();
+    handle.stop().await;
+}
+
+#[tokio::test]
+async fn superseded_queued_evidence_never_reintroduces_work_for_its_old_location() {
+    let (operator, calls) = mock(OperationResultStatus::Succeeded);
+    let (mut worker, _stop) = direct(operator);
+    assert_eq!(
+        worker.process(fixture()).await.decision,
+        DecisionStatus::NoOp
+    );
+    worker
+        .observations
+        .local(&[], ObservationCoverage::Complete);
+    let mut stale = changed_file();
+    stale.observations.local_epoch = Some(0);
+    stale.observations.remote_epoch = Some(0);
+    worker.wait_for_refresh(1);
+    assert_eq!(worker.process(stale).await.decision, DecisionStatus::Defer);
+    assert!(worker.pending.is_empty());
+    assert!(worker.blockers.is_empty());
+    assert!(calls.requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn reused_namespace_does_not_retain_work_for_a_discarded_identity() {
+    let (operator, _) = mock(OperationResultStatus::Succeeded);
+    let (mut worker, _stop) = direct(operator);
+    let item = |id: &str| SynchronizationItem {
+        item_id: Some(crate::models::ItemId(id.into())),
+        remote_id: None,
+        local_path: Some("reused.txt".into()),
+        display_name: None,
+    };
+    worker.block(item("old"), issue(SynchronizationIssueKind::Deferred, true));
+    let mut round = completed_round(Source::Local, Some(0), &["reused.txt"]);
+    round.retained_items.insert(item("new"));
+    worker.reconciliation.complete(round);
+    worker
+        .reconciliation
+        .complete(completed_round(Source::Remote, Some(0), &[]));
+    worker.reconcile_pending();
+    assert!(worker.pending.is_empty());
+    assert!(worker.blockers.is_empty());
+}
+
+#[tokio::test]
+async fn verified_writes_invalidate_related_transient_work_but_preserve_conflicts_and_independent_waits(
+) {
+    let (operator, _) = mock(OperationResultStatus::Succeeded);
+    let (mut worker, _stop) = direct(operator);
+    let provisional = |path: &str| SynchronizationItem {
+        item_id: None,
+        remote_id: None,
+        local_path: Some(path.into()),
+        display_name: None,
+    };
+    worker.block(
+        provisional("d/new.txt"),
+        issue(SynchronizationIssueKind::Deferred, true),
+    );
+    worker.block(
+        provisional("unrelated.txt"),
+        issue(SynchronizationIssueKind::Deferred, true),
+    );
+    worker.block(
+        provisional("d/conflict.txt"),
+        issue(SynchronizationIssueKind::Conflict, false),
+    );
+    let mut file = fixture();
+    file.local.path = Some("d".into());
+    file.local.name = Evidence::Known("d".into());
+    file.local.parent = Evidence::Known(PathBuf::new());
+    file.local.kind = Evidence::Known(crate::models::FileKind::Directory);
+    file.local.checksum = Evidence::NotApplicable;
+    file.local.size = Evidence::NotApplicable;
+    file.remote.parents = Evidence::Known(vec![file.environment.remote_root_id.clone()]);
+    file.remote.name = file.local.name.clone();
+    file.remote.mime_type = Evidence::Known("application/vnd.google-apps.folder".into());
+    file.remote.checksum = Evidence::NotApplicable;
+    file.remote.size = Evidence::NotApplicable;
+    file.environment.destination_local_parent = file.local.parent.clone();
+    file.environment.destination_remote_parent_id =
+        Evidence::Known(file.environment.remote_root_id.clone());
+    file.baseline.local = Some(file.local.clone());
+    file.baseline.remote = Some(file.remote.clone());
+    file.remote.name = Evidence::Known("e".into());
+    let result = worker.process(file).await;
+    assert_eq!(result.results.len(), 1);
+    assert!(!worker.pending.contains_key(&key(&provisional("d/new.txt"))));
+    assert!(worker
+        .pending
+        .contains_key(&key(&provisional("unrelated.txt"))));
+    assert!(worker
+        .pending
+        .contains_key(&key(&provisional("d/conflict.txt"))));
 }

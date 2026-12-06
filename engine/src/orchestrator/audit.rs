@@ -40,7 +40,8 @@ impl Orchestrator {
     /// admission gate are checked separately before acquiring functional resources.
     pub(super) fn audit_eligible(&self) -> bool {
         let key = self.audit_key();
-        self.audits.detectors.is_some()
+        self.active_items.is_empty()
+            && self.audits.detectors.is_some()
             && self.config.expected_root_identity.is_some()
             && !*self.stop.borrow()
             && !self.recovery_failed
@@ -59,7 +60,7 @@ impl Orchestrator {
             && self.audits.last.as_ref().is_none_or(|last| last.key != key)
     }
 
-    /// Called only by the sequential worker while holding account admission. Blocking
+    /// Called only by the coordinator with no active plans and account admission. Blocking
     /// verification is drained before releasing the gate, even when shutdown is requested.
     pub(super) async fn run_audit(
         &mut self,
@@ -91,7 +92,7 @@ impl Orchestrator {
             pause.entered.notify_one();
             pause.resume.notified().await;
         }
-        let result = tokio::task::spawn_blocking(move || {
+        let mut result = tokio::task::spawn_blocking(move || {
             let _duration = crate::performance::Sample::begin("convergence_audit");
             detectors.audit(key.1, &identity)
         })
@@ -100,6 +101,9 @@ impl Orchestrator {
         .and_then(|result| {
             result.map_err(|_| error(SynchronizationErrorKind::InventoryUnavailable))
         });
+        if let Ok(value) = &mut result {
+            value.roots.max_concurrent_operations = self.config.roots.max_concurrent_operations;
+        }
         let mut state = self.coordinator.audit.lock().unwrap();
         state.running = false;
         let result = if *self.stop.borrow() {

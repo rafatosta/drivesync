@@ -248,15 +248,10 @@ async fn deliver(
         let Observation::Capture(capture) = observation else {
             return false;
         };
+        worker.handle.observations.capture(&capture);
         let source = match &capture.entries {
-            CaptureEntries::Local(entries) => {
-                worker.handle.observations.local(entries, capture.coverage);
-                Source::Local
-            }
-            CaptureEntries::Remote(entries) => {
-                worker.handle.observations.remote(entries, capture.coverage);
-                Source::Remote
-            }
+            CaptureEntries::Local(_) => Source::Local,
+            CaptureEntries::Remote(_) => Source::Remote,
         };
         worker
             .mailbox(source)
@@ -305,6 +300,7 @@ async fn deliver_now(
                     CaptureEntries::Remote(_) => Default::default(),
                 };
                 Some(crate::orchestrator::pending::CompletedRound {
+                    retained_items: Default::default(),
                     source,
                     epoch: complete_epoch,
                     retained_paths,
@@ -327,6 +323,15 @@ async fn deliver_now(
         };
         let mut capture = capture;
         if let Some(round) = &mut capture {
+            round.retained_items = files
+                .iter()
+                .map(|file| crate::SynchronizationItem {
+                    item_id: file.identity.item_id.clone(),
+                    remote_id: file.identity.remote_id.clone(),
+                    local_path: file.local.path.clone(),
+                    display_name: None,
+                })
+                .collect();
             if round.source == Source::Local {
                 for file in &files {
                     if file.identity.item_id.is_some() {

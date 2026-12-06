@@ -189,7 +189,7 @@ async fn real_partial_upload_recovers_the_same_session_in_a_new_engine() {
             },
             inventory: inventory.clone(),
             remote: Arc::new(FirstChunk(GoogleOperator::new(accounts, client))),
-            gate: tokio::sync::Mutex::new(()),
+            gate: tokio::sync::RwLock::new(()),
         };
         let mut r = fixture_request(
             &executor,
@@ -285,6 +285,7 @@ async fn real_partial_upload_recovers_the_same_session_in_a_new_engine() {
     .unwrap();
     engine
         .start_synchronization(StartSynchronizationRequest {
+            max_concurrent_operations: std::num::NonZeroUsize::MIN,
             on_demand: false,
             account_id: account.clone(),
             local_root: local.clone(),

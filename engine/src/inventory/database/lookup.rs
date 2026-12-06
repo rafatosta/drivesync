@@ -67,23 +67,7 @@ pub(super) fn lookup(
         }
     }
     if let Evidence::Known(identity) = &request.local_identity {
-        if let Err(error) = add_result(
-            ids_for(
-                db,
-                "SELECT record_id FROM inventory_items
-                 WHERE account_id = ?1 AND sync_root_id = ?2
-                   AND local_device_id = ?3 AND local_inode = ?4
-                   AND local_mount_id IS ?5",
-                params![
-                    scope.0,
-                    scope.1,
-                    identity.device_id.to_string(),
-                    identity.inode.to_string(),
-                    identity.mount_id.map(|mount| mount.to_string())
-                ],
-            ),
-            &mut key_matches,
-        ) {
+        if let Err(error) = add_result(incarnation_ids(db, scope, identity), &mut key_matches) {
             *sqlite_failure = SqliteFailure::classify(&error);
             return lookup_error();
         }
@@ -189,6 +173,36 @@ pub(super) fn lookup(
         }
     };
     InventoryLookupResult::new(InventoryLookupStatus::Found, Some(snapshot), None)
+}
+
+/// A recycled inode is only a candidate. When both birth markers are known,
+/// different incarnations cannot identify the same logical item. Unknown birth
+/// markers retain ambiguity rather than turning an unproved identity into absence.
+fn incarnation_ids(
+    db: &Database,
+    scope: (&String, &String),
+    identity: &crate::models::LocalIdentity,
+) -> rusqlite::Result<BTreeSet<i64>> {
+    let mut statement = db.connection.prepare(
+        "SELECT record_id, snapshot_json FROM inventory_items
+         WHERE account_id = ?1 AND sync_root_id = ?2 AND local_device_id = ?3
+           AND local_inode = ?4 AND local_mount_id IS ?5",
+    )?;
+    let rows = statement.query_map(params![scope.0, scope.1, identity.device_id.to_string(),
+        identity.inode.to_string(), identity.mount_id.map(|id| id.to_string())], |row| {
+        let id = row.get::<_,i64>(0)?;
+        let json = row.get::<_,String>(1)?;
+        let snapshot: InventorySnapshot = serde_json::from_str(&json).map_err(|error|
+            rusqlite::Error::FromSqlConversionFailure(1, rusqlite::types::Type::Text, Box::new(error)))?;
+        let different = matches!(&snapshot.identity.local_identity, Evidence::Known(old)
+            if old.birth_ns.is_some() && identity.birth_ns.is_some() && old.birth_ns != identity.birth_ns);
+        Ok((!different).then_some(id))
+    })?;
+    Ok(rows
+        .collect::<rusqlite::Result<Vec<_>>>()?
+        .into_iter()
+        .flatten()
+        .collect())
 }
 
 fn ids_for(db: &Database, sql: &str, params: impl Params) -> rusqlite::Result<BTreeSet<i64>> {

@@ -303,11 +303,16 @@ fn check_with_observation_boundary(
                 ));
             }
         }
-        if let (Some(remote_id), Some(path)) = (&item.identity.remote_id, &item.local_path) {
-            by_remote
-                .entry(remote_id.0.clone())
-                .or_default()
-                .push(relative(path));
+        // A verified trash record owns a historical identity, not the current
+        // occupant of its former namespace slot. Its remote existence remains
+        // mandatory below; every live occupant still needs its own live owner.
+        if !item.confirmed_trash_tombstone() {
+            if let (Some(remote_id), Some(path)) = (&item.identity.remote_id, &item.local_path) {
+                by_remote
+                    .entry(remote_id.0.clone())
+                    .or_default()
+                    .push(relative(path));
+            }
         }
     }
     // Deletion is only ever trashing: whatever the Inventory ever paired must still exist remotely.
@@ -317,6 +322,18 @@ fn check_with_observation_boundary(
                 out.push(violation(
                     "no-permanent-deletion",
                     format!("remote {} vanished", id.0),
+                ));
+            }
+            if item.confirmed_trash_tombstone()
+                && (!acct.remote.is_trashed(&id.0)
+                    || local.iter().any(|entry| {
+                        crate::models::Evidence::Known(acct.local.identity(&entry.path))
+                            == item.identity.local_identity
+                    }))
+            {
+                out.push(violation(
+                    "tombstone-absence",
+                    format!("confirmed trash identity {} reappeared", id.0),
                 ));
             }
         }
@@ -359,6 +376,9 @@ fn check_with_observation_boundary(
     }
     // Local identity recorded in the baseline must be the file that is actually there.
     for item in &inventory {
+        if item.confirmed_trash_tombstone() {
+            continue;
+        }
         let (Some(path), Some(local_state)) = (&item.local_path, &item.baseline.local) else {
             continue;
         };

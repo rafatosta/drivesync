@@ -427,6 +427,7 @@ async fn public_actions_follow_receipts_and_explicit_parents_across_modules() {
         provider_id: config.provider_id.clone(),
         sync_root_id: scope.root.clone(),
         roots: StartSynchronizationRequest {
+            max_concurrent_operations: std::num::NonZeroUsize::MIN,
             on_demand: false,
             account_id: scope.account.clone(),
             local_root: config.local_root.clone(),

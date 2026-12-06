@@ -66,6 +66,7 @@ async fn main() {
         "Exactly one matching connected test account is required"
     );
     let request = StartSynchronizationRequest {
+        max_concurrent_operations: std::num::NonZeroUsize::MIN,
         on_demand: false,
         account_id: found[0].id.clone(),
         local_root: PathBuf::from(&args[3]),

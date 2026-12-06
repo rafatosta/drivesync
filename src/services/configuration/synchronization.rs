@@ -22,6 +22,7 @@ pub(super) async fn apply_synchronization(engine: &Engine, config: &Configuratio
         );
         let _ = engine
             .configure_synchronization(StartSynchronizationRequest {
+                max_concurrent_operations: std::num::NonZeroUsize::MIN,
                 on_demand: config.on_demand,
                 account_id: config.account_id.clone(),
                 local_root,

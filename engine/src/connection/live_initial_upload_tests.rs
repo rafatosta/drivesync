@@ -99,6 +99,7 @@ async fn real_local_tree_converges_and_reopens_without_duplicate_uploads() {
         .unwrap();
     }
     let request = StartSynchronizationRequest {
+        max_concurrent_operations: std::num::NonZeroUsize::MIN,
         on_demand: false,
         account_id: account.clone(),
         local_root: local.clone(),

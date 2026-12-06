@@ -415,6 +415,18 @@ impl Context {
                         if matches!((&entry.identity, &file.identity.local_identity), (Evidence::Known(a), Evidence::Known(b)) if a == b)
                         {
                             file.local = local_state((*entry).clone());
+                        } else if local_complete && remote_complete
+                            && file.baseline.local.as_ref().is_some_and(|old| old.state == FileState::Absent)
+                            && file.baseline.remote.as_ref().is_some_and(|old|
+                                old.state == FileState::Absent && old.trashed == Evidence::Known(true)
+                                    && crate::conflicts::remote_matches(old, &file.remote))
+                            && matches!((&entry.identity, &file.identity.local_identity),
+                                (Evidence::Known(a), Evidence::Known(b)) if a.birth_ns.is_some() && b.birth_ns.is_some() && a != b)
+                            && !local.values().any(|e| e.identity == file.identity.local_identity)
+                        {
+                            // The historical incarnation is still absent even
+                            // though another incarnation now occupies its path.
+                            file.local = file.baseline.local.clone().unwrap();
                         } else if local_complete
                             && remote_complete
                             && file.baseline.state
@@ -764,7 +776,7 @@ struct View<'a> {
     local_identities: BTreeSet<IdentityKey>,
     incarnations: BTreeMap<IdentityKey, Vec<&'a LocalObservation>>,
     owners: BTreeMap<Path, usize>,
-    persisted_identities: BTreeMap<IdentityKey, usize>,
+    persisted_identities: BTreeMap<(IdentityKey, Option<u128>), usize>,
     local_complete: bool,
     remote_complete: bool,
 }
@@ -807,7 +819,10 @@ impl<'a> View<'a> {
             return None;
         };
         if id.birth_ns.is_none()
-            || self.persisted_identities.get(&identity_key(identity)?) != Some(&1)
+            || self
+                .persisted_identities
+                .get(&(identity_key(identity)?, id.birth_ns))
+                != Some(&1)
         {
             return None;
         }
@@ -863,11 +878,19 @@ impl<'a> View<'a> {
         let mut persisted_identities = BTreeMap::new();
         for snapshot in snapshots {
             inventory_indexes.advance();
-            if let Some(path) = &snapshot.local_path {
+            if let Some(path) = snapshot
+                .local_path
+                .as_ref()
+                .filter(|_| !snapshot.confirmed_trash_tombstone())
+            {
                 *owners.entry(path.clone()).or_insert(0) += 1;
             }
             if let Some(key) = identity_key(&snapshot.identity.local_identity) {
-                *persisted_identities.entry(key).or_insert(0) += 1;
+                if let Evidence::Known(identity) = &snapshot.identity.local_identity {
+                    *persisted_identities
+                        .entry((key, identity.birth_ns))
+                        .or_insert(0) += 1;
+                }
             }
         }
         let mut grouped: BTreeMap<_, Vec<_>> = BTreeMap::new();
@@ -1190,7 +1213,7 @@ fn valid_name(name: &str) -> bool {
 /// parents and unsupported names also remain unprojectable, never absent.
 ///
 /// Tree invariants follow Kleppmann et al., *A Highly-Available Move Operation for
-/// Replicated Trees* (2022), https://martin.kleppmann.com/papers/move-op.pdf.
+/// Replicated Trees* (2022), <https://martin.kleppmann.com/papers/move-op.pdf>.
 /// This is validation of observed state, not their operation-log CRDT. Every edge
 /// is visited once; ordered indexes cost O((V+E) log V), plus the size of emitted
 /// paths. The explicit stack uses O(V) space and has no arbitrary depth cutoff.

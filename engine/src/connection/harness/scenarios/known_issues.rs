@@ -1,9 +1,8 @@
 //! Original stability-audit reproductions and permanent regressions.
 //!
-//! Resolved findings keep their behavioral oracles in regular/extended suites. F4 remains
-//! ignored: passing its uncontrolled loop does not establish a cause or a correction.
-//! Run the remaining investigation on demand:
-//! `cargo test -p drivesync-engine --lib harness::scenarios::known_issues -- --ignored`.
+//! Behavioral oracles remain in regular/extended suites. F4's acceptance is a
+//! gated schedule that fails the original Engine before the held upload receipt;
+//! the historical uncontrolled loop remains additional extended coverage.
 use super::super::*;
 use crate::sync_view::Convergence;
 
@@ -156,11 +155,10 @@ async fn published_convergence_is_withdrawn_during_an_unresolved_conflict_suite_
 }
 
 /// F4: a local file added inside a directory that the remote renames concurrently can leave a
-/// published pending item for the pre-rename path forever, although the data converged. The race
-/// is rare, so this reproduction repeats the uncontrolled interleaving until it appears.
+/// published pending item for the pre-rename path after data converges. Preserve
+/// this historical uncontrolled schedule in addition to the deterministic gated oracle.
 #[tokio::test]
-#[ignore = "known Engine issue F4: stale pending item for a pre-rename path blocks the convergence proof"]
-async fn a_concurrent_rename_and_addition_leaves_no_stale_pending_item() {
+async fn a_concurrent_rename_and_addition_leaves_no_stale_pending_item_suite_extended() {
     for round in 0..80 {
         let h = Scenario::new("f4")
             .account("a", Seed::new().local_file("A/one.txt", b"1"))
@@ -489,4 +487,86 @@ async fn a_new_remote_descendant_blocks_parent_trash_despite_old_tombstones_suit
         },
     )
     .await;
+}
+
+/// Hold an old source response and, if it started, the original read-only parent
+/// probe. Then change the parent on both replicas and hold the child's applied
+/// upload before its receipt. A verified parent change must already have retired
+/// obsolete descendant work; waiting for a later queue seal would deadlock here.
+#[tokio::test]
+async fn gated_parent_change_during_creation_retires_obsolete_work_suite_regular() {
+    for workers in [1, 2, 4] {
+        let h = Scenario::new("gated-parent-change")
+            .concurrency(workers)
+            .account("a", Seed::new().local_file("A/one.txt", b"one"))
+            .launch(Mode::Plain)
+            .await;
+        h.converge("a").await;
+        let parent = h.remote_id("a", "A");
+        let original = h.remote_id("a", "A/one.txt");
+        let source = Gate::new();
+        let probe = Gate::new();
+        let upload = Gate::new();
+        h.inject(
+            "a",
+            Endpoint::Changes,
+            Fault::HoldAfterApply(source.clone()),
+            Some(1),
+        );
+        h.inject_for(
+            "a",
+            Endpoint::Metadata,
+            &parent,
+            Fault::Hold(probe.clone()),
+            Some(1),
+        );
+        h.inject(
+            "a",
+            Endpoint::UploadChunk,
+            Fault::HoldAfterApply(upload.clone()),
+            Some(1),
+        );
+        h.refresh("a").await;
+        h.wait_gate(&source).await;
+        h.local("a").write("A/two.txt", b"two");
+        h.wait_until(
+            "local evidence includes the child under the old parent",
+            |h| {
+                h.status("a")
+                    .and_then(|s| s.work.local)
+                    .is_some_and(|s| s.items >= 3)
+            },
+        )
+        .await;
+        h.remote("a").rename(&parent, "B");
+        h.local("a").rename("A", "B");
+        source.release();
+        if probe.arrivals() == 0 {
+            probe.release();
+        }
+        h.wait_gate(&upload).await;
+        assert_eq!(h.remote_id("a", "B"), parent);
+        assert_eq!(h.remote_id("a", "B/one.txt"), original);
+        assert!(
+            h.status("a")
+                .and_then(|s| s.pending)
+                .is_none_or(|pending| pending
+                    .item
+                    .local_path
+                    .is_none_or(|path| !path.starts_with("A"))),
+            "verified parent change must invalidate obsolete child work before the upload receipt"
+        );
+        assert_ne!(
+            h.view("a").unwrap().state.convergence,
+            Convergence::Confirmed
+        );
+        assert_eq!(h.local("a").read("B/two.txt"), b"two");
+        assert_eq!(h.remote("a").read(&h.remote_id("a", "B/two.txt")), b"two");
+        probe.release();
+        upload.release();
+        h.converge("a").await;
+        assert_eq!(h.inventory("a").len(), 3);
+        assert!(h.stale_pending("a").is_none());
+        h.finish().await;
+    }
 }

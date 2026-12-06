@@ -1,6 +1,7 @@
 //! Scenario suites. Each test composes a `Scenario`, acts through `Harness`, and verifies results.
 mod accounts;
 mod bidirectional;
+mod concurrency;
 mod conflicts;
 mod initial;
 mod known_issues;
@@ -8,6 +9,7 @@ mod monitoring;
 mod on_demand;
 mod public_contract;
 mod recovery;
+mod reference;
 
 /// Deterministic pseudo-random content, distinct per `seed`, so a mix-up of files is detectable.
 pub(super) fn bytes(seed: u8, len: usize) -> Vec<u8> {

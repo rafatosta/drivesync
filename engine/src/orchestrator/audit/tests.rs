@@ -76,6 +76,7 @@ async fn fixture() -> (Orchestrator, watch::Sender<bool>, Arc<TestPause>) {
         worker.sources.insert(source, None);
         worker.record_capture(source, Some(0));
         worker.reconciliation.complete(pending::CompletedRound {
+            retained_items: Default::default(),
             source,
             epoch: Some(0),
             retained_paths: Default::default(),
@@ -202,6 +203,7 @@ async fn eligibility_requires_delivered_rounds_coverage_and_no_functional_blocke
     worker.reconciliation.invalidate(Source::Remote);
     assert!(!worker.audit_eligible());
     worker.reconciliation.complete(pending::CompletedRound {
+        retained_items: Default::default(),
         source: Source::Remote,
         epoch: Some(0),
         retained_paths: Default::default(),

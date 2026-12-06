@@ -95,6 +95,7 @@ pub(crate) struct Acct {
 impl Acct {
     pub fn request(&self) -> StartSynchronizationRequest {
         StartSynchronizationRequest {
+            max_concurrent_operations: std::num::NonZeroUsize::MIN,
             on_demand: false,
             account_id: self.account.id.clone(),
             local_root: self.local.root.clone(),
@@ -106,6 +107,7 @@ impl Acct {
 /// Scenario builder: declares accounts and their initial state, then launches the Engine.
 pub(crate) struct Scenario {
     name: &'static str,
+    max_concurrent_operations: std::num::NonZeroUsize,
     accounts: Vec<(String, Seed)>,
     deadline: tokio::time::Instant,
     started: tokio::time::Instant,
@@ -117,10 +119,16 @@ impl Scenario {
         Self {
             name,
             accounts: Vec::new(),
+            max_concurrent_operations: std::num::NonZeroUsize::MIN,
             deadline: started + SCENARIO_TIMEOUT,
             started,
             limit: SCENARIO_TIMEOUT,
         }
+    }
+    pub fn concurrency(mut self, operations: usize) -> Self {
+        self.max_concurrent_operations =
+            std::num::NonZeroUsize::new(operations).expect("positive concurrency");
+        self
     }
     pub fn account(mut self, label: &str, seed: Seed) -> Self {
         self.accounts.push((label.into(), seed));
@@ -136,6 +144,7 @@ impl Scenario {
     /// Signs every account in, applies initial state and starts all workers in `mode`.
     pub async fn launch(self, mode: Mode) -> Harness {
         let mut harness = Harness::new(self.name, self.deadline, self.limit).await;
+        harness.max_concurrent_operations = self.max_concurrent_operations;
         for (label, seed) in self.accounts {
             harness.add_account(&label, seed).await;
         }
@@ -147,6 +156,7 @@ impl Scenario {
     /// Same as `launch`, without starting any worker.
     pub async fn prepare(self) -> Harness {
         let mut harness = Harness::new(self.name, self.deadline, self.limit).await;
+        harness.max_concurrent_operations = self.max_concurrent_operations;
         for (label, seed) in self.accounts {
             harness.add_account(&label, seed).await;
         }
@@ -156,6 +166,7 @@ impl Scenario {
 
 pub(crate) struct Harness {
     name: &'static str,
+    max_concurrent_operations: std::num::NonZeroUsize,
     unique: String,
     pub directory: PathBuf,
     pub sim: DriveSim,
@@ -469,6 +480,7 @@ impl Harness {
             vault,
             engine,
             accounts: Vec::new(),
+            max_concurrent_operations: std::num::NonZeroUsize::MIN,
             trace,
             recorders: Vec::new(),
             started: Vec::new(),
@@ -699,6 +711,7 @@ impl Harness {
         self.stage(format!("starting Engine for {label}"));
         self.check_deadline();
         let mut request = self.acct(label).request();
+        request.max_concurrent_operations = self.max_concurrent_operations;
         request.on_demand = matches!(mode, Mode::OnDemand | Mode::OnDemandTrash);
         self.trace.action(format!("start[{label}] {mode:?}"));
         let result = tokio::time::timeout_at(self.deadline, async {
@@ -827,6 +840,7 @@ impl Harness {
         let deadline = self.deadline;
         loop {
             let mut request = self.acct(label).request();
+            request.max_concurrent_operations = self.max_concurrent_operations;
             request.on_demand = matches!(mode, Mode::OnDemand | Mode::OnDemandTrash);
             let result = tokio::time::timeout_at(self.deadline, async {
                 match mode {

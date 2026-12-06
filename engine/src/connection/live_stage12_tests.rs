@@ -83,6 +83,7 @@ async fn real_event1_independent_provider_hash_version_and_baseline() {
         &vec![FileId(env("DRIVESYNC_STAGE12_REMOTE_ROOT"))]
     );
     let request = StartSynchronizationRequest {
+        max_concurrent_operations: std::num::NonZeroUsize::MIN,
         on_demand: false,
         account_id: account.clone(),
         local_root: local.clone(),
@@ -300,6 +301,7 @@ async fn verify_binary_fixture(event: &str) {
     }
     assert!(remote_bytes == local_bytes, "Drive media bytes differ");
     let request = StartSynchronizationRequest {
+        max_concurrent_operations: std::num::NonZeroUsize::MIN,
         on_demand: false,
         account_id: account.clone(),
         local_root: local,

@@ -56,7 +56,7 @@ pub(crate) struct Dispatch {
 struct Journal {
     results: Recent<Coordination>,
     next: u64,
-    current: Option<Coordination>,
+    current: BTreeMap<u64, Coordination>,
     recent: Recent<Coordination>,
     overwritten: u64,
     revision: u64,
@@ -91,7 +91,7 @@ impl Coordinator {
             session: NEXT.fetch_add(1, Ordering::Relaxed),
             journal: Mutex::new(Journal {
                 next: 0,
-                current: None,
+                current: BTreeMap::new(),
                 results: Recent::new(DETAIL_LIMIT),
                 recent: Recent::new(DETAIL_LIMIT),
                 overwritten: 0,
@@ -159,7 +159,6 @@ impl Coordinator {
         dispatch: Option<Dispatch>,
     ) -> Span {
         let mut journal = self.journal.lock().unwrap();
-        debug_assert!(journal.current.is_none());
         journal.next += 1;
         journal.revision += 1;
         let identity = ActivityReference {
@@ -174,14 +173,18 @@ impl Coordinator {
             reference.0.account == self.scope.account
                 && reference.0.root.as_ref() == Some(&self.scope.root)
         });
-        journal.current = Some(Coordination {
-            identity: identity.clone(),
-            correlation,
-            phase,
-            started: Instant::now(),
-            ended: None,
-            dispatch,
-        });
+        let id = journal.next;
+        journal.current.insert(
+            id,
+            Coordination {
+                identity: identity.clone(),
+                correlation,
+                phase,
+                started: Instant::now(),
+                ended: None,
+                dispatch,
+            },
+        );
         Span {
             coordinator: self.clone(),
             identity,
@@ -220,6 +223,8 @@ impl Coordinator {
             verification_episode: 0,
             verification_started: None,
             pending_count: worker.pending.len(),
+            queued_plans: worker.queued.len(),
+            active_plans: worker.active_items.len(),
             pending: worker
                 .pending
                 .values()
@@ -236,7 +241,11 @@ impl Coordinator {
             awaiting_refresh: worker.refresh_after.is_some() || worker.affected.pending(),
             recovery_required: worker.recovery_failed,
             operations: worker.operation_counts,
-            plan,
+            plan: plan.or_else(|| {
+                (!worker.active_items.is_empty())
+                    .then(|| self.frame.lock().unwrap().plan.clone())
+                    .flatten()
+            }),
         };
         let mut previous = self.frame.lock().unwrap();
         frame.verification_episode = previous.verification_episode;
@@ -289,7 +298,11 @@ pub(super) struct Span {
 impl Span {
     pub(super) fn finish_dispatch(self, confirmed: bool, status: OperationResultStatus) {
         let mut journal = self.coordinator.journal.lock().unwrap();
-        if let Some(dispatch) = journal.current.as_mut().and_then(|c| c.dispatch.as_mut()) {
+        if let Some(dispatch) = journal
+            .current
+            .get_mut(&self.identity.id.0)
+            .and_then(|c| c.dispatch.as_mut())
+        {
             dispatch.outcome = Some(
                 if !confirmed && status == OperationResultStatus::Succeeded {
                     OperationResultStatus::Unconfirmed
@@ -304,7 +317,7 @@ impl Span {
 impl Drop for Span {
     fn drop(&mut self) {
         let mut journal = self.coordinator.journal.lock().unwrap();
-        if let Some(mut record) = journal.current.take() {
+        if let Some(mut record) = journal.current.remove(&self.identity.id.0) {
             record.ended = Some(Instant::now());
             journal.revision += 1;
             if record.dispatch.is_some() {
@@ -320,6 +333,8 @@ pub(crate) struct Functional {
     pub(crate) verification_episode: u64,
     pub(crate) verification_started: Option<Instant>,
     pub(crate) pending_count: usize,
+    pub(crate) queued_plans: usize,
+    pub(crate) active_plans: usize,
     pub(crate) pending: Vec<SynchronizationPending>,
     pub(crate) blocked_count: usize,
     pub(crate) conflicts: usize,
@@ -354,6 +369,8 @@ impl Default for Functional {
             verification_episode: 0,
             verification_started: None,
             pending_count: 0,
+            queued_plans: 0,
+            active_plans: 0,
             pending: Vec::new(),
             blocked_count: 0,
             conflicts: 0,
@@ -383,7 +400,7 @@ pub(crate) struct OperationCounts {
     pub(crate) abandoned_before_dispatch: u64,
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Plan {
     pub(crate) item: SynchronizationItem,
     pub(crate) total: usize,
@@ -672,7 +689,12 @@ impl Consolidator {
                 Arc::from(journal.recent.snapshot())
             };
             (
-                journal.current.clone(),
+                journal
+                    .current
+                    .values()
+                    .find(|c| c.dispatch.is_some())
+                    .or_else(|| journal.current.values().next())
+                    .cloned(),
                 journal.revision,
                 recent,
                 if journal.revision == previous.journal_revision {

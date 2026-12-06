@@ -225,6 +225,7 @@ async fn real_edits_atomic_replacement_permission_return_and_restart_converge() 
     let before = rows(&inventory, &query);
     engine
         .start_synchronization(StartSynchronizationRequest {
+            max_concurrent_operations: std::num::NonZeroUsize::MIN,
             on_demand: false,
             account_id: account.clone(),
             local_root: local.clone(),

@@ -31,3 +31,6 @@ impl Drop for Sample {
         }
     }
 }
+
+#[cfg(test)]
+pub(crate) mod profile;

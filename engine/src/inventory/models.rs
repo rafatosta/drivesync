@@ -266,6 +266,13 @@ pub(crate) struct PendingOperation {
 pub(crate) use crate::models::OperationAction;
 
 /// Persisted execution state of an operation.
+///
+/// `Pending` is the durable prepared intent and `Running` precedes dispatch.
+/// `AppliedUnconfirmed` retains either an uncertain effect or verified effect
+/// awaiting commit; `applied_effect.verified` distinguishes those cases explicitly.
+/// `Confirmed` means the verified receipt committed, and a baseline advances only
+/// when both current representations are also proven equivalent. An interrupted
+/// execution is recovered from these facts, never inferred absent from a lost reply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum OperationState {
     /// Recorded but not started.

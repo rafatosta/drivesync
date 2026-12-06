@@ -36,6 +36,8 @@ impl Database {
         account_id: AccountId,
     ) -> Result<Self, InventoryError> {
         connection::initialize(&connection, &account_id)?;
+        #[cfg(test)]
+        crate::performance::profile::trace(&connection);
         Ok(Self {
             account_id,
             connection,

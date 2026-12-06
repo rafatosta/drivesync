@@ -38,6 +38,7 @@ pub(crate) struct InventoryConfig {
 /// from the opaque account identifier; every SQL operation also filters by account and sync root.
 pub(crate) struct Inventory {
     account_id: crate::models::AccountId,
+    execution: Mutex<std::sync::Weak<std::fs::File>>,
     database: Mutex<Database>,
     activity: Option<(ActivityInbox, ActivityOrigin)>,
 }
@@ -78,6 +79,7 @@ impl Inventory {
         let database = Database::open(&config.directory, &config.account_id)?;
         Ok(Self {
             account_id: config.account_id,
+            execution: Mutex::default(),
             database: Mutex::new(database),
             activity: None,
         })
@@ -121,16 +123,19 @@ impl Inventory {
             .initial_scope(root, identity, complete)
     }
 
-    /// Holds an OS lease on this account database while Operations dispatches or recovers effects.
-    /// Closing the descriptor releases ownership after cancellation or process exit.
-    pub(crate) fn execution_lease(&self) -> Result<std::fs::File, InventoryError> {
+    /// Holds an exclusive OS lease on this account database during effects/recovery.
+    /// Concurrent effects through this Inventory share one open file description;
+    /// independent Inventory instances (including audits) and other processes are
+    /// excluded until the last owner drops. The short weak-reference mutex is never
+    /// held during effects. Cancellation releases this RAII ownership without replay.
+    pub(crate) fn execution_lease(&self) -> Result<std::sync::Arc<std::fs::File>, InventoryError> {
         self.execution_lease_with_context(None)
     }
 
     pub(crate) fn execution_lease_with_context(
         &self,
         context: Option<&crate::activity::ActivityContext>,
-    ) -> Result<std::fs::File, InventoryError> {
+    ) -> Result<std::sync::Arc<std::fs::File>, InventoryError> {
         use std::os::{
             fd::AsRawFd,
             unix::fs::{MetadataExt, OpenOptionsExt},
@@ -140,6 +145,13 @@ impl Inventory {
             .as_ref()
             .and_then(|(inbox, origin)| inbox.lease(*origin, context));
         let result = (|| {
+            let mut shared = self
+                .execution
+                .lock()
+                .map_err(|_| InventoryError::Unavailable)?;
+            if let Some(lease) = shared.upgrade() {
+                return Ok(lease);
+            }
             let database = self.database().map_err(|_| InventoryError::Unavailable)?;
             let path = database
                 .connection
@@ -158,6 +170,8 @@ impl Inventory {
             {
                 return Err(InventoryError::Unavailable);
             }
+            let file = std::sync::Arc::new(file);
+            *shared = std::sync::Arc::downgrade(&file);
             Ok(file)
         })();
         if let Some(mut activity) = activity {
@@ -487,6 +501,27 @@ mod access_tests {
         assert!(inbox.recent().iter().any(|activity| {
             activity.kind == activity::Kind::Access && activity.state == ActivityState::Failed
         }));
+        drop(inventory);
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn concurrent_effect_owners_share_one_lease_and_exclude_other_inventory_instances() {
+        let (inventory, _inbox, path) = observed_inventory();
+        let other = Inventory::open(InventoryConfig {
+            directory: path.clone(),
+            account_id: inventory.account_id.clone(),
+        })
+        .unwrap();
+        let first = inventory.execution_lease().unwrap();
+        let second = inventory.execution_lease().unwrap();
+        assert!(std::sync::Arc::ptr_eq(&first, &second));
+        assert!(other.execution_lease().is_err());
+        drop(first);
+        assert!(other.execution_lease().is_err());
+        drop(second);
+        assert!(other.execution_lease().is_ok());
+        drop(other);
         drop(inventory);
         std::fs::remove_dir_all(path).unwrap();
     }

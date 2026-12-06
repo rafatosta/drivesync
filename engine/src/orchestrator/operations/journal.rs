@@ -1,4 +1,10 @@
 //! Optimistic execution checkpoints committed before any staged publication or upload continuation.
+//!
+//! Adapted from Kung and Robinson (1981), <https://doi.org/10.1145/319566.319567>:
+//! read/plan, revalidate relevant observations, then use Inventory's transactional
+//! revision check. A rejected local commit does not roll back a filesystem/network
+//! effect. Durable reserved identities and checkpoints instead drive recovery.
+//! SQLite provides local atomicity; this is not a distributed transaction or ARIES.
 use super::*;
 use std::sync::Mutex;
 

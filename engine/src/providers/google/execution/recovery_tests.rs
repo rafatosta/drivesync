@@ -135,7 +135,7 @@ pub(super) fn reopen(s: &Sandbox, old: PersistingOperator) -> PersistingOperator
             .unwrap(),
         ),
         remote: old.remote.clone(),
-        gate: tokio::sync::Mutex::new(()),
+        gate: tokio::sync::RwLock::new(()),
     }
 }
 #[tokio::test]

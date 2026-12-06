@@ -91,7 +91,16 @@ impl Engine {
                             })?,
                         ));
                     }
-                    if file.environment.projection_issue.is_some() || matches!(&file.remote.capabilities, Evidence::Known(c) if c.can_download == Evidence::Known(false)) {
+                    // Publication of a materialization target precedes its SQLite
+                    // confirmation. While its durable intent is active, destination
+                    // occupancy is an execution outcome to await, not a new refusal.
+                    let publishing = file.pending_operations.iter().any(|op|
+                        op.action == crate::models::OperationAction::Materialize
+                            && (matches!(op.state, crate::inventory::models::OperationState::Pending
+                                | crate::inventory::models::OperationState::Running)
+                                || (op.state == crate::inventory::models::OperationState::AppliedUnconfirmed
+                                    && op.applied_effect.as_ref().is_some_and(|effect| effect.verified))));
+                    if (file.environment.projection_issue.is_some() && !publishing) || matches!(&file.remote.capabilities, Evidence::Known(c) if c.can_download == Evidence::Known(false)) {
                         return Err(super::synchronization::error(SynchronizationErrorKind::MaterializationFailed));
                     }
                     if !admitted && (file.baseline.projection == Some(crate::inventory::models::ProjectionKind::Native)
@@ -124,7 +133,12 @@ impl Engine {
                         worker.request_refresh();
                         admitted = true;
                     }
-                    if file.pending_operations.iter().any(|op| op.action == crate::models::OperationAction::Materialize && op.updated_at.unix_millis >= requested_at.unix_millis && matches!(op.state, crate::inventory::models::OperationState::Failed | crate::inventory::models::OperationState::AppliedUnconfirmed)) {
+                    if file.pending_operations.iter().any(|op| op.action == crate::models::OperationAction::Materialize && op.updated_at.unix_millis >= requested_at.unix_millis && (op.state == crate::inventory::models::OperationState::Failed
+                            || (op.state == crate::inventory::models::OperationState::AppliedUnconfirmed
+                                && !op.applied_effect.as_ref().is_some_and(|effect| effect.verified)))
+                        && !op.recovery_diagnostic.as_ref().is_some_and(|proof|
+                            proof.outcome == crate::models::ExecutionEffect::NotApplied
+                                && proof.issue == Some(crate::inventory::models::RecoveryIssue::SourceChanged))) {
                         return Err(super::synchronization::error(SynchronizationErrorKind::MaterializationFailed));
                     }
                     let status = updates.current();

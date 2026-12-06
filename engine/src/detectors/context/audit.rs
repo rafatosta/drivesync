@@ -63,6 +63,7 @@ impl Context {
         });
         let mut audit = SynchronizationAudit {
             roots: crate::synchronization::StartSynchronizationRequest {
+                max_concurrent_operations: std::num::NonZeroUsize::MIN,
                 on_demand: self.on_demand(),
                 account_id: self.config.account_id.clone(),
                 local_root: self.config.local_root.0.clone(),
@@ -118,7 +119,9 @@ impl Context {
                 continue;
             };
             let local_matches = if old_local.state == FileState::Absent {
-                !local.contains_key(path)
+                local.get(path).is_none_or(|entry|
+                    matches!((&entry.identity, &snapshot.identity.local_identity),
+                        (Evidence::Known(a), Evidence::Known(b)) if a.birth_ns.is_some() && b.birth_ns.is_some() && a != b))
                     && !local
                         .values()
                         .any(|l| l.identity == snapshot.identity.local_identity)

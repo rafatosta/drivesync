@@ -187,7 +187,7 @@ impl PersistingOperator {
     ) -> Result<Vec<RecoveryResult>, OperatorError> {
         use activity::{Progress, Unit};
         span.phase(Phase::Acquire, State::Waiting(Wait::OperatorGate));
-        let _guard = self.gate.lock().await;
+        let _guard = self.gate.write().await;
         span.phase(Phase::Acquire, State::Waiting(Wait::Inventory));
         let inventory_context = span.activity_context();
         let _lease = self

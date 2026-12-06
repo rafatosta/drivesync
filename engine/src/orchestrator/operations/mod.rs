@@ -93,7 +93,7 @@ impl OperatorFactory for DefaultOperatorFactory {
             inventory: self.inventory.clone(),
             filesystem,
             remote: self.google.clone(),
-            gate: tokio::sync::Mutex::new(()),
+            gate: tokio::sync::RwLock::new(()),
         }))
     }
 }
@@ -102,7 +102,7 @@ struct PersistingOperator {
     inventory: Arc<Inventory>,
     filesystem: Filesystem,
     remote: Arc<dyn RemoteExecutor>,
-    gate: tokio::sync::Mutex<()>,
+    gate: tokio::sync::RwLock<()>,
 }
 pub(super) fn now() -> DateTime {
     DateTime {
@@ -257,6 +257,7 @@ impl PersistingOperator {
         r: &ExecuteOperationRequest,
         mut result: OperationResult,
         span: &Span,
+        guard: Option<&crate::orchestrator::observations::Guard>,
     ) -> OperationResult {
         let action = r.operation.action;
         if action == OperationAction::Adopt && !self.config.initial_association_authorized {
@@ -310,6 +311,11 @@ impl PersistingOperator {
         }
         current.identity.remote_id = effect.remote_id.clone();
         span.phase(Phase::Confirm, State::Running);
+        if guard.is_some_and(|guard| !guard.current()) {
+            result.error =
+                Some(OperatorError::new(OperatorErrorKind::ObservationInvalidated).failure());
+            return result;
+        }
         let receipt = self.write(&current, r.expected_revision, persisted);
         span.receipt(receipt.status);
         if receipt.status == WriteStatus::Written {
@@ -686,7 +692,7 @@ impl Operator for PersistingOperator {
             let result = span
                 .within(async {
                     span.phase(Phase::Acquire, State::Waiting(Wait::OperatorGate));
-                    let _guard = self.gate.lock().await;
+                    let _guard = self.gate.read().await;
                     span.phase(Phase::RecordConflict, State::Running);
                     self.record_conflict(file, reason)
                 })
@@ -771,7 +777,7 @@ impl PersistingOperator {
         guard: Option<crate::orchestrator::observations::Guard>,
     ) -> OperationResult {
         span.phase(Phase::Acquire, State::Waiting(Wait::OperatorGate));
-        let _guard = self.gate.lock().await;
+        let _guard = self.gate.read().await;
         let mut result = OperationResult {
             operation_id: r.execution_id.clone(),
             item_id: r.operation.item_ref.clone(),
@@ -794,6 +800,12 @@ impl PersistingOperator {
                 return result;
             }
         };
+        if guard.as_ref().is_some_and(|guard| !guard.current()) {
+            result.status = OperationResultStatus::Failed;
+            result.error =
+                Some(OperatorError::new(OperatorErrorKind::ObservationInvalidated).failure());
+            return result;
+        }
         span.phase(Phase::Validate, State::Running);
         let inventory_context = span.activity_context();
         if let Err(error) = self.validate(&r, inventory_context.as_ref()) {
@@ -807,7 +819,7 @@ impl PersistingOperator {
                 | OperationAction::ConfirmBaseline
         ) {
             span.phase(Phase::VerifyEffect, State::Running);
-            return self.metadata(&r, result, span).await;
+            return self.metadata(&r, result, span, guard.as_ref()).await;
         }
         span.phase(Phase::Prepare, State::Running);
         let record = match self
@@ -888,7 +900,15 @@ impl PersistingOperator {
                 result.error = Some(error.failure());
                 if error.effect == ExecutionEffect::NotApplied {
                     (
-                        PersistedEffect::OperationFailed,
+                        if error.code == OperatorErrorKind::ObservationInvalidated {
+                            PersistedEffect::RecoveryObserved {
+                                outcome: ExecutionEffect::NotApplied,
+                                issue: Some(RecoveryIssue::SourceChanged),
+                                effect: None,
+                            }
+                        } else {
+                            PersistedEffect::OperationFailed
+                        },
                         OperationResultStatus::Failed,
                         Effect::NotApplied,
                     )

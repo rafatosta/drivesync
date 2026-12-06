@@ -13,6 +13,7 @@ pub(crate) use operations::{
 };
 pub(crate) mod pending;
 mod refresh;
+mod scheduler;
 pub(crate) use crate::detectors::activity::Source;
 use crate::{
     accounts::Accounts,
@@ -58,6 +59,7 @@ pub(crate) struct ActivityChannels {
 pub(crate) struct OrchestratorHandle {
     on_demand: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) admission: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) effects: Arc<RwLock<()>>,
     config: OrchestratorConfig,
     files: mpsc::Sender<Command>,
     stop: watch::Sender<bool>,
@@ -358,6 +360,7 @@ fn start_guarded(
         analyzer_activities.clone(),
     );
     let admission = Arc::new(tokio::sync::Mutex::new(()));
+    let effects = Arc::new(RwLock::new(()));
     let on_demand = Arc::new(std::sync::atomic::AtomicBool::new(config.roots.on_demand));
     let mut worker = Orchestrator {
         on_demand: on_demand.clone(),
@@ -374,7 +377,10 @@ fn start_guarded(
         local_refresh: local_refresh.clone(),
         remote_refresh: remote_refresh.clone(),
         config: config.clone(),
-        operator,
+        operator: Arc::from(operator),
+        queued: Default::default(),
+        active_items: Default::default(),
+        effects: effects.clone(),
         status: status.clone(),
         stop: stop_rx,
         blockers: BTreeMap::new(),
@@ -401,6 +407,7 @@ fn start_guarded(
         finished,
     ));
     OrchestratorHandle {
+        effects,
         on_demand,
         admission,
         config,
@@ -448,7 +455,10 @@ struct Orchestrator {
     local_refresh: Arc<tokio::sync::Notify>,
     remote_refresh: Arc<tokio::sync::Notify>,
     config: OrchestratorConfig,
-    operator: Box<dyn Operator>,
+    operator: Arc<dyn Operator>,
+    queued: std::collections::VecDeque<scheduler::ExecutionPlan>,
+    active_items: BTreeSet<SynchronizationItem>,
+    effects: Arc<RwLock<()>>,
     status: watch::Sender<SynchronizationStatus>,
     stop: watch::Receiver<bool>,
     blockers: BTreeMap<SynchronizationItem, (SynchronizationItem, SynchronizationIssue)>,
@@ -475,11 +485,74 @@ impl Orchestrator {
             self.recover_pending().await;
         }
         self.coordinator.mark_ready();
+        let mut tasks = tokio::task::JoinSet::new();
+        let mut reservations: BTreeMap<SynchronizationItem, scheduler::Resources> = BTreeMap::new();
         loop {
-            let automatic = self.audit_eligible() || !self.audits.requests.is_empty();
+            // Oldest compatible work may pass unrelated blocked work, but never an
+            // earlier conflicting waiter. Reservations survive all steps of a plan.
+            while tasks.len() < self.config.roots.max_concurrent_operations.get() {
+                let next =
+                    self.queued
+                        .iter()
+                        .enumerate()
+                        .find(|(index, plan)| {
+                            reservations.contains_key(&plan.item)
+                                || (reservations
+                                    .values()
+                                    .all(|held| !held.conflicts(&plan.resources))
+                                    && self.queued.iter().take(*index).all(|waiting| {
+                                        !waiting.resources.conflicts(&plan.resources)
+                                    }))
+                        })
+                        .map(|(index, _)| index);
+                let Some(index) = next else {
+                    break;
+                };
+                let plan = self.queued.remove(index).unwrap();
+                let item = plan.item.clone();
+                reservations
+                    .entry(item.clone())
+                    .or_insert_with(|| plan.resources.clone());
+                match self.next_step(plan).await {
+                    Ok(flight) => {
+                        let operator = self.operator.clone();
+                        let activities = self.operation_activities.clone();
+                        let owner = ownership.clone().read_owned().await;
+                        let effects = self.effects.clone().read_owned().await;
+                        let writer = self._writer.clone();
+                        tasks.spawn(async move {
+                            let (_owner, _effects) = (owner, effects);
+                            let _writer = writer;
+                            let result = activities
+                                .observe_with_context(
+                                    flight.context.clone(),
+                                    operator.execute_controlled(
+                                        flight.request.clone(),
+                                        flight.guard.clone(),
+                                    ),
+                                )
+                                .await;
+                            (flight, result)
+                        });
+                    }
+                    Err(plan) => {
+                        reservations.remove(&item);
+                        self.finish_plan(*plan);
+                    }
+                }
+            }
+            let automatic = self.active_items.is_empty()
+                && (self.audit_eligible() || !self.audits.requests.is_empty());
             let file = tokio::select! {biased;
                 _=self.stop.changed()=>break,
-                file=files.recv()=>match file {Some(file)=>file,None=>break},
+                result=tasks.join_next(), if !tasks.is_empty() => {
+                    let (flight, result) = result.expect("active execution").expect("operation task failed");
+                    let plan = self.complete_step(flight, result);
+                    self.queued.push_front(plan);
+                    self.coordinator.update(self, None);
+                    continue;
+                },
+                file=files.recv(), if self.queued.len() < QUEUE_CAPACITY && tasks.len() < self.config.roots.max_concurrent_operations.get() => match file {Some(file)=>file,None=>break},
                 _=std::future::ready(()), if automatic => {
                     // The worker owns normal execution admission. Queued work wins above;
                     // assisted choices already waiting on the gate win its FIFO admission.
@@ -556,6 +629,7 @@ impl Orchestrator {
                     }
                     if source == Source::Remote
                         && issue.is_none()
+                        && self.active_items.is_empty()
                         && (self.recovery_failed
                             || self.blockers.values().any(|(_, i)| {
                                 matches!(
@@ -595,6 +669,14 @@ impl Orchestrator {
             }
         }
         files.close();
+        while let Some(result) = tasks.join_next().await {
+            let (flight, result) = result.expect("operation task failed during shutdown");
+            let plan = self.complete_step(flight, result);
+            self.finish_plan(plan);
+        }
+        while let Some(plan) = self.queued.pop_front() {
+            self.finish_plan(plan);
+        }
         self.audits.requests.clear();
         // Drain a choice already admitted before announcing worker termination.
         let gate = self.admission.clone();
@@ -974,6 +1056,10 @@ impl Orchestrator {
             })
     }
     fn settle(&self) {
+        if !self.active_items.is_empty() {
+            self.coordinator.update(self, None);
+            return;
+        }
         let _evaluation = self.coordinator.begin(Phase::Evaluation, None);
         self.coordinator.update(self, None);
         if self.recovery_failed {
@@ -1072,7 +1158,25 @@ impl Orchestrator {
     }
     #[cfg(test)]
     async fn process(&mut self, file: File) -> ProcessingOutcome {
-        self.process_correlated(file, None).await
+        let mut outcome = self.process_correlated(file, None).await;
+        while let Some(plan) = self.queued.pop_front() {
+            match self.next_step(plan).await {
+                Ok(flight) => {
+                    let result = self
+                        .operation_activities
+                        .observe_with_context(
+                            flight.context.clone(),
+                            self.operator
+                                .execute_controlled(flight.request.clone(), flight.guard.clone()),
+                        )
+                        .await;
+                    let plan = self.complete_step(flight, result);
+                    self.queued.push_front(plan);
+                }
+                Err(plan) => outcome = self.finish_plan(*plan),
+            }
+        }
+        outcome
     }
 
     async fn process_correlated(
@@ -1092,6 +1196,16 @@ impl Orchestrator {
                 }),
             remote_id: file.identity.remote_id.clone(),
         };
+        if self
+            .active_items
+            .iter()
+            .any(|active| same_item(active, &item))
+        {
+            return ProcessingOutcome {
+                decision: DecisionStatus::Defer,
+                results: Vec::new(),
+            };
+        }
         let mut outcome = ProcessingOutcome {
             decision: DecisionStatus::InvalidInput,
             results: Vec::new(),
@@ -1107,6 +1221,14 @@ impl Orchestrator {
             self.block(item, issue(SynchronizationIssueKind::InvalidInput, false));
             drop(admission);
             self.settle();
+            return outcome;
+        }
+        // A superseded queued observation is not a new synchronization condition.
+        // Reobserve it without replacing current work by a wait at its old path.
+        if !self.observations.guard(&file).observed_current() {
+            outcome.decision = DecisionStatus::Defer;
+            self.local_refresh.notify_one();
+            self.remote_refresh.notify_one();
             return outcome;
         }
         if file.environment.on_demand != self.on_demand.load(std::sync::atomic::Ordering::Acquire) {
@@ -1169,18 +1291,9 @@ impl Orchestrator {
                 if self.refreshing_confirmed_update() {
                     return outcome;
                 }
-                // Older queued inputs must not replace the actual failure with another wait.
-                if !self.retries.contains(&item) {
-                    self.block(
-                        item,
-                        issue(
-                            SynchronizationIssueKind::DeferredFor(
-                                SynchronizationWait::FreshObservations,
-                            ),
-                            true,
-                        ),
-                    );
-                }
+                // Invalidated input is disposable work, not a new item-level wait.
+                // The existing refresh horizon already prevents convergence and
+                // current captures will derive any still necessary intent.
                 drop(admission);
                 self.settle();
                 return outcome;
@@ -1394,451 +1507,46 @@ impl Orchestrator {
             self.settle();
             return outcome;
         }
-        let total = decision.operations.len() as u64;
+        let Some(operations) = scheduler::order_operations(decision.operations) else {
+            self.block(item, issue(SynchronizationIssueKind::InvalidInput, false));
+            self.settle();
+            return outcome;
+        };
+        let total = operations.len() as u64;
         self.operation_counts.admitted += total;
-        let mut dispatched = 0;
-        let mut completed = Vec::new();
-        let downloads_new_replica = decision
-            .operations
+        let dispatched = 0;
+        let completed = Vec::new();
+        let downloads_new_replica = operations
             .iter()
             .any(|op| op.action == OperationAction::Download);
-        let uploads_new_replica = decision
-            .operations
+        let uploads_new_replica = operations
             .iter()
             .any(|op| op.action == OperationAction::Upload);
-        let mut registered_remote = false;
-        let mut registered_local = false;
-        let mut remaining = decision.operations.into_iter();
-        while let Some(mut operation) = remaining.next() {
-            if file.environment.on_demand
-                != self.on_demand.load(std::sync::atomic::Ordering::Acquire)
-            {
-                self.block(
-                    item.clone(),
-                    issue(
-                        SynchronizationIssueKind::DeferredFor(
-                            SynchronizationWait::FreshObservations,
-                        ),
-                        true,
-                    ),
-                );
-                break;
-            }
-            if *self.stop.borrow() {
-                break;
-            }
-            if operation
-                .depends_on
-                .iter()
-                .any(|step| !completed.contains(step))
-            {
-                self.block(
-                    item.clone(),
-                    issue(SynchronizationIssueKind::InvalidInput, false),
-                );
-                break;
-            }
-            let execution_id = match execution_id() {
-                Ok(id) => id,
-                Err(()) => {
-                    self.block(
-                        item.clone(),
-                        issue(SynchronizationIssueKind::WorkerFailed, false),
-                    );
-                    break;
-                }
-            };
-            if operation.action == OperationAction::Adopt {
-                let selected: Vec<_> = file
-                    .association_candidates
-                    .iter()
-                    .filter(|candidate| {
-                        candidate.local.path == operation.local_path
-                            && candidate.remote.id == operation.remote_id
-                    })
-                    .collect();
-                if selected.len() == 1 {
-                    file.local = selected[0].local.clone();
-                    file.remote = selected[0].remote.clone();
-                    file.identity.remote_id = file.remote.id.clone();
-                    file.identity.local_identity = file.local.identity.clone();
-                }
-            }
-            if file.identity.item_id.is_none()
-                && matches!(
-                    operation.action,
-                    OperationAction::RegisterIdentity | OperationAction::Adopt
-                )
-                && file.registration_id.as_ref() == Some(&operation.item_ref)
-            {
-                file.identity.item_id = Some(operation.item_ref.clone());
-                file.inventory_revision = Some(0);
-            }
-            // Refresh command preconditions only from verified receipts of earlier steps.
-            operation.local_path = file.local.path.clone();
-            if matches!(
-                operation.action,
-                OperationAction::UpdateRemoteContent | OperationAction::UpdateLocalContent
-            ) {
-                if let Evidence::Known(name) = &file.local.name {
-                    operation.name = Some(name.clone());
-                }
-            }
-            operation.remote_id = file.identity.remote_id.clone();
-            if let Some(preconditions) = &mut operation.preconditions {
-                preconditions.observed_remote_version = match file.remote.version {
-                    Evidence::Known(version) => Some(version),
-                    _ => None,
-                };
-            }
-            let registers_remote_download = downloads_new_replica
-                && operation.action == OperationAction::RegisterIdentity
-                && file.identity.remote_id.is_some();
-            let registers_local_upload = uploads_new_replica
-                && operation.action == OperationAction::RegisterIdentity
-                && file.identity.remote_id.is_none()
-                && matches!(file.local.identity, Evidence::Known(_));
-            let internal_registration = registers_remote_download || registers_local_upload;
-            let rename = match operation.action {
-                OperationAction::RenameRemote => {
-                    Some((SynchronizationRenameOrigin::Local, &file.remote.name))
-                }
-                OperationAction::RenameLocal => {
-                    Some((SynchronizationRenameOrigin::Remote, &file.local.name))
-                }
-                _ => None,
-            }
-            .and_then(|(origin, previous)| match (previous, &operation.name) {
-                (Evidence::Known(previous_name), Some(new_name)) => Some(SynchronizationRename {
-                    origin,
-                    previous_name: previous_name.clone(),
-                    new_name: new_name.clone(),
-                }),
-                _ => None,
-            });
-            let movement = match (operation.action, &file.local.parent) {
-                (OperationAction::MoveRemote, Evidence::Known(destination)) => {
-                    match &file.environment.destination_local_parent {
-                        Evidence::Known(source) => Some(SynchronizationMove {
-                            origin: SynchronizationMoveOrigin::Local,
-                            source_parent: source.clone(),
-                            destination_parent: destination.clone(),
-                        }),
-                        _ => None,
-                    }
-                }
-                (OperationAction::MoveLocal, Evidence::Known(source)) => operation
-                    .parent
-                    .as_ref()
-                    .map(|destination| SynchronizationMove {
-                        origin: SynchronizationMoveOrigin::Remote,
-                        source_parent: source.clone(),
-                        destination_parent: destination.clone(),
-                    }),
-                _ => None,
-            };
-            let workspace_shortcut = match operation.action {
-                OperationAction::CreateLocalShortcut => Some(WorkspaceShortcutActivity::Create),
-                OperationAction::RenameLocal
-                | OperationAction::MoveLocal
-                | OperationAction::ConfirmBaseline
-                    if file.baseline.projection
-                        == Some(
-                            crate::inventory::models::ProjectionKind::GoogleWorkspaceShortcut,
-                        ) =>
-                {
-                    Some(WorkspaceShortcutActivity::Update)
-                }
-                _ => None,
-            };
-            let public_operation = SynchronizationOperation {
-                workspace_shortcut,
-                movement,
-                trash: match operation.action {
-                    OperationAction::RemoveLocal => Some(SynchronizationTrashDestination::Local),
-                    OperationAction::TrashRemote => Some(SynchronizationTrashDestination::Remote),
-                    _ => None,
-                },
-                directory_creation: match operation.action {
-                    OperationAction::CreateLocalDirectory => {
-                        Some(SynchronizationDirectoryDestination::Local)
-                    }
-                    OperationAction::CreateRemoteDirectory => {
-                        Some(SynchronizationDirectoryDestination::Remote)
-                    }
-                    _ => None,
-                },
-                rename,
-                id: execution_id.0.clone(),
-                newly_observed_remote: registered_remote
-                    && operation.action == OperationAction::Download,
-                newly_observed_local: registered_local
-                    && operation.action == OperationAction::Upload,
-                updates_local_content: operation.action == OperationAction::UpdateLocalContent,
-                updates_remote_content: operation.action == OperationAction::UpdateRemoteContent,
-                item_id: operation.item_ref.clone(),
-                display_name: operation.name.clone().or_else(|| match &file.remote.name {
-                    Evidence::Known(name) => Some(name.clone()),
-                    _ => None,
-                }),
-            };
-            if !internal_registration {
-                self.publish_execution(
-                    if workspace_shortcut.is_some() {
-                        SynchronizationActivity::ProjectingWorkspace
-                    } else {
-                        activity(operation.action)
-                    },
-                    &item,
-                    &public_operation,
-                    completed.len() as u64,
-                    total,
-                );
-            }
-            let execution = self.coordinator.begin_with_dispatch(
-                Phase::Execution,
-                correlation.clone(),
-                Some(consolidation::Dispatch {
-                    id: execution_id.clone(),
-                    action: operation.action,
-                    item: item.clone(),
-                    kind: match file.local.kind {
-                        Evidence::Known(kind) => Some(kind),
-                        _ => None,
-                    },
-                    outcome: None,
-                }),
-            );
-            dispatched += 1;
-            self.operation_counts.dispatched += 1;
-            self.coordinator.update(
-                self,
-                Some(Plan {
-                    item: item.clone(),
-                    total: total as usize,
-                    confirmed: completed.len(),
-                    executing_step: operation.step,
-                    awaiting_execution: remaining.len(),
-                    awaiting_dependency: remaining
-                        .as_slice()
-                        .iter()
-                        .filter(|op| {
-                            op.depends_on
-                                .iter()
-                                .any(|dependency| !completed.contains(dependency))
-                        })
-                        .count(),
-                    remaining_steps: remaining
-                        .as_slice()
-                        .iter()
-                        .take(consolidation::DETAIL_LIMIT)
-                        .map(|op| {
-                            (
-                                op.step,
-                                op.depends_on
-                                    .iter()
-                                    .take(consolidation::DETAIL_LIMIT)
-                                    .copied()
-                                    .collect(),
-                            )
-                        })
-                        .collect(),
-                }),
-            );
-            if !self.coordinator.publish_boundary().await {
-                break;
-            }
-            let step = operation.step;
-            let expected_id = execution_id.clone();
-            let expected_item = operation.item_ref.clone();
-            let expected_action = operation.action;
-            let source_path = file.local.path.clone();
-            let result = self
-                .operation_activities
-                .observe_with_context(
-                    ActivityContext {
-                        parent: Some(execution.identity.clone()),
-                        correlation: correlation.clone(),
-                    },
-                    self.operator.execute_controlled(
-                        ExecuteOperationRequest {
-                            operation,
-                            execution_id,
-                            expected_revision: file.inventory_revision,
-                            identity: file.identity.clone(),
-                            local: file.local.clone(),
-                            remote: file.remote.clone(),
-                            completed_steps: completed.clone(),
-                        },
-                        self.observations.guard(&file),
-                    ),
-                )
-                .await;
-            let confirmed = result.operation_id == expected_id
-                && result.item_id == expected_item
-                && result.action == expected_action
-                && result.status == OperationResultStatus::Succeeded
-                && result.effect.as_ref().is_some_and(|effect| effect.verified)
-                && result.inventory_write.as_ref().is_some_and(|write| {
-                    write.status == WriteStatus::Written
-                        && write
-                            .revision
-                            .is_some_and(|revision| revision > file.inventory_revision.unwrap_or(0))
-                });
-            execution.finish_dispatch(confirmed, result.status);
-            if confirmed {
-                self.retries.resolved(&item);
-                self.operation_counts.confirmed += 1;
-                if let Some(effect) = &result.effect {
-                    if let Some(local) = &effect.local {
-                        file.local = local.clone();
-                        file.identity.local_identity = local.identity.clone();
-                    }
-                    if let Some(remote) = &effect.remote {
-                        file.remote = remote.clone();
-                    }
-                    if effect.remote_id.is_some() {
-                        file.identity.remote_id = effect.remote_id.clone();
-                    }
-                }
-                file.inventory_revision = result
-                    .inventory_write
-                    .as_ref()
-                    .and_then(|write| write.revision);
-                registered_remote |= registers_remote_download;
-                registered_local |= registers_local_upload;
-                completed.push(step);
-                if expected_action != OperationAction::RegisterIdentity {
-                    let epoch = self
-                        .capture_epoch
-                        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-                        + 1;
-                    if file.observations.local_epoch.is_some()
-                        && file.observations.remote_epoch.is_some()
-                    {
-                        let scoped = matches!(
-                            expected_action,
-                            OperationAction::Download
-                                | OperationAction::Upload
-                                | OperationAction::UpdateLocalContent
-                                | OperationAction::UpdateRemoteContent
-                                | OperationAction::CreateLocalDirectory
-                                | OperationAction::CreateRemoteDirectory
-                                | OperationAction::CreateLocalShortcut
-                                | OperationAction::CreatePlaceholder
-                                | OperationAction::Materialize
-                        )
-                        .then(|| result.effect.as_ref())
-                        .flatten()
-                        .and_then(|effect| {
-                            refresh::Dependencies::for_effect(expected_item, effect).map(
-                                |dependencies| {
-                                    if expected_action == OperationAction::Materialize {
-                                        dependencies.include_source_path(source_path.clone())
-                                    } else {
-                                        dependencies
-                                    }
-                                },
-                            )
-                        });
-                        if let Some(dependencies) = scoped {
-                            self.affected.record(epoch, dependencies);
-                        } else {
-                            self.wait_for_refresh(epoch);
-                        }
-                    }
-                    let _refresh = self.coordinator.begin(Phase::Refresh, correlation.clone());
-                    self.local_refresh.notify_one();
-                    self.remote_refresh.notify_one();
-                }
-            } else {
-                self.operation_counts.unconfirmed += 1;
-                let kind = match result.status {
-                    OperationResultStatus::Unconfirmed => {
-                        SynchronizationIssueKind::RecoveryRequired
-                    }
-                    OperationResultStatus::Skipped => SynchronizationIssueKind::PreconditionFailed,
-                    OperationResultStatus::Succeeded => SynchronizationIssueKind::RecoveryRequired,
-                    OperationResultStatus::Failed => SynchronizationIssueKind::OperationFailed,
-                };
-                let epoch = self
-                    .capture_epoch
-                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-                    + 1;
-                if file.observations.local_epoch.is_some()
-                    && file.observations.remote_epoch.is_some()
-                {
-                    self.wait_for_refresh(epoch);
-                }
-                self.local_refresh.notify_one();
-                self.remote_refresh.notify_one();
-                // Only a proven non-applied cancellation is an ordinary refresh wait.
-                // A staged or otherwise uncertain effect still requires recovery attention.
-                let invalidated = result.status == OperationResultStatus::Failed
-                    && result
-                        .error
-                        .as_ref()
-                        .is_some_and(|error| error.code == "ObservationInvalidated");
-                let kind = if invalidated {
-                    SynchronizationIssueKind::DeferredFor(SynchronizationWait::FreshObservations)
-                } else if public_operation.trash.is_some() {
-                    match kind {
-                        SynchronizationIssueKind::RecoveryRequired => {
-                            SynchronizationIssueKind::TrashRecoveryRequired
-                        }
-                        _ => SynchronizationIssueKind::TrashRefused,
-                    }
-                } else {
-                    kind
-                };
-                if invalidated {
-                    self.retries.resolved(&item);
-                }
-                if !invalidated
-                    && matches!(
-                        result.status,
-                        OperationResultStatus::Failed | OperationResultStatus::Skipped
-                    )
-                {
-                    self.retries.failed(
-                        &item,
-                        &file,
-                        result.error.as_ref().is_some_and(|error| error.retryable),
-                        std::time::Instant::now(),
-                    );
-                }
-                self.block(
-                    item.clone(),
-                    issue(
-                        kind,
-                        !matches!(
-                            kind,
-                            SynchronizationIssueKind::RecoveryRequired
-                                | SynchronizationIssueKind::TrashRecoveryRequired
-                        ) && result.error.as_ref().is_some_and(|error| error.retryable),
-                    ),
-                );
-            }
-            outcome.results.push(result);
-            if confirmed && !internal_registration {
-                self.publish_execution(
-                    SynchronizationActivity::Applying,
-                    &item,
-                    &public_operation,
-                    completed.len() as u64,
-                    total,
-                );
-            }
-            if !confirmed {
-                break;
-            }
-        }
-        self.operation_counts.abandoned_before_dispatch += total - dispatched;
-        if !*self.stop.borrow() {
-            self.settle();
-        } else {
-            self.coordinator.update(self, None);
-        }
+        let registered_remote = false;
+        let registered_local = false;
+        let resources = scheduler::Resources::for_plan(&file, &operations, &self.observations);
+        let remaining = operations.into_iter();
+        self.active_items.insert(item.clone());
+        self.queued.push_back(scheduler::ExecutionPlan {
+            input: file.clone(),
+            file,
+            item,
+            correlation,
+            outcome: ProcessingOutcome {
+                decision: outcome.decision,
+                results: Vec::new(),
+            },
+            total,
+            dispatched,
+            completed,
+            downloads_new_replica,
+            uploads_new_replica,
+            registered_remote,
+            registered_local,
+            remaining,
+            resources,
+            halted: false,
+        });
         outcome
     }
 }
