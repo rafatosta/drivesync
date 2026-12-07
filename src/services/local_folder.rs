@@ -10,6 +10,17 @@ const HOST_PATH: &str = "xattr::document-portal.host-path";
 fn is_portal(path: &Path) -> bool {
     path.starts_with(glib::user_runtime_dir().join("doc")) || path.starts_with("/run/flatpak/doc")
 }
+
+/// Rewrites only Flatpak's known runtime symlink to the sandbox's direct portal mount.
+fn flatpak_document_path(path: &Path, runtime: &Path) -> Option<PathBuf> {
+    let mount = Path::new("/run/flatpak/doc");
+    if path.starts_with(mount) {
+        return Some(path.to_path_buf());
+    }
+    path.strip_prefix(runtime.join("doc"))
+        .ok()
+        .map(|relative| mount.join(relative))
+}
 // GIO exposes xattr byte values using \xNN escaping, including literal backslashes.
 fn decode_path(value: &str) -> Option<PathBuf> {
     let mut bytes = Vec::new();
@@ -71,7 +82,10 @@ pub(crate) async fn operational_path(file: &gio::File) -> Result<PathBuf, glib::
             "A local file is required",
         )
     })?;
-    if is_portal(&path) || std::fs::metadata(&path).is_ok() {
+    if let Some(portal_path) = flatpak_document_path(&path, &glib::user_runtime_dir()) {
+        return Ok(portal_path);
+    }
+    if std::fs::metadata(&path).is_ok() {
         return Ok(path);
     }
     let mut roots = vec![
@@ -101,7 +115,8 @@ pub(crate) async fn operational_path(file: &gio::File) -> Result<PathBuf, glib::
                 if let Ok(relative) = path.strip_prefix(host) {
                     let resolved = candidate.join(relative);
                     if std::fs::metadata(&resolved).is_ok() {
-                        return Ok(resolved);
+                        return Ok(flatpak_document_path(&resolved, &glib::user_runtime_dir())
+                            .unwrap_or(resolved));
                     }
                 }
             }
@@ -129,6 +144,22 @@ pub(crate) async fn activation_path(file: &gio::File) -> Result<PathBuf, glib::E
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn runtime_document_symlink_uses_the_direct_flatpak_mount_path() {
+        let runtime = Path::new("/run/user/1001");
+        assert_eq!(
+            flatpak_document_path(Path::new("/run/user/1001/doc/ab12/folder"), runtime),
+            Some(PathBuf::from("/run/flatpak/doc/ab12/folder"))
+        );
+        assert_eq!(
+            flatpak_document_path(Path::new("/run/flatpak/doc/ab12/folder"), runtime),
+            Some(PathBuf::from("/run/flatpak/doc/ab12/folder"))
+        );
+        assert_eq!(
+            flatpak_document_path(Path::new("/home/user/folder"), runtime),
+            None
+        );
+    }
     #[test]
     fn host_path_decoding_preserves_bytes_and_rejects_invalid_paths() {
         use std::os::unix::ffi::OsStrExt;
