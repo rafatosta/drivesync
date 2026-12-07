@@ -61,10 +61,17 @@ pub(crate) fn equivalent(local: &LocalState, remote: &RemoteState) -> bool {
 /// Trash comparison for an already bound incarnation. Directory timestamps describe
 /// child-list changes, not file content. Callers must independently establish an empty,
 /// protected tree and recheck it before effects; all identity/location fields remain exact.
+/// A regular file restored from desktop trash can have a new ctime with the same
+/// incarnation, mtime and verified digest. That metadata change is not a content edit.
 pub(crate) fn trash_local_matches(current: &LocalState, previous: &LocalState) -> bool {
     let mut comparable = current.clone();
     if current.kind == Evidence::Known(FileKind::Directory) && current.kind == previous.kind {
         comparable.modified_at = previous.modified_at.clone();
+        comparable.changed_at = previous.changed_at.clone();
+    } else if current.kind == Evidence::Known(FileKind::Regular)
+        && current.kind == previous.kind
+        && matches!((&current.checksum, &previous.checksum), (Evidence::Known(a), Evidence::Known(b)) if a == b && crate::providers::supported_checksum(a) && !a.value.is_empty())
+    {
         comparable.changed_at = previous.changed_at.clone();
     }
     crate::conflicts::local_matches(&comparable, previous)

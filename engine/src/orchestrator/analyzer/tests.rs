@@ -990,6 +990,31 @@ fn remote_directory_does_not_require_binary_content_when_local_type_is_unknown()
 }
 
 #[test]
+fn remote_trash_after_local_restore_accepts_only_metadata_ctime_changes() {
+    let mut f = fixture();
+    f.baseline.projection = Some(crate::inventory::models::ProjectionKind::Native);
+    f.environment.trash_propagation_authorized = true;
+    f.environment.destination_local_parent = f.local.parent.clone();
+    f.environment.destination_remote_parent_id = Evidence::Known(RemoteId("parent-a".into()));
+    f.remote.state = FileState::Absent;
+    f.remote.trashed = Evidence::Known(true);
+    f.remote.version = Evidence::Known(9);
+    f.local.changed_at = Evidence::Known(timestamp(999));
+    let decision = analyze(&f);
+    assert_eq!(decision.status, DecisionStatus::Ready, "{decision:?}");
+    assert_eq!(decision.operations[0].action, OperationAction::RemoveLocal);
+    let mut changed = f.clone();
+    changed.local.checksum = checksum("edited");
+    assert!(analyze(&changed).operations.is_empty());
+    changed = f.clone();
+    changed.local.identity = Evidence::NotCollected;
+    assert!(analyze(&changed).operations.is_empty());
+    changed = f;
+    changed.local.modified_at = Evidence::Known(timestamp(1000));
+    assert!(analyze(&changed).operations.is_empty());
+}
+
+#[test]
 fn remote_trash_of_an_emptied_directory_uses_identity_and_current_tree_proof() {
     let mut f = fixture();
     f.baseline.projection = Some(crate::inventory::models::ProjectionKind::Native);
