@@ -15,7 +15,7 @@ pub(crate) use synchronization::restore_synchronization;
 /// replacing saved choices. Failure leaves any previously completed record intact.
 pub(crate) async fn save_checked(
     engine: &Engine,
-    mut value: Configuration,
+    value: Configuration,
 ) -> Result<Configuration, String> {
     let target = file(&value.account_id);
     save_checked_to(engine, value, &target, None).await
@@ -31,7 +31,7 @@ pub(crate) async fn save_checked_with_nickname(
 }
 async fn save_checked_to(
     engine: &Engine,
-    value: Configuration,
+    mut value: Configuration,
     target: &gio::File,
     nickname: Option<&str>,
 ) -> Result<Configuration, String> {

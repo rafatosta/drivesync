@@ -225,7 +225,7 @@ fn remote_url(id: &str) -> String {
 fn local_path(path: &str) -> String {
     let home = glib::home_dir();
     let Ok(rest) = std::path::Path::new(&path).strip_prefix(&home) else {
-        return path;
+        return path.to_owned();
     };
     if rest.as_os_str().is_empty() {
         "~".into()
