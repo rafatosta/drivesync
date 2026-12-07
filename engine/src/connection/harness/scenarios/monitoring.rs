@@ -8,6 +8,72 @@ use drive::Mutation;
 const QUIET_CYCLES: usize = 4;
 
 #[tokio::test]
+async fn configured_scope_propagates_remote_trash_after_restart_suite_regular() {
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::configured_scope_propagates_remote_trash_after_restart_suite_regular"
+        ),
+        async {
+            let mut h = Scenario::new("configured-trash")
+                .account(
+                    "a",
+                    Seed::new()
+                        .remote_file("remote.txt", b"remote recovery copy")
+                        .remote_file("kept.txt", b"kept"),
+                )
+                .launch(Mode::Configured)
+                .await;
+            h.converge("a").await;
+            h.restart_engine().await;
+            h.converge("a").await;
+            let remote_id = h.remote_id("a", "remote.txt");
+            h.remote("a").trash_marked(&remote_id);
+            h.converge("a").await;
+            assert!(!h.local("a").exists("remote.txt"));
+            assert!(h.in_local_trash("a", "remote.txt", b"remote recovery copy"));
+            assert_eq!(h.remote("a").read(&remote_id), b"remote recovery copy");
+            assert_eq!(h.local("a").read("kept.txt"), b"kept");
+            h.finish().await;
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn configured_scope_propagates_local_trash_after_restart_suite_regular() {
+    super::super::run_isolated_trash_test(
+        concat!(
+            module_path!(),
+            "::configured_scope_propagates_local_trash_after_restart_suite_regular"
+        ),
+        async {
+            let mut h = Scenario::new("configured-local-trash")
+                .account(
+                    "a",
+                    Seed::new()
+                        .local_file("local.txt", b"local recovery copy")
+                        .remote_file("kept.txt", b"kept"),
+                )
+                .launch(Mode::Configured)
+                .await;
+            h.converge("a").await;
+            let local_id = h.remote_id("a", "local.txt");
+            h.restart_engine().await;
+            h.converge("a").await;
+            h.local("a").trash("local.txt");
+            h.converge("a").await;
+            assert!(h.remote("a").is_trashed(&local_id));
+            assert!(h.in_local_trash("a", "local.txt", b"local recovery copy"));
+            assert_eq!(h.remote("a").read(&local_id), b"local recovery copy");
+            assert_eq!(h.local("a").read("kept.txt"), b"kept");
+            h.finish().await;
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn converged_state_stays_quiet_across_monitoring_cycles_suite_regular() {
     let h = Scenario::new("quiet")
         .account(

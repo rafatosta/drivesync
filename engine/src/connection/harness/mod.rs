@@ -46,6 +46,7 @@ const HEARTBEAT: Duration = Duration::from_millis(100);
 /// How a synchronization worker is started; mirrors the public lifecycle entry points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Mode {
+    Configured,
     OnDemand,
     OnDemandTrash,
     Plain,
@@ -737,6 +738,7 @@ impl Harness {
         self.trace.action(format!("start[{label}] {mode:?}"));
         let result = tokio::time::timeout_at(self.deadline, async {
             match mode {
+                Mode::Configured => self.engine.configure_synchronization(request).await,
                 Mode::Plain | Mode::OnDemand => self.engine.start_synchronization(request).await,
                 Mode::InitialAssociation => {
                     self.engine
@@ -865,6 +867,7 @@ impl Harness {
             request.on_demand = matches!(mode, Mode::OnDemand | Mode::OnDemandTrash);
             let result = tokio::time::timeout_at(self.deadline, async {
                 match mode {
+                    Mode::Configured => self.engine.configure_synchronization(request).await,
                     Mode::Plain | Mode::OnDemand => {
                         self.engine.start_synchronization(request).await
                     }

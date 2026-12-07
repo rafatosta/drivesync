@@ -175,12 +175,13 @@ impl Engine {
     }
 
     /// Applies saved roots independently of observers. A scope change drains the old worker
-    /// before the new scope can admit operations.
+    /// before the new scope can admit operations. Configuring the scope enables recoverable
+    /// trash propagation for confirmed replicas in both directions, including after restoration.
     pub async fn configure_synchronization(
         &self,
         request: StartSynchronizationRequest,
     ) -> EngineResult<SynchronizationStatus> {
-        self.start_scope(request, false, false, true).await
+        self.start_scope(request, false, true, true).await
     }
 
     /// Observes one account without configuring or starting a worker.
@@ -209,7 +210,7 @@ impl Engine {
     }
 
     /// Explicitly enables recoverable trash propagation for this worker session only.
-    /// Normal startup and initial-association startup leave this policy disabled.
+    /// Low-level startup and initial-association startup leave this policy disabled.
     pub async fn start_synchronization_with_trash_propagation(
         &self,
         request: StartSynchronizationRequest,
