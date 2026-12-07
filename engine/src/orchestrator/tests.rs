@@ -134,6 +134,10 @@ impl Operator for MockOperator {
 fn config() -> OrchestratorConfig {
     let f = fixture();
     OrchestratorConfig {
+        preferences: crate::SynchronizationPreferences {
+            confirm_deletions: false,
+            ..Default::default()
+        },
         expected_root_identity: None,
         trash_propagation_authorized: false,
         initial_association_authorized: false,
@@ -169,6 +173,7 @@ pub(super) fn direct(operator: Box<dyn Operator>) -> (Orchestrator, watch::Sende
     let (stop, rx) = watch::channel(false);
     (
         Orchestrator {
+            consent: Default::default(),
             on_demand: Arc::new(std::sync::atomic::AtomicBool::new(config.roots.on_demand)),
             initial_sync: super::initial_sync::InitialSync::default(),
             observations: Arc::default(),

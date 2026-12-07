@@ -4,3 +4,6 @@
 mod contracts;
 pub use contracts::*;
 pub mod sync_view;
+
+mod preferences;
+pub use preferences::*;

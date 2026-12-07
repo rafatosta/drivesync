@@ -6,6 +6,7 @@ pub(in crate::ui::setup) struct ReviewPage {
     root: gtk::Box,
     summary: Summary,
     finish: gtk::Button,
+    preferences: gtk::Label,
 }
 impl ReviewPage {
     pub(crate) fn new() -> Self {
@@ -38,7 +39,14 @@ impl ReviewPage {
         root.append(header.widget());
         let summary = Summary::new();
         root.append(summary.widget());
-        root.append(&gtk::Label::builder().label(gettext("Your account and folder choices will be saved. You can change them later in Preferences.")).wrap(true).build());
+        let preferences = gtk::Label::builder()
+            .wrap(true)
+            .selectable(true)
+            .justify(gtk::Justification::Center)
+            .css_classes(["dim-label"])
+            .build();
+        preferences.set_widget_name("setup-review-preferences");
+        root.append(&preferences);
         let start = gtk::Button::builder()
             .label(gettext("Finish setup"))
             .sensitive(false)
@@ -50,6 +58,7 @@ impl ReviewPage {
             root,
             summary,
             finish: start,
+            preferences,
         }
     }
     pub(crate) fn on_finish(&self, callback: impl Fn() + 'static) {
@@ -65,8 +74,26 @@ impl ReviewPage {
         local: &str,
         remote: &str,
         enabled: bool,
+        choices: (bool, drivesync_engine::SynchronizationPreferences),
     ) {
+        let (on_demand, policy) = choices;
         self.summary.set_details(provider, account, local, remote);
         self.finish.set_sensitive(enabled);
+        let direction = gettext(match policy.direction {
+            drivesync_engine::SynchronizationDirection::Bidirectional => "Bidirectional",
+            drivesync_engine::SynchronizationDirection::DownloadOnly => "Download only",
+            drivesync_engine::SynchronizationDirection::UploadOnly => "Upload only",
+        });
+        let enabled = |value| gettext(if value { "On" } else { "Off" });
+        self.preferences.set_label(&format!(
+            "{} · {}: {}\n{}: {} · {}: {}",
+            direction,
+            gettext("On-demand files"),
+            enabled(on_demand),
+            gettext("Propagate deletions"),
+            enabled(policy.propagate_deletions),
+            gettext("Confirm deletions"),
+            enabled(policy.confirm_deletions)
+        ));
     }
 }

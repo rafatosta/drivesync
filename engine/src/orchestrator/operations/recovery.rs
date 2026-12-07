@@ -365,6 +365,14 @@ impl PersistingOperator {
             {
                 RecoveryAssessment::unknown(RecoveryIssue::ScopeMismatch)
             }
+            Some(record)
+                if !super::super::preferences::allowed(
+                    self.config.preferences,
+                    record.command.action,
+                ) =>
+            {
+                RecoveryAssessment::unknown(RecoveryIssue::ScopeMismatch)
+            }
             Some(record) => match self.validate_recovery(record) {
                 Err(issue) => RecoveryAssessment::unknown(issue),
                 Ok(()) if pending.state == OperationState::Pending => RecoveryAssessment {
@@ -380,7 +388,8 @@ impl PersistingOperator {
                 }
             },
         };
-        if pending.action == OperationAction::MigrateNativeReference
+        if super::super::preferences::allowed(self.config.preferences, pending.action)
+            && pending.action == OperationAction::MigrateNativeReference
             && (assessment.outcome == ExecutionEffect::Applied
                 || assessment.issue == Some(RecoveryIssue::MigrationIncomplete))
         {
@@ -422,6 +431,7 @@ impl PersistingOperator {
         );
         let metadata_resume = assessment.issue == Some(RecoveryIssue::ConditionalWritePending);
         if (upload_resume || metadata_resume)
+            && super::super::preferences::allowed(self.config.preferences, pending.action)
             && (pending.state == OperationState::Running
                 || (pending.state == OperationState::AppliedUnconfirmed
                     && !pending

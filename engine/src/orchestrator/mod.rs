@@ -32,6 +32,7 @@ use consolidation::{Consolidator, Coordinator, OperationCounts, Phase, Plan, Sna
 
 mod models;
 mod operations;
+mod preferences;
 pub(crate) use operations::{
     activity as operation_activity, models::OperationResultStatus as DispatchStatus,
     native_reference_url,
@@ -90,6 +91,7 @@ struct Restored {
 
 /// Producer handle to a bounded per-account File queue. It exposes no Analyzer or Operator.
 pub(crate) struct OrchestratorHandle {
+    pub(crate) consent: Arc<preferences::Consent>,
     on_demand: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) admission: Arc<tokio::sync::Mutex<()>>,
     pub(crate) effects: Arc<RwLock<()>>,
@@ -172,6 +174,14 @@ impl OrchestratorHandle {
             .send(Command::RoundCompleted(round))
             .await
             .map_err(|_| SynchronizationErrorKind::Stopped)
+    }
+    pub(crate) fn answer_deletions(&self, ids: &[String], allow: bool) -> bool {
+        if self.is_finished() || !self.consent.answer(ids, allow) {
+            return false;
+        }
+        self.local_refresh.notify_one();
+        self.remote_refresh.notify_one();
+        true
     }
     pub(crate) fn config(&self) -> &OrchestratorConfig {
         &self.config
@@ -326,6 +336,7 @@ pub(crate) fn open(
     };
     let operator = operations::DefaultOperatorFactory::new(accounts, inventory, client)
         .create(OperatorConfig {
+            preferences: config.preferences,
             expected_root_identity: config.expected_root_identity.clone(),
             trash_propagation_authorized: config.trash_propagation_authorized,
             initial_association_authorized: config.initial_association_authorized,
@@ -419,7 +430,9 @@ fn start_guarded(
     let admission = Arc::new(tokio::sync::Mutex::new(()));
     let effects = Arc::new(RwLock::new(()));
     let on_demand = Arc::new(std::sync::atomic::AtomicBool::new(config.roots.on_demand));
+    let consent = Arc::new(preferences::Consent::default());
     let mut worker = Orchestrator {
+        consent: consent.clone(),
         on_demand: on_demand.clone(),
         initial_sync: restored.initial_sync,
         observations: observations.clone(),
@@ -477,6 +490,7 @@ fn start_guarded(
         finished,
     ));
     OrchestratorHandle {
+        consent,
         effects,
         on_demand,
         admission,
@@ -511,6 +525,7 @@ enum Command {
     RoundCompleted(pending::CompletedRound),
 }
 struct Orchestrator {
+    consent: Arc<preferences::Consent>,
     on_demand: Arc<std::sync::atomic::AtomicBool>,
     observations: Arc<observations::Observations>,
     initial_sync: initial_sync::InitialSync,
@@ -1264,6 +1279,7 @@ impl Orchestrator {
         mut file: File,
         correlation: Option<CorrelationReference>,
     ) -> ProcessingOutcome {
+        self.consent.observe(&file);
         let _sample = crate::performance::Sample::begin("process");
         let item = SynchronizationItem {
             item_id: file.identity.item_id.clone(),
@@ -1441,6 +1457,15 @@ impl Orchestrator {
             });
         }
         outcome.decision = decision.status;
+        if !self.config.preferences.propagate_deletions && preferences::preserves_deletion(&file) {
+            self.blockers
+                .retain(|_, (blocked, _)| !same_item(blocked, &item));
+            self.pending
+                .retain(|_, pending| !same_item(&pending.item, &item));
+            outcome.decision = DecisionStatus::NoOp;
+            self.settle();
+            return outcome;
+        }
         if decision.status == DecisionStatus::NoOp {
             self.retries.resolved(&item);
         }
@@ -1588,6 +1613,42 @@ impl Orchestrator {
             || decision.operations.is_empty()
         {
             self.block(item, issue(SynchronizationIssueKind::InvalidInput, false));
+            self.settle();
+            return outcome;
+        }
+        let policy = self.config.preferences;
+        if decision
+            .operations
+            .iter()
+            .any(|op| !preferences::allowed(policy, op.action))
+        {
+            self.blockers
+                .retain(|_, (blocked, _)| !same_item(blocked, &item));
+            self.pending
+                .retain(|_, pending| !same_item(&pending.item, &item));
+            outcome.decision = DecisionStatus::NoOp;
+            self.settle();
+            return outcome;
+        }
+        if policy.confirm_deletions
+            && decision.operations.iter().any(|op| {
+                matches!(
+                    op.action,
+                    OperationAction::TrashRemote | OperationAction::RemoveLocal
+                ) && !self.consent.permits(&file, op.action)
+            })
+        {
+            self.block(
+                item,
+                issue(
+                    if self.consent.declined(&file) {
+                        SynchronizationIssueKind::DeletionDeclined
+                    } else {
+                        SynchronizationIssueKind::DeletionConfirmation
+                    },
+                    false,
+                ),
+            );
             self.settle();
             return outcome;
         }

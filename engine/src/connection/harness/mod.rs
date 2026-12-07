@@ -47,6 +47,7 @@ const HEARTBEAT: Duration = Duration::from_millis(100);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Mode {
     Configured,
+    Policy(crate::SynchronizationPreferences),
     OnDemand,
     OnDemandTrash,
     Plain,
@@ -738,6 +739,11 @@ impl Harness {
         self.trace.action(format!("start[{label}] {mode:?}"));
         let result = tokio::time::timeout_at(self.deadline, async {
             match mode {
+                Mode::Policy(policy) => {
+                    self.engine
+                        .configure_synchronization_with_preferences(request, policy)
+                        .await
+                }
                 Mode::Configured => self.engine.configure_synchronization(request).await,
                 Mode::Plain | Mode::OnDemand => self.engine.start_synchronization(request).await,
                 Mode::InitialAssociation => {
@@ -867,6 +873,11 @@ impl Harness {
             request.on_demand = matches!(mode, Mode::OnDemand | Mode::OnDemandTrash);
             let result = tokio::time::timeout_at(self.deadline, async {
                 match mode {
+                    Mode::Policy(policy) => {
+                        self.engine
+                            .configure_synchronization_with_preferences(request, policy)
+                            .await
+                    }
                     Mode::Configured => self.engine.configure_synchronization(request).await,
                     Mode::Plain | Mode::OnDemand => {
                         self.engine.start_synchronization(request).await

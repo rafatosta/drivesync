@@ -1,7 +1,9 @@
 //! Pages compose setup components and expose semantic interaction events.
 mod connection;
 mod folders;
+mod preferences;
 mod provider;
+pub(super) use preferences::PreferencesPage;
 mod review;
 use adw::{gtk, prelude::*};
 pub(super) use connection::ConnectionPage;

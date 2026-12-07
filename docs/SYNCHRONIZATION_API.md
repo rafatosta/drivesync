@@ -51,3 +51,9 @@ worker. Transfer integrity, staging, retained prior representations, confirmatio
 and recovery use Operations and Inventory. The returned path identifies conventional
 content, which continues through normal bidirectional reconciliation. Cancellation of
 a caller does not cancel a durable admitted operation while the Engine remains alive.
+
+## Account preferences and deletion review
+
+Configured account scopes use safe synchronization preferences by default: bidirectional synchronization, recoverable deletion propagation and per-deletion confirmation. Consumers can configure an explicit account policy and review pending deletion requests through the public Engine API. Opaque review IDs belong to the active account scope and current evidence; a response containing an expired ID grants no permission. Headless consumers that do not answer leave deletion effects pending.
+
+Audits expose the selected preferences and count records deliberately ignored by policy separately from converged records. One-way completion does not assert that destination-only files were copied back to the source. Low-level automatic startup entry points remain available for explicit consumers and isolated executor scenarios.

@@ -10,6 +10,7 @@ use std::rc::Rc;
 
 pub(super) enum Event {
     Provider(ProviderId, bool),
+    Preferences(bool, drivesync_engine::SynchronizationPreferences),
     Back,
     Continue,
     Finish,
@@ -35,6 +36,7 @@ pub(super) struct SetupDialog {
     connection: ConnectionPage,
     folders: FolderSelectionPage,
     review: ReviewPage,
+    preferences: PreferencesPage,
 }
 impl SetupDialog {
     pub(crate) fn new(window: &gtk::Window, providers: &[RegisteredProvider]) -> Self {
@@ -77,6 +79,10 @@ impl SetupDialog {
         let connection = ConnectionPage::new();
         let folders = FolderSelectionPage::new();
         let review = ReviewPage::new();
+        let preferences = PreferencesPage::new();
+        let preferences_scroll = crate::ui::scroll(preferences.widget(), 680);
+        preferences_scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
+        stack.add_named(&preferences_scroll, Some("preferences"));
         stack.add_named(provider.widget(), Some("provider"));
         let connection_scroll = crate::ui::scroll(connection.widget(), 680);
         connection_scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
@@ -131,6 +137,7 @@ impl SetupDialog {
             connection,
             folders,
             review,
+            preferences,
         }
     }
     pub(crate) fn widget(&self) -> &adw::ToolbarView {
@@ -147,6 +154,9 @@ impl SetupDialog {
         let cb = callback.clone();
         self.folders
             .on_nickname(move |text| cb(Event::Nickname(text)));
+        let cb = callback.clone();
+        self.preferences
+            .on_changed(move |on_demand, policy| cb(Event::Preferences(on_demand, policy)));
         let cb = callback.clone();
         self.review.on_finish(move || cb(Event::Finish));
         let cb = callback.clone();
@@ -219,12 +229,15 @@ impl SetupDialog {
         } else {
             format!("{nickname} · {}", account.unwrap_or(""))
         };
+        self.preferences
+            .update(state.on_demand, state.preferences, !state.busy);
         self.review.update(
             provider,
             &review_account,
             path.as_deref().unwrap_or(""),
             remote.as_deref().unwrap_or(""),
             state.can_finish(),
+            (state.on_demand, state.preferences),
         );
     }
     pub(crate) fn copy_authorization_url(&self, url: &str) {

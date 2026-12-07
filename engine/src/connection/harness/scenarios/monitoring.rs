@@ -22,7 +22,10 @@ async fn configured_scope_propagates_remote_trash_after_restart_suite_regular() 
                         .remote_file("remote.txt", b"remote recovery copy")
                         .remote_file("kept.txt", b"kept"),
                 )
-                .launch(Mode::Configured)
+                .launch(Mode::Policy(crate::SynchronizationPreferences {
+                    confirm_deletions: false,
+                    ..Default::default()
+                }))
                 .await;
             h.converge("a").await;
             h.restart_engine().await;
@@ -55,7 +58,10 @@ async fn configured_scope_propagates_local_trash_after_restart_suite_regular() {
                         .local_file("local.txt", b"local recovery copy")
                         .remote_file("kept.txt", b"kept"),
                 )
-                .launch(Mode::Configured)
+                .launch(Mode::Policy(crate::SynchronizationPreferences {
+                    confirm_deletions: false,
+                    ..Default::default()
+                }))
                 .await;
             h.converge("a").await;
             let local_id = h.remote_id("a", "local.txt");

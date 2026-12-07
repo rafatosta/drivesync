@@ -1,5 +1,6 @@
 //! Application account connection lifecycle, independent of GTK.
 mod conflicts;
+mod deletions;
 mod items;
 mod models;
 mod native_references;
@@ -292,3 +293,6 @@ mod live_on_demand_tests;
 
 #[cfg(test)]
 mod benchmarks;
+
+#[cfg(test)]
+mod live_preferences_tests;

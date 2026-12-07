@@ -2517,3 +2517,98 @@ msgstr "Não foi possível abrir o arquivo"
 
 msgid "Recent synchronization failure: {name}"
 msgstr "Erro recente de sincronização: {name}"
+
+msgid "Bidirectional"
+msgstr "Bidirecional"
+
+msgid "Download only"
+msgstr "Apenas download"
+
+msgid "Upload only"
+msgstr "Apenas upload"
+
+msgid "Synchronization direction"
+msgstr "Direção da sincronização"
+
+msgid "Propagate deletions"
+msgstr "Propagar exclusões"
+
+msgid "Apply deletions to the other side, following the selected direction."
+msgstr "Aplicar exclusões no outro lado, seguindo a direção escolhida."
+
+msgid "Confirm deletions"
+msgstr "Confirmar exclusões"
+
+msgid "Ask Yes or No before moving files to the trash on the other side."
+msgstr "Perguntar Sim ou Não antes de mover arquivos para a lixeira no outro lado."
+
+msgid "Always use the trash"
+msgstr "Usar sempre a lixeira"
+
+msgid "Files are never permanently deleted. If recoverable trash is unavailable, the operation is blocked."
+msgstr "Os arquivos nunca são excluídos permanentemente. Se não houver uma lixeira recuperável disponível, a operação será bloqueada."
+
+msgid "Account preferences"
+msgstr "Preferências da conta"
+
+msgid "Choose how this account synchronizes. You can change these options later in Preferences."
+msgstr "Escolha como esta conta será sincronizada. Você poderá alterar estas opções depois em Preferências."
+
+msgid "1 of 5 · Choose provider"
+msgstr "1 de 5 · Escolher provedor"
+
+msgid "2 of 5 · Connect account"
+msgstr "2 de 5 · Conectar conta"
+
+msgid "3 of 5 · Choose folders"
+msgstr "3 de 5 · Escolher pastas"
+
+msgid "4 of 5 · Account preferences"
+msgstr "4 de 5 · Preferências da conta"
+
+msgid "5 of 5 · Review configuration"
+msgstr "5 de 5 · Revisar configuração"
+
+msgid "A deletion is waiting for your Yes or No confirmation."
+msgstr "Uma exclusão aguarda sua confirmação de Sim ou Não."
+
+msgid "The destination file was kept because you declined this deletion."
+msgstr "O arquivo no destino foi mantido porque você recusou esta exclusão."
+
+msgid "Files are waiting for your confirmation. No deletion will be propagated without your answer."
+msgstr "Há arquivos aguardando sua confirmação. Nenhuma exclusão será propagada sem sua resposta."
+
+msgid "Move these files to the computer’s trash?"
+msgstr "Mover estes arquivos para a lixeira do computador?"
+
+msgid "Move these files to the Google Drive trash?"
+msgstr "Mover estes arquivos para a lixeira do Google Drive?"
+
+msgid "Choose Yes to propagate these deletions. Choose No to keep the destination files."
+msgstr "Escolha Sim para propagar estas exclusões. Escolha Não para manter os arquivos no destino."
+
+msgid "The deletion list changed"
+msgstr "A lista de exclusões mudou"
+
+msgid "No new permission was granted. Review the current files again."
+msgstr "Nenhuma nova permissão foi concedida. Revise os arquivos atuais novamente."
+
+msgid "On"
+msgstr "Ativado"
+
+msgid "Off"
+msgstr "Desativado"
+
+msgid "Review"
+msgstr "Revisar"
+
+msgid "Yes"
+msgstr "Sim"
+
+msgid "No"
+msgstr "Não"
+
+msgid "{} file"
+msgid_plural "{} files"
+msgstr[0] "{} arquivo"
+msgstr[1] "{} arquivos"

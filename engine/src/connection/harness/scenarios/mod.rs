@@ -147,3 +147,5 @@ async fn locked_inventory_is_unavailable_until_a_real_snapshot_can_be_read_suite
         .any(|finding| finding.contains("Inventory observation unavailable")));
     h.finish().await;
 }
+
+mod preferences;

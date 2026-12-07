@@ -14,7 +14,8 @@ impl Controller {
         let value = {
             let state = self.state.borrow();
             crate::services::configuration::Configuration {
-                on_demand: false,
+                on_demand: state.on_demand,
+                preferences: state.preferences,
                 account_id: state.account.as_ref().unwrap().id.clone(),
                 local_uri: state.draft.local_uri.clone().unwrap(),
                 local_display_path: setup::display_path(state.draft.local_uri.as_deref().unwrap()),

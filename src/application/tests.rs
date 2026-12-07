@@ -151,6 +151,7 @@ fn account_only_layout_and_initial_name_editor() {
         .unwrap()
         .is_sensitive());
     capture(&window, &preferences, "preferences");
+    super::deletions::exercise(window.upcast_ref(), capture_dialog);
     crate::ui::setup::tests::exercise(&window, &account, capture_dialog);
     window.destroy();
 }

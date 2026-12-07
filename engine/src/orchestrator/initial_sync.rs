@@ -129,6 +129,7 @@ impl InitialSync {
                         SynchronizationIssueKind::RecoveryRequired
                             | SynchronizationIssueKind::TrashRecoveryRequired
                             | SynchronizationIssueKind::Unsupported(_)
+                            | SynchronizationIssueKind::DeletionConfirmation
                             | SynchronizationIssueKind::AdoptionRequired
                             | SynchronizationIssueKind::TrashRefused
                     ))

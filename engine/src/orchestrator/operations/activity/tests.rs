@@ -7,6 +7,10 @@ use std::future::pending;
 
 fn config(account: &str, root: &str) -> OperatorConfig {
     OperatorConfig {
+        preferences: crate::SynchronizationPreferences {
+            confirm_deletions: false,
+            ..Default::default()
+        },
         account_id: AccountId(account.into()),
         sync_root_id: SyncRootId(root.into()),
         provider_id: ProviderId("google".into()),
@@ -424,6 +428,10 @@ async fn public_actions_follow_receipts_and_explicit_parents_across_modules() {
         root: config.sync_root_id.clone(),
     };
     let coordinator = c::Coordinator::new(&OrchestratorConfig {
+        preferences: crate::SynchronizationPreferences {
+            confirm_deletions: false,
+            ..Default::default()
+        },
         provider_id: config.provider_id.clone(),
         sync_root_id: scope.root.clone(),
         roots: StartSynchronizationRequest {

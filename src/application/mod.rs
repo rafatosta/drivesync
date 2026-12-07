@@ -3,6 +3,7 @@ pub(crate) mod accounts;
 mod activation;
 mod background;
 mod context;
+mod deletions;
 mod diagnostics;
 mod lifecycle;
 pub(crate) mod navigation;

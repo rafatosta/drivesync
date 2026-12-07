@@ -45,7 +45,7 @@ pub(super) async fn apply_synchronization(engine: &Engine, config: &Configuratio
     // The saved URI resolves to the sandbox-visible document-portal path when applicable.
     if let Some(request) = request(config) {
         if engine
-            .configure_synchronization(request.clone())
+            .configure_synchronization_with_preferences(request.clone(), config.preferences)
             .await
             .is_ok()
         {
@@ -77,7 +77,7 @@ fn retry_restoration(engine: Engine, account_id: drivesync_engine::AccountId) {
             let _ = super::write(&super::storage::file(&account_id), &config).await;
             if let Some(request) = request(&config) {
                 if engine
-                    .configure_synchronization(request.clone())
+                    .configure_synchronization_with_preferences(request.clone(), config.preferences)
                     .await
                     .is_ok()
                 {

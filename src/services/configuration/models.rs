@@ -3,6 +3,7 @@ use drivesync_engine::AccountId;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Configuration {
     pub on_demand: bool,
+    pub preferences: drivesync_engine::SynchronizationPreferences,
     pub account_id: AccountId,
     /// URI whose path is accessible to the Engine inside the sandbox.
     pub local_uri: String,

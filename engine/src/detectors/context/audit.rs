@@ -13,7 +13,12 @@ impl Context {
         epoch: u64,
         expected: &LocalIdentity,
     ) -> Result<SynchronizationAudit, ContextError> {
-        self.audit_with(epoch, expected, Trace::default())
+        self.audit_with(
+            epoch,
+            expected,
+            Trace::default(),
+            crate::SynchronizationPreferences::default(),
+        )
     }
 
     pub(in crate::detectors) fn audit_observed(
@@ -21,8 +26,9 @@ impl Context {
         epoch: u64,
         expected: &LocalIdentity,
         activity: &ActivityGuard,
+        preferences: crate::SynchronizationPreferences,
     ) -> Result<SynchronizationAudit, ContextError> {
-        self.audit_with(epoch, expected, Trace::new(activity))
+        self.audit_with(epoch, expected, Trace::new(activity), preferences)
     }
 
     fn audit_with(
@@ -30,6 +36,7 @@ impl Context {
         epoch: u64,
         expected: &LocalIdentity,
         trace: Trace<'_>,
+        preferences: crate::SynchronizationPreferences,
     ) -> Result<SynchronizationAudit, ContextError> {
         let _round = trace
             .wait(Resource::Context, || self.rounds.lock())
@@ -76,6 +83,8 @@ impl Context {
             remote_entries: remote.len(),
             inventory_items: snapshots.len(),
             converged_items: 0,
+            ignored_items: 0,
+            preferences,
             unconfirmed_operations: 0,
             unresolved_conflicts: 0,
         };
@@ -103,6 +112,31 @@ impl Context {
                     .is_some_and(|c| !c.resolved),
             );
             if snapshot.baseline.state != BaselineState::Synced {
+                let destination_only = match preferences.direction {
+                    crate::SynchronizationDirection::DownloadOnly => snapshot
+                        .identity
+                        .remote_id
+                        .as_ref()
+                        .is_none_or(|id| !remote.contains_key(id)),
+                    crate::SynchronizationDirection::UploadOnly => snapshot
+                        .local_path
+                        .as_ref()
+                        .is_none_or(|path| !local.contains_key(path)),
+                    crate::SynchronizationDirection::Bidirectional => false,
+                };
+                if destination_only {
+                    audit.ignored_items += 1;
+                    if let Some(path) = &snapshot.local_path {
+                        if local.contains_key(path) {
+                            owned_local.insert(path.clone());
+                        }
+                    }
+                    if let Some(id) = &snapshot.identity.remote_id {
+                        if remote.contains_key(id) {
+                            owned_remote.insert(id.clone());
+                        }
+                    }
+                }
                 continue;
             }
             let (Some(old_local), Some(old_remote), Some(id)) = (
@@ -140,10 +174,23 @@ impl Context {
                 &remote_expected,
                 &current_remote,
             ) && matches!((&current_remote.version,&old_remote.version),(Evidence::Known(now),Evidence::Known(before)) if !crate::providers::revision_order(*now,*before).is_lt() && crate::providers::valid_revision(*before));
-            if local_matches && remote_matches {
-                audit.converged_items += 1;
+            let ignored = match preferences.direction {
+                crate::SynchronizationDirection::DownloadOnly => remote_matches && !local_matches,
+                crate::SynchronizationDirection::UploadOnly => local_matches && !remote_matches,
+                crate::SynchronizationDirection::Bidirectional => false,
+            } || (!preferences.propagate_deletions
+                && ((local_matches
+                    && current_remote.state == FileState::Absent
+                    && current_remote.trashed == Evidence::Known(true))
+                    || (remote_matches && !local.contains_key(path))));
+            if (local_matches && remote_matches) || ignored {
+                if ignored {
+                    audit.ignored_items += 1;
+                } else {
+                    audit.converged_items += 1;
+                }
                 owned_remote.insert(id.clone());
-                if old_local.state == FileState::Present {
+                if local.contains_key(path) {
                     owned_local.insert(path.clone());
                 }
             }
@@ -155,18 +202,19 @@ impl Context {
             && remote.values().inspect(|_| checking.advance()).all(|r| matches!((&r.name,&r.mime_type),(Evidence::Known(n),Evidence::Known(m)) if crate::projections::local_name(n,m).is_some()&&match crate::providers::kind(m) {crate::providers::RemoteKind::Binary=>snapshots.iter().any(|s|s.identity.remote_id==r.remote_id && s.baseline.projection==Some(crate::inventory::models::ProjectionKind::RemoteOnlyShortcut))||(digest_valid(&r.checksum)&&matches!(r.size,Evidence::Known(_))),crate::providers::RemoteKind::Directory|crate::providers::RemoteKind::Workspace=>true,_=>false}));
         checking.finish();
         // Every observed item must have exactly one proven replica owner; names never supply identity.
-        let local_owned =
-            owned_local.len() == local.len() && local.keys().all(|p| owned_local.contains(p));
-        let remote_owned = owned_remote.len() == remote.len()
-            && remote.iter().all(|(id, r)| {
-                owned_remote.contains(id)
-                    && matches!(r.state, FileState::Present | FileState::Absent)
-            });
+        let local_owned = preferences.direction == crate::SynchronizationDirection::DownloadOnly
+            || (owned_local.len() == local.len() && local.keys().all(|p| owned_local.contains(p)));
+        let remote_owned = preferences.direction == crate::SynchronizationDirection::UploadOnly
+            || (owned_remote.len() == remote.len()
+                && remote.iter().all(|(id, r)| {
+                    owned_remote.contains(id)
+                        && matches!(r.state, FileState::Present | FileState::Absent)
+                }));
         audit.initial_complete = representable
             && coverage
             && local_owned
             && remote_owned
-            && audit.converged_items == audit.inventory_items
+            && audit.converged_items + audit.ignored_items == audit.inventory_items
             && audit.unconfirmed_operations == 0
             && audit.unresolved_conflicts == 0;
         Ok(audit)

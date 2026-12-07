@@ -95,6 +95,8 @@ pub enum SynchronizationIssueKind {
     DeferredFor(SynchronizationWait),
     Conflict,
     AdoptionRequired,
+    DeletionConfirmation,
+    DeletionDeclined,
     Unsupported(Option<SynchronizationProjectionIssue>),
     InvalidInput,
     OperationFailed,
@@ -365,6 +367,9 @@ pub struct SynchronizationAudit {
     pub remote_entries: usize,
     pub inventory_items: usize,
     pub converged_items: usize,
+    /// Records deliberately preserved by the selected one-way or deletion policy.
+    pub ignored_items: usize,
+    pub preferences: crate::SynchronizationPreferences,
     pub unconfirmed_operations: usize,
     pub unresolved_conflicts: usize,
 }

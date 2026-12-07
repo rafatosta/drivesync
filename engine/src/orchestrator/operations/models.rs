@@ -11,6 +11,7 @@ pub(crate) use crate::models::{ExecutionEffect, Operation, OperationPrecondition
 /// Fixed account and root boundaries for an executor.
 #[derive(Debug, Clone)]
 pub(crate) struct OperatorConfig {
+    pub preferences: crate::SynchronizationPreferences,
     /// Explicit initial-association authorization for this session only.
     pub initial_association_authorized: bool,
     /// Production admission always pins an identity; synthetic test executors may omit it.

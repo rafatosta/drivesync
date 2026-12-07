@@ -39,6 +39,8 @@ fn sample(id: &str) -> AccountView {
             checked: Instant::now(),
             complete: true,
             coverage_complete: true,
+            ignored_items: 0,
+            preferences: Default::default(),
             converged_items: 0,
             inventory_items: 0,
             unresolved_conflicts: 0,

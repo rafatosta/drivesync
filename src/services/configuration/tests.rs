@@ -6,6 +6,7 @@ use gio::prelude::*;
 fn fixture() -> Configuration {
     Configuration {
         on_demand: false,
+        preferences: Default::default(),
         account_id: AccountId("fixture/account".into()),
         local_uri: "file:///tmp/with%20spaces".into(),
         local_display_path: "/tmp/with spaces".into(),
@@ -174,4 +175,57 @@ fn new_and_restored_scopes_use_the_internal_effect_limit() {
         );
         assert_eq!(request.remote_root_id.0, config.remote_id);
     }
+}
+
+#[test]
+fn account_policy_round_trips_atomically_and_invalid_values_are_rejected() {
+    use drivesync_engine::{
+        SynchronizationDirection as Direction, SynchronizationPreferences as Policy,
+    };
+    let mut value = fixture();
+    assert_eq!(value.preferences, Policy::default());
+    for direction in [
+        Direction::Bidirectional,
+        Direction::DownloadOnly,
+        Direction::UploadOnly,
+    ] {
+        value.preferences = Policy {
+            direction,
+            propagate_deletions: false,
+            confirm_deletions: false,
+        };
+        value.on_demand = true;
+        assert_eq!(
+            Configuration::decode(&value.account_id, &value.encode()).unwrap(),
+            value
+        );
+    }
+    assert!(Configuration::decode(
+        &value.account_id,
+        &value
+            .encode()
+            .replace("direction=upload", "direction=invalid")
+    )
+    .is_err());
+    assert!(Configuration::decode(
+        &value.account_id,
+        &value
+            .encode()
+            .replace("confirm-deletions=false", "confirm-deletions=invalid")
+    )
+    .is_err());
+}
+
+#[test]
+fn missing_optional_policy_uses_safe_defaults_without_changing_roots() {
+    let value = fixture();
+    let text = value.encode();
+    let existing = text.split("[Synchronization]").next().unwrap();
+    let decoded = Configuration::decode(&value.account_id, existing).unwrap();
+    assert_eq!(decoded.local_uri, value.local_uri);
+    assert_eq!(decoded.remote_id, value.remote_id);
+    assert_eq!(
+        decoded.preferences,
+        drivesync_engine::SynchronizationPreferences::default()
+    );
 }

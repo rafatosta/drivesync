@@ -50,6 +50,7 @@ pub(crate) fn run() -> adw::gtk::glib::ExitCode {
         ));
         let window = crate::ui::dashboard::window::build(app, &toasts);
         super::diagnostics::install(app, &window, &context);
+        super::deletions::install(app, window.upcast_ref(), &context);
         let shutdown_context = context.clone();
         app.connect_shutdown(move |_| {
             if let (Some(engine), Some(id)) = (

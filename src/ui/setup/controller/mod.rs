@@ -181,6 +181,11 @@ impl Controller {
                     self.state.borrow_mut().select_provider(provider.clone());
                 }
             }
+            Event::Preferences(on_demand, preferences) => {
+                let mut state = self.state.borrow_mut();
+                state.on_demand = on_demand;
+                state.preferences = preferences;
+            }
             Event::Nickname(text) => self.state.borrow_mut().account_nickname = text,
             Event::Back => self.state.borrow_mut().back(),
             Event::Continue => {
@@ -191,7 +196,8 @@ impl Controller {
                 match step {
                     Step::Provider => self.state.borrow_mut().step = Step::Connection,
                     Step::Connection => self.state.borrow_mut().step = Step::Folders,
-                    Step::Folders => {
+                    Step::Folders => self.state.borrow_mut().step = Step::Preferences,
+                    Step::Preferences => {
                         self.review();
                         return;
                     }

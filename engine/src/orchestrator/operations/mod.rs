@@ -451,6 +451,9 @@ impl PersistingOperator {
         context: Option<&ActivityContext>,
     ) -> Result<(), OperatorError> {
         let op = &r.operation;
+        if !super::preferences::allowed(self.config.preferences, op.action) {
+            return Err(OperatorError::new(OperatorErrorKind::UnsupportedOperation));
+        }
         if matches!(
             op.action,
             OperationAction::Upload | OperationAction::UpdateRemoteContent

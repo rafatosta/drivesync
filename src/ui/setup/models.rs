@@ -9,6 +9,7 @@ pub(super) enum Step {
     Provider,
     Connection,
     Folders,
+    Preferences,
     Review,
 }
 impl Step {
@@ -17,15 +18,17 @@ impl Step {
             Self::Provider => "provider",
             Self::Connection => "connection",
             Self::Folders => "folders",
+            Self::Preferences => "preferences",
             Self::Review => "review",
         }
     }
     pub(super) fn title(self) -> String {
         match self {
-            Self::Provider => gettextrs::gettext("1 of 4 · Choose provider"),
-            Self::Connection => gettextrs::gettext("2 of 4 · Connect account"),
-            Self::Folders => gettextrs::gettext("3 of 4 · Choose folders"),
-            Self::Review => gettextrs::gettext("4 of 4 · Review configuration"),
+            Self::Provider => gettextrs::gettext("1 of 5 · Choose provider"),
+            Self::Connection => gettextrs::gettext("2 of 5 · Connect account"),
+            Self::Folders => gettextrs::gettext("3 of 5 · Choose folders"),
+            Self::Preferences => gettextrs::gettext("4 of 5 · Account preferences"),
+            Self::Review => gettextrs::gettext("5 of 5 · Review configuration"),
         }
     }
 }
@@ -33,6 +36,8 @@ impl Step {
 #[derive(Default)]
 pub(super) struct SetupState {
     pub(crate) step: Step,
+    pub(crate) on_demand: bool,
+    pub(crate) preferences: drivesync_engine::SynchronizationPreferences,
     pub(crate) provider: Option<RegisteredProvider>,
     pub(crate) account: Option<Account>,
     pub(crate) draft: SetupDraft,
@@ -64,6 +69,8 @@ impl SetupState {
         {
             self.account = None;
             self.draft = SetupDraft::default();
+            self.on_demand = false;
+            self.preferences = Default::default();
             self.account_nickname.clear();
             self.remote_folder = None;
             self.remote_authorization_required = false;
@@ -80,6 +87,11 @@ impl SetupState {
                 Step::Provider => self.provider.is_some(),
                 Step::Connection => self.authorized(),
                 Step::Folders => {
+                    self.authorized()
+                        && self.draft.local_uri.is_some()
+                        && self.remote_folder.is_some()
+                }
+                Step::Preferences => {
                     self.authorized()
                         && self.draft.local_uri.is_some()
                         && self.remote_folder.is_some()
@@ -160,7 +172,8 @@ impl SetupState {
             Step::Provider => Step::Provider,
             Step::Connection => Step::Provider,
             Step::Folders => Step::Connection,
-            Step::Review => Step::Folders,
+            Step::Preferences => Step::Folders,
+            Step::Review => Step::Preferences,
         };
         self.feedback.clear();
     }
@@ -247,7 +260,7 @@ mod tests {
         state.busy = false;
         state.draft.local_uri = Some("file:///tmp/choice".into());
         state.back();
-        assert_eq!(state.step, Step::Folders);
+        assert_eq!(state.step, Step::Preferences);
         assert!(state.draft.local_uri.is_some());
     }
 }

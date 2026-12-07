@@ -37,13 +37,8 @@ pub(super) fn editor(
     remote.add_suffix(&choose_remote);
     group.add(&remote);
     group.add(&local);
-    let on_demand = adw::SwitchRow::builder()
-        .title(gettext("On-demand files"))
-        .subtitle(gettext("Download remote files only when they are opened."))
-        .active(current.borrow().on_demand)
-        .build();
-    on_demand.set_widget_name("preferences-on-demand");
-    group.add(&on_demand);
+    let options =
+        crate::ui::components::synchronization_options::SynchronizationOptions::new(&group);
     let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let cancel = gtk::Button::with_label(&gettext("Cancel"));
     let save = gtk::Button::with_label(&gettext("Save"));
@@ -69,7 +64,7 @@ pub(super) fn editor(
         let current = current.clone();
         let saved = saved.clone();
         let busy = busy.clone();
-        let on_demand = on_demand.downgrade();
+        let update_options = options.updater();
         Rc::new(move || {
             if let Some(group) = group.upgrade() {
                 group.set_sensitive(!busy.get());
@@ -81,9 +76,7 @@ pub(super) fn editor(
             if let Some(remote) = remote.upgrade() {
                 remote.set_subtitle(&value.remote_path);
             }
-            if let Some(row) = on_demand.upgrade() {
-                row.set_active(value.on_demand);
-            }
+            update_options(value.on_demand, value.preferences);
             let changed = *value != *saved.borrow();
             if let Some(save) = save.upgrade() {
                 save.set_visible(changed);
@@ -94,14 +87,15 @@ pub(super) fn editor(
         })
     };
     render();
-    on_demand.connect_active_notify({
+    options.on_changed({
         let current = current.clone();
         let render = render.clone();
-        move |row| {
-            if current.borrow().on_demand == row.is_active() {
-                return;
+        move |on_demand, preferences| {
+            {
+                let mut current = current.borrow_mut();
+                current.on_demand = on_demand;
+                current.preferences = preferences;
             }
-            current.borrow_mut().on_demand = row.is_active();
             render();
         }
     });

@@ -92,9 +92,10 @@ impl Orchestrator {
             pause.entered.notify_one();
             pause.resume.notified().await;
         }
+        let preferences = self.config.preferences;
         let mut result = tokio::task::spawn_blocking(move || {
             let _duration = crate::performance::Sample::begin("convergence_audit");
-            detectors.audit(key.1, &identity)
+            detectors.audit_with_preferences(key.1, &identity, preferences)
         })
         .await
         .map_err(|_| EngineError::new(EngineErrorKind::Internal))

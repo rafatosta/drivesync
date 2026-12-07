@@ -86,6 +86,18 @@ impl Detectors {
         epoch: u64,
         expected: &crate::models::LocalIdentity,
     ) -> Result<crate::synchronization::SynchronizationAudit, ContextError> {
+        self.audit_with_preferences(
+            epoch,
+            expected,
+            crate::SynchronizationPreferences::default(),
+        )
+    }
+    pub(crate) fn audit_with_preferences(
+        &self,
+        epoch: u64,
+        expected: &crate::models::LocalIdentity,
+        preferences: crate::SynchronizationPreferences,
+    ) -> Result<crate::SynchronizationAudit, ContextError> {
         let activity = self.activities.shared().begin(
             Origin::Shared,
             None,
@@ -93,7 +105,9 @@ impl Detectors {
             State::Running,
             Details::default(),
         );
-        let result = self.context.audit_observed(epoch, expected, &activity);
+        let result = self
+            .context
+            .audit_observed(epoch, expected, &activity, preferences);
         activity.finish(if result.is_ok() {
             State::Complete
         } else {

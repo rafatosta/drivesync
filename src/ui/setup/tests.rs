@@ -134,6 +134,18 @@ pub(crate) fn exercise(
         scroll.vadjustment().upper() <= scroll.vadjustment().page_size() + 1.0,
         "configuration content must fit at the common setup minimum"
     );
+    state.step = Step::Preferences;
+    view.render(&state);
+    let confirmation = find(dialog.upcast_ref(), "account-confirm-deletions")
+        .downcast::<adw::SwitchRow>()
+        .unwrap();
+    let propagation = find(dialog.upcast_ref(), "account-propagate-deletions")
+        .downcast::<adw::SwitchRow>()
+        .unwrap();
+    assert!(confirmation.is_active());
+    assert!(propagation.is_active());
+    assert!(find(dialog.upcast_ref(), "preferences-on-demand").is_visible());
+    capture(dialog.upcast_ref(), "setup-preferences");
     state.step = Step::Review;
     view.render(&state);
     assert!(find(dialog.upcast_ref(), "setup-start").is_sensitive());
@@ -248,6 +260,9 @@ pub(crate) fn exercise(
     );
     assert!(next.is_sensitive());
     next.emit_clicked();
+    if next.is_visible() && next.is_sensitive() {
+        next.emit_clicked();
+    }
     wait_until(|| !next.is_visible());
     assert_eq!(
         find(&setup, "setup-review-remote")
@@ -444,6 +459,9 @@ pub(crate) fn exercise(
         .unwrap();
     wait_until(|| next.is_sensitive());
     next.emit_clicked();
+    if next.is_visible() && next.is_sensitive() {
+        next.emit_clicked();
+    }
     wait_until(|| !next.is_visible());
     assert!(find(&setup, "setup-review-account")
         .downcast::<adw::ActionRow>()
@@ -457,6 +475,9 @@ pub(crate) fn exercise(
         .emit_clicked();
     assert_eq!(nickname.text().as_str(), " Trabalho ");
     next.emit_clicked();
+    if next.is_visible() && next.is_sensitive() {
+        next.emit_clicked();
+    }
     wait_until(|| !next.is_visible());
     let finish = find(&setup, "setup-start")
         .downcast::<gtk::Button>()
@@ -530,6 +551,27 @@ pub(crate) fn exercise(
         .unwrap();
     wait_until(|| next.is_sensitive());
     next.emit_clicked();
+    assert_eq!(
+        find_type::<gtk::Stack>(additional.upcast_ref())
+            .unwrap()
+            .visible_child_name()
+            .as_deref(),
+        Some("preferences")
+    );
+    let on_demand = find(&additional, "preferences-on-demand")
+        .downcast::<adw::SwitchRow>()
+        .unwrap();
+    assert!(!on_demand.is_active());
+    on_demand.set_active(true);
+    let direction = find(&additional, "account-sync-direction")
+        .downcast::<adw::ComboRow>()
+        .unwrap();
+    direction.set_selected(1);
+    assert!(find(&additional, "account-confirm-deletions")
+        .downcast::<adw::SwitchRow>()
+        .unwrap()
+        .is_active());
+    next.emit_clicked();
     wait_until(|| !next.is_visible());
     find(&additional, "setup-start")
         .downcast::<gtk::Button>()
@@ -538,10 +580,57 @@ pub(crate) fn exercise(
     wait_until(|| !additional.is_visible());
     assert!(host.is_visible());
     assert_eq!(host.widget_name(), "drivesync-dashboard");
-    assert!(gtk::glib::MainContext::default()
+    let saved = gtk::glib::MainContext::default()
         .block_on(crate::services::configuration::load(&second.id))
         .unwrap()
-        .is_some());
+        .unwrap();
+    assert!(saved.on_demand);
+    assert_eq!(
+        saved.preferences.direction,
+        drivesync_engine::SynchronizationDirection::DownloadOnly
+    );
+    assert!(saved.preferences.confirm_deletions);
+    crate::ui::preferences::show_account(&context, &nav, &toasts, second.id.clone());
+    wait_until(|| contains(host.upcast_ref(), "account-sync-direction"));
+    let direction = find(host.upcast_ref(), "account-sync-direction")
+        .downcast::<adw::ComboRow>()
+        .unwrap();
+    let on_demand = find(host.upcast_ref(), "preferences-on-demand")
+        .downcast::<adw::SwitchRow>()
+        .unwrap();
+    let propagation = find(host.upcast_ref(), "account-propagate-deletions")
+        .downcast::<adw::SwitchRow>()
+        .unwrap();
+    let confirmation = find(host.upcast_ref(), "account-confirm-deletions")
+        .downcast::<adw::SwitchRow>()
+        .unwrap();
+    assert_eq!(direction.selected(), 1);
+    assert!(on_demand.is_active());
+    assert!(confirmation.is_active());
+    direction.set_selected(2);
+    assert!(!on_demand.is_sensitive());
+    propagation.set_active(false);
+    assert!(!confirmation.is_sensitive());
+    let save = find(host.upcast_ref(), "preferences-save-configuration");
+    assert!(save.is_visible());
+    save.prev_sibling()
+        .unwrap()
+        .downcast::<gtk::Button>()
+        .unwrap()
+        .emit_clicked();
+    assert_eq!(direction.selected(), 1);
+    assert!(on_demand.is_sensitive());
+    assert!(propagation.is_active());
+    assert!(confirmation.is_sensitive());
+    assert!(!save.is_visible());
+    capture(host.upcast_ref(), "account-preferences");
+    assert_eq!(
+        gtk::glib::MainContext::default()
+            .block_on(crate::services::configuration::load(&second.id))
+            .unwrap()
+            .unwrap(),
+        saved
+    );
     assert!(gtk::glib::MainContext::default()
         .block_on(crate::services::configuration::load(&completed.id))
         .unwrap()
@@ -621,6 +710,9 @@ pub(crate) fn exercise(
         .unwrap();
     wait_until(|| next.is_sensitive());
     next.emit_clicked();
+    if next.is_visible() && next.is_sensitive() {
+        next.emit_clicked();
+    }
     wait_until(|| !next.is_visible());
     find(&setup, "setup-start")
         .downcast::<gtk::Button>()

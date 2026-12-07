@@ -85,6 +85,10 @@ pub(super) fn setup(s: &Sandbox) -> PersistingOperator {
     fs::create_dir(&root).unwrap();
     PersistingOperator {
         config: OperatorConfig {
+            preferences: crate::SynchronizationPreferences {
+                confirm_deletions: false,
+                ..Default::default()
+            },
             expected_root_identity: None,
             trash_propagation_authorized: false,
             initial_association_authorized: false,

@@ -334,6 +334,8 @@ pub struct AuditHorizon {
     pub complete: bool,
     pub coverage_complete: bool,
     pub converged_items: usize,
+    pub ignored_items: usize,
+    pub preferences: crate::SynchronizationPreferences,
     pub inventory_items: usize,
     pub unresolved_conflicts: usize,
     pub unconfirmed_operations: usize,

@@ -84,6 +84,8 @@ pub(in crate::ui::dashboard) fn issue_description(
                 SynchronizationWait::ItemVerification { source, confirmed_action } => item_verification(source, confirmed_action),
             },
             SynchronizationIssueKind::Conflict => gettext("Review the local and Drive versions to resolve the conflict."),
+            SynchronizationIssueKind::DeletionConfirmation => gettext("A deletion is waiting for your Yes or No confirmation."),
+            SynchronizationIssueKind::DeletionDeclined => gettext("The destination file was kept because you declined this deletion."),
             SynchronizationIssueKind::AdoptionRequired => gettext("Initial association needs confirmation before this item can continue."),
             SynchronizationIssueKind::Unsupported(reason) => projection_message(reason),
             SynchronizationIssueKind::InvalidInput => gettext("The synchronization information is inconsistent. Refresh observations before continuing."),

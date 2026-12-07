@@ -23,6 +23,25 @@ impl Configuration {
         );
         key.set_string("Configuration", "remote-id", &self.remote_id);
         key.set_string("Configuration", "remote-path", &self.remote_path);
+        key.set_string(
+            "Synchronization",
+            "direction",
+            match self.preferences.direction {
+                drivesync_engine::SynchronizationDirection::Bidirectional => "bidirectional",
+                drivesync_engine::SynchronizationDirection::DownloadOnly => "download",
+                drivesync_engine::SynchronizationDirection::UploadOnly => "upload",
+            },
+        );
+        key.set_boolean(
+            "Synchronization",
+            "propagate-deletions",
+            self.preferences.propagate_deletions,
+        );
+        key.set_boolean(
+            "Synchronization",
+            "confirm-deletions",
+            self.preferences.confirm_deletions,
+        );
         key.to_data().into()
     }
     pub(super) fn decode(account_id: &AccountId, text: &str) -> Result<Self, glib::Error> {
@@ -35,6 +54,22 @@ impl Configuration {
             return Err(invalid());
         }
         let value = Self {
+            preferences: if key.has_group("Synchronization") {
+                drivesync_engine::SynchronizationPreferences {
+                    direction: match key.string("Synchronization", "direction")?.as_str() {
+                        "bidirectional" => {
+                            drivesync_engine::SynchronizationDirection::Bidirectional
+                        }
+                        "download" => drivesync_engine::SynchronizationDirection::DownloadOnly,
+                        "upload" => drivesync_engine::SynchronizationDirection::UploadOnly,
+                        _ => return Err(invalid()),
+                    },
+                    propagate_deletions: key.boolean("Synchronization", "propagate-deletions")?,
+                    confirm_deletions: key.boolean("Synchronization", "confirm-deletions")?,
+                }
+            } else {
+                drivesync_engine::SynchronizationPreferences::default()
+            },
             on_demand: key.boolean("Configuration", "on-demand")?,
             account_id: account_id.clone(),
             local_uri: key.string("Configuration", "local-uri")?.into(),

@@ -721,6 +721,8 @@ pub(crate) fn project_root(root: &c::RootSnapshot, previous: Option<&RootView>) 
             complete: p.audit.initial_complete,
             coverage_complete: p.audit.coverage_complete,
             converged_items: p.audit.converged_items,
+            ignored_items: p.audit.ignored_items,
+            preferences: p.audit.preferences,
             inventory_items: p.audit.inventory_items,
             unresolved_conflicts: p.audit.unresolved_conflicts,
             unconfirmed_operations: p.audit.unconfirmed_operations,

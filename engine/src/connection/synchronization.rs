@@ -171,17 +171,31 @@ impl Engine {
         &self,
         request: StartSynchronizationRequest,
     ) -> EngineResult<SynchronizationStatus> {
-        self.start_scope(request, false, false, false).await
+        self.start_scope(
+            request,
+            false,
+            false,
+            false,
+            SynchronizationPreferences {
+                confirm_deletions: false,
+                ..Default::default()
+            },
+        )
+        .await
     }
 
     /// Applies saved roots independently of observers. A scope change drains the old worker
     /// before the new scope can admit operations. Configuring the scope enables recoverable
-    /// trash propagation for confirmed replicas in both directions, including after restoration.
+    /// trash propagation with explicit deletion review for confirmed replicas, including after restoration.
     pub async fn configure_synchronization(
         &self,
         request: StartSynchronizationRequest,
     ) -> EngineResult<SynchronizationStatus> {
-        self.start_scope(request, false, true, true).await
+        self.configure_synchronization_with_preferences(
+            request,
+            SynchronizationPreferences::default(),
+        )
+        .await
     }
 
     /// Observes one account without configuring or starting a worker.
@@ -206,7 +220,17 @@ impl Engine {
         &self,
         request: StartSynchronizationRequest,
     ) -> EngineResult<SynchronizationStatus> {
-        self.start_scope(request, true, false, false).await
+        self.start_scope(
+            request,
+            true,
+            false,
+            false,
+            SynchronizationPreferences {
+                confirm_deletions: false,
+                ..Default::default()
+            },
+        )
+        .await
     }
 
     /// Explicitly enables recoverable trash propagation for this worker session only.
@@ -215,7 +239,33 @@ impl Engine {
         &self,
         request: StartSynchronizationRequest,
     ) -> EngineResult<SynchronizationStatus> {
-        self.start_scope(request, false, true, false).await
+        self.start_scope(
+            request,
+            false,
+            true,
+            false,
+            SynchronizationPreferences {
+                confirm_deletions: false,
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    /// Configures one account with explicit direction and recoverable deletion policy.
+    pub async fn configure_synchronization_with_preferences(
+        &self,
+        request: StartSynchronizationRequest,
+        preferences: SynchronizationPreferences,
+    ) -> EngineResult<SynchronizationStatus> {
+        self.start_scope(
+            request,
+            false,
+            preferences.propagate_deletions,
+            true,
+            preferences,
+        )
+        .await
     }
 
     async fn start_scope(
@@ -224,6 +274,7 @@ impl Engine {
         initial_association_authorized: bool,
         trash_propagation_authorized: bool,
         replace_scope: bool,
+        preferences: SynchronizationPreferences,
     ) -> EngineResult<SynchronizationStatus> {
         if !replace_scope {
             validate(&request)?;
@@ -243,11 +294,18 @@ impl Engine {
                                 old.account_id == request.account_id
                                     && old.local_root == request.local_root
                                     && old.remote_root_id == request.remote_root_id
-                            } && (replace_scope
-                                || (session.orchestrator.config().initial_association_authorized
-                                    == initial_association_authorized
-                                    && session.orchestrator.config().trash_propagation_authorized
-                                        == trash_propagation_authorized))
+                            } && session.orchestrator.config().preferences == preferences
+                                && (replace_scope
+                                    || (session
+                                        .orchestrator
+                                        .config()
+                                        .initial_association_authorized
+                                        == initial_association_authorized
+                                        && session
+                                            .orchestrator
+                                            .config()
+                                            .trash_propagation_authorized
+                                            == trash_propagation_authorized))
                             {
                                 session.detectors.set_on_demand(request.on_demand);
                                 session.orchestrator.set_on_demand(request.on_demand);
@@ -357,6 +415,7 @@ impl Engine {
                                 )
                             })?;
                         let config = OrchestratorConfig {
+                            preferences,
                             expected_root_identity: Some(writer.identity.clone()),
                             initial_association_authorized,
                             trash_propagation_authorized,

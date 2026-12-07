@@ -80,7 +80,7 @@ def run_inside_sdk(output):
             path = profile / child
             path.mkdir(mode=0o700)
             isolated[variable] = str(path)
-        isolated.update(GDK_BACKEND=backend, GSK_RENDERER="cairo")
+        isolated.update(GDK_BACKEND=backend, GSK_RENDERER="cairo", DRIVESYNC_UI_PREVIEW_DIR=str(output))
         with (output / (fixture + ".log")).open("w") as log:
             try:
                 result = subprocess.run(
@@ -139,6 +139,7 @@ def run_headless(command, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fixture", action="append", help="Run only this named fixture; repeat for several")
     parser.add_argument("--headless", action="store_true",
                         help="Use an isolated Mutter Wayland compositor with a virtual monitor")
     parser.add_argument("--app", help="Installed DriveSync app supplying the SDK/portal identity")
@@ -146,6 +147,9 @@ def main():
     parser.add_argument("--inside-sdk", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.inside_sdk:
+        if args.fixture:
+            global FIXTURES
+            FIXTURES = tuple(args.fixture)
         return run_inside_sdk(args.output)
     app = args.app
     for candidate in ([app] if app else ["com.rtosta.DriveSync.Devel", "com.rtosta.DriveSync"]):
@@ -172,6 +176,8 @@ def main():
         f"--env=CARGO_HOME={cargo_home}", app, str(Path(__file__).resolve()),
         "--inside-sdk", "--output", str(output),
     ]
+    for fixture in args.fixture or []:
+        command.extend(["--fixture", fixture])
     if args.headless:
         return run_headless(command, output)
     return subprocess.run(command).returncode
