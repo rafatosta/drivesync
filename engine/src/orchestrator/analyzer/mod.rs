@@ -1400,7 +1400,12 @@ fn assess_execution(
                     );
                     execution_check(
                         &mut checks,
-                        operation.local_path.is_some(),
+                        operation.local_path.is_some()
+                            || (operation.action == OperationAction::RenameRemote
+                                && file.local.state != FileState::Present
+                                && operation.preconditions.as_ref().is_some_and(|pre| {
+                                    pre.local_unchanged == Evidence::NotApplicable
+                                })),
                         "local.path",
                         "A known local source path is required.",
                     );

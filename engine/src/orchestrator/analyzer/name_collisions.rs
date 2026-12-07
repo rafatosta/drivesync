@@ -128,6 +128,9 @@ pub(super) fn analyze(
                 "The remote duplicate cannot be registered before renaming.",
             ));
         };
+        if file.local.path.is_none() && file.local.state != FileState::Present {
+            registration.preconditions.as_mut().unwrap().local_unchanged = Evidence::NotApplicable;
+        }
         registration.step = 1;
         operations.push(registration);
         operation.step = 2;
@@ -138,6 +141,9 @@ pub(super) fn analyze(
     operation.name = Some(target);
     if let Some(preconditions) = &mut operation.preconditions {
         preconditions.destination_free = Evidence::Known(true);
+        if file.local.path.is_none() && file.local.state != FileState::Present {
+            preconditions.local_unchanged = Evidence::NotApplicable;
+        }
     }
     let (execution, checks) = super::assess_execution(file, std::slice::from_ref(&operation));
     let ready = execution == ExecutionStatus::Executable;

@@ -461,8 +461,12 @@ impl GoogleOperator {
                 ) {
                     return Err(filesystem::stale());
                 }
-                if op.action != OperationAction::RemoveLocal {
-                    self.projection_destination(config, session, &remote)
+                if !matches!(
+                    op.action,
+                    OperationAction::RemoveLocal | OperationAction::RenameRemote
+                ) && !r.remote_only()
+                {
+                    self.projection_destination(config, session, &remote, false)
                         .await?;
                 }
                 if r.local.state == FileState::Present
@@ -528,7 +532,7 @@ impl GoogleOperator {
         } else {
             None
         };
-        if r.local.state == FileState::Absent {
+        if r.local.state == FileState::Absent && !r.remote_only() {
             let path = op
                 .local_path
                 .as_deref()
@@ -790,6 +794,12 @@ impl GoogleOperator {
                             Some(id),
                         )
                         .await?;
+                        if crate::projections::workspace(&r.remote) {
+                            let mut renamed = r.remote.clone();
+                            renamed.name = Evidence::Known(name.into());
+                            self.projection_destination(config, session, &renamed, true)
+                                .await?;
+                        }
                         metadata.name = GooglePatch::Set(name.into());
                     }
                     OperationAction::MoveRemote => {
@@ -844,9 +854,12 @@ impl GoogleOperator {
                 if let Some(journal) = journal {
                     let record = journal.record();
                     if record.parent_identity
-                        != Some(fs.parent_identity(
-                            op.local_path.as_deref().ok_or_else(filesystem::stale)?,
-                        )?)
+                        != op
+                            .local_path
+                            .as_deref()
+                            .map(|path| fs.parent_identity(path))
+                            .transpose()?
+                        || (op.local_path.is_none() && !r.remote_only())
                     {
                         return Err(filesystem::stale());
                     }
@@ -1108,7 +1121,7 @@ impl GoogleOperator {
                 if after.file.version != snapshot.file.version {
                     return Err(filesystem::stale().uncertain());
                 }
-                self.projection_destination(config, session, &normalize(&after.file))
+                self.projection_destination(config, session, &normalize(&after.file), false)
                     .await
                     .map_err(OperatorError::uncertain)?;
                 after.file

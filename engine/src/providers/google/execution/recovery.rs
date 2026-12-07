@@ -103,6 +103,15 @@ impl GoogleOperator {
                     record.command.action,
                     OperationAction::RenameLocal | OperationAction::MoveLocal
                 );
+                let remote_only = record.command.action == OperationAction::RenameRemote
+                    && record.command.local_path.is_none()
+                    && record.local.path.is_none()
+                    && record.local.state != FileState::Present
+                    && record
+                        .command
+                        .preconditions
+                        .as_ref()
+                        .is_some_and(|pre| pre.local_unchanged == Evidence::NotApplicable);
                 let local = if local_action {
                     if !(crate::projections::same_representation(&remote, &record.remote)
                         || remote == record.remote)
@@ -123,7 +132,11 @@ impl GoogleOperator {
                         }
                     }
                 } else {
-                    let local = match fs.check(&record.local) {
+                    let local = match if remote_only {
+                        Ok(record.local.clone())
+                    } else {
+                        fs.check(&record.local)
+                    } {
                         Ok(v) => v,
                         Err(_) => return RecoveryAssessment::unknown(RecoveryIssue::SourceChanged),
                     };
@@ -178,6 +191,8 @@ impl GoogleOperator {
                 let checked = if local_action {
                     fs.moved(record)
                         .and_then(|v| v.ok_or_else(filesystem::stale))
+                } else if remote_only {
+                    Ok(record.local.clone())
                 } else {
                     fs.check(&record.local)
                 };
@@ -188,7 +203,7 @@ impl GoogleOperator {
                     outcome: ExecutionEffect::Applied,
                     issue: None,
                     effect: Some(AppliedEffect {
-                        local: Some(local),
+                        local: (!remote_only).then_some(local),
                         remote: Some(remote),
                         remote_id: Some(id.clone()),
                         verified: true,
@@ -263,7 +278,7 @@ impl GoogleOperator {
                 }
                 if crate::projections::workspace(&remote)
                     && self
-                        .projection_destination(config, session, &remote)
+                        .projection_destination(config, session, &remote, false)
                         .await
                         .is_err()
                 {

@@ -603,13 +603,14 @@ fn duplicate_remote_targets_never_resolve_a_free_local_destination() {
     assert_eq!(files.len(), 2);
     for file in files {
         assert_eq!(file.local.state, FileState::Unknown);
+        assert!(file.local.path.is_none());
         assert_eq!(
             file.environment.destination_local_occupied,
             Evidence::NotCollected
         );
         assert_eq!(
             file.environment.destination_local_parent,
-            Evidence::NotCollected
+            Evidence::Known(Path::new())
         );
         assert_eq!(
             file.environment.destination_remote_matches,

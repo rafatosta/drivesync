@@ -1274,6 +1274,10 @@ fn collision_suffixes_are_unique_for_every_member_and_skip_reserved_names() {
 #[test]
 fn new_remote_duplicate_registers_its_identity_before_the_rename() {
     let mut file = initial_remote(false, false);
+    file.local.path = None;
+    file.local.state = FileState::Unknown;
+    file.local.name = Evidence::NotCollected;
+    file.local.parent = Evidence::NotCollected;
     file.identity.remote_id = Some(RemoteId("remote-z".into()));
     file.remote.id = Some(RemoteId("remote-z".into()));
     file.environment.projection_issue = Some(crate::SynchronizationProjectionIssue::NameCollision);

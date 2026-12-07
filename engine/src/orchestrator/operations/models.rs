@@ -35,6 +35,22 @@ pub(crate) struct ExecuteOperationRequest {
     /// Receipts from successful dependencies in the same plan.
     pub completed_steps: Vec<u64>,
 }
+impl ExecuteOperationRequest {
+    /// Remote identity registration and collision renaming do not claim a local replica.
+    pub(crate) fn remote_only(&self) -> bool {
+        matches!(
+            self.operation.action,
+            OperationAction::RegisterIdentity | OperationAction::RenameRemote
+        ) && self.local.state != FileState::Present
+            && self.local.path.is_none()
+            && self.operation.local_path.is_none()
+            && self
+                .operation
+                .preconditions
+                .as_ref()
+                .is_some_and(|pre| pre.local_unchanged == Evidence::NotApplicable)
+    }
+}
 /// Actual execution outcome, including partial persistence failures.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct OperationResult {

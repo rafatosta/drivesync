@@ -279,6 +279,12 @@ impl PersistingOperator {
             if r.expected_revision != Some(0)
                 || !matches!((&effect.local,&effect.remote),
                 (Some(local),Some(remote)) if (local.state == FileState::Present && remote.state == FileState::Absent) || (local.state == FileState::Absent && remote.state == FileState::Present))
+                    && !(r.remote_only()
+                        && effect.local.is_none()
+                        && effect
+                            .remote
+                            .as_ref()
+                            .is_some_and(|remote| remote.state == FileState::Present))
             {
                 result.error = Some(filesystem::stale().failure());
                 return result;

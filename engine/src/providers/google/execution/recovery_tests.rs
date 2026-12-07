@@ -854,11 +854,12 @@ async fn local_update_after_exchange_recovers_new_inode_and_preserves_old_bytes_
 #[tokio::test]
 async fn lost_tree_receipts_recover_each_action_without_replay() {
     use std::sync::atomic::{AtomicBool, Ordering};
-    for action in [
-        OperationAction::RenameLocal,
-        OperationAction::MoveLocal,
-        OperationAction::RenameRemote,
-        OperationAction::MoveRemote,
+    for (action, remote_only) in [
+        (OperationAction::RenameLocal, false),
+        (OperationAction::MoveLocal, false),
+        (OperationAction::RenameRemote, false),
+        (OperationAction::RenameRemote, true),
+        (OperationAction::MoveRemote, false),
     ] {
         let s = Sandbox::new();
         let mut executor = setup(&s);
@@ -911,6 +912,14 @@ async fn lost_tree_receipts_recover_each_action_without_replay() {
             ))
             .unwrap(),
         );
+        if remote_only {
+            r.local.state = FileState::Unknown;
+            r.local.path = None;
+            r.local.identity = Evidence::NotCollected;
+            r.identity.local_identity = Evidence::NotCollected;
+            r.operation.local_path = None;
+            r.operation.preconditions.as_mut().unwrap().local_unchanged = Evidence::NotApplicable;
+        }
         if local_action {
             // Exercise the crash window directly; destination association is tested at dispatch.
             let mut record =

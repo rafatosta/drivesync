@@ -201,6 +201,43 @@ async fn duplicate_remote_names_are_renamed_and_projected_individually_suite_reg
 }
 
 #[tokio::test]
+async fn remote_duplicates_without_local_paths_converge_in_both_modes_suite_regular() {
+    for mode in [Mode::Plain, Mode::OnDemand] {
+        let h = Scenario::new("unprojected-duplicates")
+            .with_timeout(std::time::Duration::from_secs(30))
+            .account(
+                "a",
+                Seed::new()
+                    .remote_file("dup.bin", b"first")
+                    .remote_file("dup.bin", b"second")
+                    .native_file("Document", "application/vnd.google-apps.document")
+                    .native_file("Document", "application/vnd.google-apps.document"),
+            )
+            .launch(mode)
+            .await;
+        let before: std::collections::BTreeSet<_> = h
+            .remote("a")
+            .children(&h.remote_root("a"))
+            .into_iter()
+            .map(|(_, id)| id)
+            .collect();
+        h.converge("a").await;
+        let after = h.remote("a").children(&h.remote_root("a"));
+        assert_eq!(
+            after
+                .iter()
+                .map(|(_, id)| id.clone())
+                .collect::<std::collections::BTreeSet<_>>(),
+            before
+        );
+        for name in ["dup.bin", "dup (1).bin", "Document", "Document (1)"] {
+            assert!(after.iter().any(|(actual, _)| actual == name), "{after:?}");
+        }
+        h.finish().await;
+    }
+}
+
+#[tokio::test]
 async fn a_duplicate_created_after_convergence_keeps_its_association_suite_regular() {
     let h = Scenario::new("duplicate-later")
         .account("a", Seed::new().remote_file("dup.txt", b"first"))

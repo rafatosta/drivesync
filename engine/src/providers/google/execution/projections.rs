@@ -6,6 +6,7 @@ impl GoogleOperator {
         config: &OperatorConfig,
         session: &GoogleSession,
         remote: &RemoteState,
+        requires_write: bool,
     ) -> Result<(), OperatorError> {
         let (Some(id), Evidence::Known(name), Evidence::Known(mime), Evidence::Known(parents)) =
             (&remote.id, &remote.name, &remote.mime_type, &remote.parents)
@@ -16,7 +17,7 @@ impl GoogleOperator {
         if parents.len() != 1 {
             return Err(filesystem::stale());
         }
-        self.check_destination(session, config, &parents[0], name, Some(id), false)
+        self.check_destination(session, config, &parents[0], name, Some(id), requires_write)
             .await?;
         let quote = |s: &str| s.replace('\\', "\\\\").replace('\'', "\\'");
         let result = activity::page(
