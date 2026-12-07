@@ -9,6 +9,7 @@ use tokio::sync::watch;
 
 struct Publications {
     inputs: SynchronizationSnapshots,
+    startup_failures: BTreeMap<AccountId, crate::SynchronizationFailureDetail>,
     accounts: BTreeMap<AccountId, watch::Sender<Arc<AccountView>>>,
     global: watch::Sender<Arc<EngineView>>,
 }
@@ -41,6 +42,7 @@ impl Views {
                 accounts: BTreeMap::new(),
             },
             accounts,
+            startup_failures: BTreeMap::new(),
             global: watch::channel(Arc::new(initial)).0,
         }))
     }
@@ -56,8 +58,21 @@ impl Views {
         }
         p.inactive(account.id.clone(), account.state == AccountState::Connected);
     }
-    pub(super) fn failed(&self, id: &AccountId) {
+    pub(super) fn failed(&self, id: &AccountId, error: &EngineError, root: &std::path::Path) {
         let mut p = self.0.lock().unwrap();
+        p.startup_failures.insert(
+            id.clone(),
+            crate::SynchronizationFailureDetail {
+                item: crate::SynchronizationItem {
+                    local_path: Some(root.into()),
+                    item_id: None,
+                    remote_id: None,
+                    display_name: None,
+                },
+                code: format!("{:?}", error.kind),
+                message: format!("Session initialization: {}", error.message),
+            },
+        );
         if p.accounts.contains_key(id) {
             p.inputs.accounts.remove(id);
             p.inactive(id.clone(), false);
@@ -66,6 +81,7 @@ impl Views {
     pub(super) fn remove(&self, id: &AccountId) {
         let mut p = self.0.lock().unwrap();
         p.inputs.accounts.remove(id);
+        p.startup_failures.remove(id);
         if p.accounts.remove(id).is_some() {
             p.publish_global();
         }
@@ -114,6 +130,7 @@ impl Views {
         if !bind && !p.accepts(&input) {
             return;
         }
+        p.startup_failures.remove(id);
         let revision = p.global.borrow().revision + 1;
         let view = AccountView {
             account: id.clone(),
@@ -180,6 +197,9 @@ impl Engine {
         id: &AccountId,
     ) -> Vec<crate::SynchronizationFailureDetail> {
         let publications = self.inner.views.0.lock().unwrap();
+        if let Some(failure) = publications.startup_failures.get(id) {
+            return vec![failure.clone()];
+        }
         let Some(account) = publications.inputs.accounts.get(id) else {
             return Vec::new();
         };

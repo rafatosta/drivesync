@@ -8,7 +8,7 @@ use super::models::{
     InventoryError, InventoryLookup, InventoryLookupResult, InventoryWrite, InventoryWriteResult,
 };
 use crate::models::AccountId;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use std::path::Path;
 
 use super::models;
@@ -74,6 +74,39 @@ impl Database {
         }
         tx.commit().map_err(|_| InventoryError::Unavailable)?;
         Ok(completed || complete)
+    }
+
+    /// Refreshes only the session identity after persistent root admission succeeded.
+    pub(super) fn rebind_admitted_scope(
+        &mut self,
+        root: &crate::models::SyncRootId,
+        identity: &crate::models::LocalIdentity,
+    ) -> Result<(), InventoryError> {
+        let stored: Option<String> = self.connection.query_row(
+            "SELECT root_identity FROM inventory_scopes WHERE account_id=?1 AND sync_root_id=?2",
+            rusqlite::params![self.account_id.0, root.0], |row| row.get(0),
+        ).optional().map_err(|_| InventoryError::Unavailable)?;
+        let Some(stored) = stored else {
+            return Ok(());
+        };
+        let previous: crate::models::LocalIdentity =
+            serde_json::from_str(&stored).map_err(|_| InventoryError::InvalidConfiguration)?;
+        if previous.inode != identity.inode || previous.birth_ns != identity.birth_ns {
+            return Err(InventoryError::InvalidConfiguration);
+        }
+        if previous == *identity {
+            return Ok(());
+        }
+        let current =
+            serde_json::to_string(identity).map_err(|_| InventoryError::InvalidConfiguration)?;
+        let changed = self.connection.execute(
+            "UPDATE inventory_scopes SET root_identity=?3 WHERE account_id=?1 AND sync_root_id=?2 AND root_identity=?4",
+            rusqlite::params![self.account_id.0, root.0, current, stored],
+        ).map_err(|_| InventoryError::Unavailable)?;
+        if changed != 1 {
+            return Err(InventoryError::Unavailable);
+        }
+        Ok(())
     }
 
     /// Reads one snapshot without treating SQL failures as confirmed absence.

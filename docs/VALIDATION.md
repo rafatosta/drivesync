@@ -32,3 +32,26 @@ Use isolated fixtures and explicit consent for real-account tests. Record actual
 
 
 Historical validation results are retained in Git. Run ignored GTestDBus lifecycle tests individually because sequential instances in one process can be flaky. Do not treat controlled tests as installed application or real-provider acceptance.
+
+## Operating-system reboot regression
+
+`connection::scope::tests::operating_system_reboot_preserves_admitted_inventory_scope`
+uses persistent, isolated fixture directories and the kernel boot ID. Run the ignored test
+with `DRIVESYNC_REBOOT_TEST_PHASE=prepare`, reboot the operating system, then run it with
+`DRIVESYNC_REBOOT_TEST_PHASE=resume`. Resume refuses the same boot ID. An Engine restart,
+new process, or new Flatpak sandbox is not sufficient.
+
+Set `DRIVESYNC_REBOOT_TEST_DIRECTORY` to an existing writable test directory on a persistent
+Document Portal grant, and `DRIVESYNC_REBOOT_TEST_STORAGE` to a new private persistent
+application-storage directory. Keep both paths unchanged across boots. The test creates
+`drivesync-os-reboot-root` exclusively, verifies persistent root admission, restores the
+Inventory scope with its completed initial pass and checks preserved file contents. It
+never resets fixtures or overwrites existing roots. Run the compiled SDK test binary inside
+the production Flatpak sandbox to exercise its portal mount, forwarding these three variables.
+
+After installing the candidate, also verify normal login autostart with the test account:
+configuration and remote associations remain present; Detectors, Analyzer, Operations and
+conflict queries become available; isolated local and remote changes converge. Inspect
+session initialization failures on the diagnostic page. This installed-application acceptance
+is separate from the scope fixture and requires an actual reboot; neither unit tests nor a
+successful scope resume prove complete application convergence.

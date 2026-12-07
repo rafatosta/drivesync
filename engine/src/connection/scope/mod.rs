@@ -35,7 +35,11 @@ fn directory(path: &Path) -> EngineResult<File> {
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(path)
-        .map_err(|_| unavailable())
+        .map_err(|cause| {
+            let mut error = unavailable();
+            error.message = format!("Open root directory {}: {cause}", path.display());
+            error
+        })
 }
 fn lock(file: &File, mode: i32) -> EngineResult<()> {
     if unsafe { libc::flock(file.as_raw_fd(), mode | libc::LOCK_NB) } == 0 {
@@ -160,6 +164,65 @@ mod tests {
         }
         (root, key)
     }
+    /// Run prepare and resume in separate OS boots against an isolated granted root.
+    #[test]
+    #[ignore = "requires an actual OS reboot and persistent DRIVESYNC_REBOOT_TEST_DIRECTORY"]
+    fn operating_system_reboot_preserves_admitted_inventory_scope() {
+        use crate::inventory::{Inventory, InventoryConfig};
+        let base =
+            std::path::PathBuf::from(std::env::var_os("DRIVESYNC_REBOOT_TEST_DIRECTORY").unwrap());
+        let phase = std::env::var("DRIVESYNC_REBOOT_TEST_PHASE").unwrap();
+        let storage =
+            std::path::PathBuf::from(std::env::var_os("DRIVESYNC_REBOOT_TEST_STORAGE").unwrap());
+        let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap();
+        let receipt = storage.join("reboot-receipt.json");
+        let root = base.join("drivesync-os-reboot-root");
+        let scope = SyncRootId("os-reboot-regression".into());
+        if phase == "prepare" {
+            assert!(!receipt.exists());
+            std::fs::create_dir(&root).unwrap();
+            std::fs::write(root.join("preserved.txt"), b"preserve across OS reboot").unwrap();
+        } else {
+            assert_eq!(phase, "resume");
+            let saved: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&receipt).unwrap()).unwrap();
+            assert_ne!(
+                saved["boot"].as_str().unwrap(),
+                boot,
+                "application restart is not an OS reboot"
+            );
+        }
+        let writer = WriterLease::acquire(&root, "test", "os-reboot-regression").unwrap();
+        let inventory = Inventory::open(InventoryConfig {
+            directory: storage.clone(),
+            account_id: crate::AccountId("os-reboot-regression".into()),
+        })
+        .unwrap();
+        writer.bind(&storage, &scope, phase == "resume").unwrap();
+        inventory
+            .rebind_admitted_scope(&scope, &writer.identity)
+            .unwrap();
+        if phase == "prepare" {
+            inventory
+                .initial_scope(&scope, &writer.identity, true)
+                .unwrap();
+            std::fs::write(
+                receipt,
+                serde_json::to_vec(&serde_json::json!({"boot":boot,"identity":writer.identity}))
+                    .unwrap(),
+            )
+            .unwrap();
+        } else {
+            assert!(inventory
+                .initial_scope(&scope, &writer.identity, false)
+                .unwrap());
+        }
+        assert_eq!(
+            std::fs::read(root.join("preserved.txt")).unwrap(),
+            b"preserve across OS reboot"
+        );
+    }
+
     #[test]
     fn writer_excludes_nested_alias_and_same_provider_but_allows_independent_accounts() {
         let _serial = SERIAL.lock().unwrap();

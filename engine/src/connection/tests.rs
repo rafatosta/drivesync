@@ -1907,3 +1907,124 @@ async fn public_view_publication_cost() {
         latency[128], latency[243]
     );
 }
+
+#[tokio::test]
+async fn startup_failure_details_are_account_scoped_and_clear_after_recovery() {
+    let fixture = Fixture::new(replies("startup-diagnostic")).await;
+    let account = fixture.connected().await;
+    let mut request = fixture.sync_request(&account);
+    let root = request.local_root.clone();
+    request.local_root = root.join("missing-root");
+    let error = fixture
+        .engine
+        .configure_synchronization(request.clone())
+        .await
+        .unwrap_err();
+    let failures = fixture.engine.synchronization_failure_details(&account.id);
+    assert_eq!(failures.len(), 1);
+    assert!(failures[0].message.contains(&error.message));
+    assert_eq!(
+        failures[0].item.local_path.as_ref(),
+        Some(&request.local_root)
+    );
+    assert!(fixture
+        .engine
+        .synchronization_failure_details(&AccountId("other".into()))
+        .is_empty());
+    request.local_root = root;
+    fixture
+        .engine
+        .configure_synchronization(request)
+        .await
+        .unwrap();
+    assert!(fixture
+        .engine
+        .synchronization_failure_details(&account.id)
+        .is_empty());
+    fixture
+        .engine
+        .stop_synchronization(account.id)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn admitted_scope_restores_after_device_renumbering_without_replacing_inventory() {
+    let fixture = Fixture::new(replies("device-renumbering")).await;
+    let account = fixture.connected().await;
+    let request = fixture.sync_request(&account);
+    fixture
+        .engine
+        .configure_synchronization(request.clone())
+        .await
+        .unwrap();
+    fixture
+        .engine
+        .stop_synchronization(account.id.clone())
+        .await
+        .unwrap();
+    let directory = &fixture.engine.inner.synchronization_directory;
+    let database = std::fs::read_dir(directory)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "sqlite3"))
+        .unwrap();
+    let connection = rusqlite::Connection::open(database).unwrap();
+    let (scope, text): (String, String) = connection
+        .query_row(
+            "SELECT sync_root_id, root_identity FROM inventory_scopes",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    let mut identity: crate::models::LocalIdentity = serde_json::from_str(&text).unwrap();
+    identity.device_id ^= 128;
+    connection.execute("UPDATE inventory_scopes SET root_identity=?1, remote_pass_completed=1 WHERE sync_root_id=?2", rusqlite::params![serde_json::to_string(&identity).unwrap(), scope]).unwrap();
+    let before: i64 = connection
+        .query_row("SELECT count(*) FROM inventory_items", [], |row| row.get(0))
+        .unwrap();
+    fixture
+        .engine
+        .configure_synchronization(request)
+        .await
+        .unwrap();
+    assert!(fixture
+        .engine
+        .account_synchronization_view(&account.id)
+        .unwrap()
+        .root
+        .is_some());
+    assert!(fixture
+        .engine
+        .inner
+        .synchronizations
+        .lock()
+        .await
+        .contains_key(&account.id));
+    assert!(fixture
+        .engine
+        .synchronization_failure_details(&account.id)
+        .is_empty());
+    let (after, complete): (String, bool) = connection
+        .query_row(
+            "SELECT root_identity, remote_pass_completed FROM inventory_scopes",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(after, text);
+    assert!(complete);
+    assert_eq!(
+        connection
+            .query_row("SELECT count(*) FROM inventory_items", [], |row| row
+                .get::<_, i64>(0))
+            .unwrap(),
+        before
+    );
+    fixture
+        .engine
+        .stop_synchronization(account.id)
+        .await
+        .unwrap();
+}

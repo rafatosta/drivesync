@@ -9,6 +9,11 @@ use crate::{
 use sha2::{Digest, Sha256};
 use std::{os::unix::ffi::OsStrExt, path::PathBuf};
 
+fn initialization_error(stage: &str, mut error: EngineError) -> EngineError {
+    error.message = format!("{stage}: {}", error.message);
+    error
+}
+
 pub(super) struct Session {
     pub(super) detectors: Arc<Detectors>,
     views: Arc<super::views::Views>,
@@ -228,6 +233,7 @@ impl Engine {
                 let mut sessions = inner.synchronizations.lock().await;
                 let changes = inner.ownership.account(&request.account_id);
                 let requested_id = request.account_id.clone();
+                let requested_root = request.local_root.clone();
                 let result = async {
                     if let Some(session) = sessions.get(&request.account_id) {
                         if !session.orchestrator.is_finished() {
@@ -298,11 +304,16 @@ impl Engine {
                         if account.state != AccountState::Connected {
                             return Err(error(SynchronizationErrorKind::AccountUnavailable));
                         }
-                        let writer = Arc::new(super::scope::WriterLease::acquire(
-                            &request.local_root,
-                            &account.provider.0,
-                            &account.provider_user_id,
-                        )?);
+                        let writer = Arc::new(
+                            super::scope::WriterLease::acquire(
+                                &request.local_root,
+                                &account.provider.0,
+                                &account.provider_user_id,
+                            )
+                            .map_err(|error| {
+                                initialization_error("Acquire root writer lease", error)
+                            })?,
+                        );
                         let scope = root_id(&request);
                         let inventory = crate::inventory::Inventory::open_observed(
                             crate::inventory::InventoryConfig {
@@ -320,7 +331,15 @@ impl Engine {
                             })
                             .map_err(|_| error(SynchronizationErrorKind::InventoryUnavailable))?
                             .is_empty();
-                        writer.bind(&directory, &scope, has_inventory)?;
+                        writer
+                            .bind(&directory, &scope, has_inventory)
+                            .map_err(|error| {
+                                initialization_error("Verify persistent root binding", error)
+                            })?;
+                        // Persistent admission, not device numbering across boots, proves the root.
+                        inventory
+                            .rebind_admitted_scope(&scope, &writer.identity)
+                            .map_err(|_| error(SynchronizationErrorKind::InventoryUnavailable))?;
                         let config = OrchestratorConfig {
                             expected_root_identity: Some(writer.identity.clone()),
                             initial_association_authorized,
@@ -356,7 +375,12 @@ impl Engine {
                                 inventory: inventory_activities,
                             },
                         )
-                        .map_err(error)?;
+                        .map_err(|kind| {
+                            initialization_error(
+                                "Open synchronization worker and initial scope",
+                                error(kind),
+                            )
+                        })?;
                         Ok::<_, EngineError>(Session {
                             detectors: Arc::new(detectors),
                             views,
@@ -394,8 +418,10 @@ impl Engine {
                     Ok(status)
                 }
                 .await;
-                if result.is_err() && !sessions.contains_key(&requested_id) {
-                    inner.views.failed(&requested_id);
+                if let Err(error) = &result {
+                    if !sessions.contains_key(&requested_id) {
+                        inner.views.failed(&requested_id, error, &requested_root);
+                    }
                 }
                 if replace_scope {
                     if let Err(error) = &result {

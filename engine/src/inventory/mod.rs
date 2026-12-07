@@ -123,6 +123,18 @@ impl Inventory {
             .initial_scope(root, identity, complete)
     }
 
+    /// Refreshes volatile mount identity only after WriterLease verified the durable
+    /// scope binding and private root marker. Never changes items or pass completion.
+    pub(crate) fn rebind_admitted_scope(
+        &self,
+        root: &crate::models::SyncRootId,
+        identity: &crate::models::LocalIdentity,
+    ) -> Result<(), InventoryError> {
+        self.database()
+            .map_err(|_| InventoryError::Unavailable)?
+            .rebind_admitted_scope(root, identity)
+    }
+
     /// Holds an exclusive OS lease on this account database during effects/recovery.
     /// Concurrent effects through this Inventory share one open file description;
     /// independent Inventory instances (including audits) and other processes are
@@ -438,6 +450,38 @@ mod access_tests {
         )
         .unwrap();
         (Arc::new(inventory), inbox, path)
+    }
+
+    #[test]
+    fn admitted_root_refresh_preserves_scope_completion_and_other_scopes() {
+        let (inventory, _, _) = observed_inventory();
+        let root = SyncRootId("root".into());
+        let other = SyncRootId("other".into());
+        let old = crate::models::LocalIdentity {
+            device_id: 164,
+            inode: 42,
+            mount_id: None,
+            birth_ns: None,
+        };
+        let current = crate::models::LocalIdentity {
+            device_id: 116,
+            ..old.clone()
+        };
+        assert!(inventory.initial_scope(&root, &old, true).unwrap());
+        assert!(!inventory.initial_scope(&other, &old, false).unwrap());
+        assert!(inventory.initial_scope(&root, &current, false).is_err());
+        let replacement = crate::models::LocalIdentity {
+            inode: 43,
+            ..current.clone()
+        };
+        assert!(inventory
+            .rebind_admitted_scope(&root, &replacement)
+            .is_err());
+        assert!(inventory.initial_scope(&root, &old, false).unwrap());
+        inventory.rebind_admitted_scope(&root, &current).unwrap();
+        assert!(inventory.initial_scope(&root, &current, false).unwrap());
+        assert!(!inventory.initial_scope(&other, &old, false).unwrap());
+        assert!(inventory.initial_scope(&other, &current, false).is_err());
     }
 
     #[test]
