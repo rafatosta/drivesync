@@ -76,7 +76,7 @@ pub(super) fn editor(
             }
             let value = current.borrow();
             if let Some(local) = local.upgrade() {
-                local.set_subtitle(&crate::services::setup::display_path(&value.local_uri));
+                local.set_subtitle(&value.local_display_path);
             }
             if let Some(remote) = remote.upgrade() {
                 remote.set_subtitle(&value.remote_path);
@@ -185,7 +185,10 @@ pub(super) fn editor(
                 busy.set(false);
                 if group.upgrade().is_some_and(|g| g.is_mapped()) {
                     if let Ok(file) = result {
-                        current.borrow_mut().local_uri = file.uri().into();
+                        let mut current = current.borrow_mut();
+                        current.local_uri = file.uri().into();
+                        current.local_display_path =
+                            crate::services::setup::display_path(&current.local_uri);
                     }
                     render();
                 }

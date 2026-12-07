@@ -12,10 +12,15 @@ pub(super) fn invalid() -> glib::Error {
 impl Configuration {
     pub(super) fn encode(&self) -> String {
         let key = glib::KeyFile::new();
-        key.set_integer("Configuration", "version", 1);
+        key.set_integer("Configuration", "version", 2);
         key.set_boolean("Configuration", "on-demand", self.on_demand);
         key.set_string("Configuration", "account-id", &self.account_id.0);
         key.set_string("Configuration", "local-uri", &self.local_uri);
+        key.set_string(
+            "Configuration",
+            "local-display-path",
+            &self.local_display_path,
+        );
         key.set_string("Configuration", "remote-id", &self.remote_id);
         key.set_string("Configuration", "remote-path", &self.remote_path);
         key.to_data().into()
@@ -23,7 +28,8 @@ impl Configuration {
     pub(super) fn decode(account_id: &AccountId, text: &str) -> Result<Self, glib::Error> {
         let key = glib::KeyFile::new();
         key.load_from_data(text, glib::KeyFileFlags::NONE)?;
-        if key.integer("Configuration", "version")? != 1
+        let version = key.integer("Configuration", "version")?;
+        if !matches!(version, 1 | 2)
             || key.string("Configuration", "account-id")?.as_str() != account_id.0
         {
             return Err(invalid());
@@ -32,6 +38,13 @@ impl Configuration {
             on_demand: key.boolean("Configuration", "on-demand")?,
             account_id: account_id.clone(),
             local_uri: key.string("Configuration", "local-uri")?.into(),
+            local_display_path: if version == 2 {
+                key.string("Configuration", "local-display-path")?.into()
+            } else {
+                crate::services::local_folder::display(
+                    key.string("Configuration", "local-uri")?.as_str(),
+                )
+            },
             remote_id: key.string("Configuration", "remote-id")?.into(),
             remote_path: key.string("Configuration", "remote-path")?.into(),
         };
@@ -39,6 +52,7 @@ impl Configuration {
             || value.remote_path.is_empty()
             || !value.local_uri.starts_with("file://")
             || gio::File::for_uri(&value.local_uri).path().is_none()
+            || value.local_display_path.is_empty()
         {
             return Err(invalid());
         }

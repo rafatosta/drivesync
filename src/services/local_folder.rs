@@ -61,33 +61,69 @@ pub(crate) fn display(uri: &str) -> String {
     path.display().to_string()
 }
 
-/// A document-portal host path is only a routing hint; the Engine must independently
-/// resolve the item in its native synchronization root before admitting materialization.
-pub(crate) async fn activation_path(file: &gio::File) -> Result<PathBuf, glib::Error> {
+/// Resolves a selected or saved location to the path visible to the sandbox.
+/// Native host paths are matched only against document-portal entries explicitly
+/// granted to this application; the returned path is the portal mount path.
+pub(crate) async fn operational_path(file: &gio::File) -> Result<PathBuf, glib::Error> {
     let path = file.path().ok_or_else(|| {
         glib::Error::new(
             gio::IOErrorEnum::InvalidArgument,
             "A local file is required",
         )
     })?;
-    if !is_portal(&path) {
+    if is_portal(&path) || std::fs::metadata(&path).is_ok() {
         return Ok(path);
     }
-    let info = file
-        .query_info_future(
-            HOST_PATH,
-            gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
-            glib::Priority::DEFAULT,
-        )
-        .await?;
-    info.attribute_string(HOST_PATH)
-        .and_then(|value| decode_path(&value))
-        .ok_or_else(|| {
-            glib::Error::new(
-                gio::IOErrorEnum::NotSupported,
-                "The document portal did not expose a native activation path",
-            )
-        })
+    let mut roots = vec![
+        glib::user_runtime_dir().join("doc"),
+        PathBuf::from("/run/flatpak/doc"),
+    ];
+    roots.dedup();
+    for root in roots {
+        let Ok(entries) = std::fs::read_dir(root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let candidate = entry.path();
+            let portal_file = gio::File::for_path(&candidate);
+            let host = portal_file
+                .query_info(
+                    HOST_PATH,
+                    gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+                    None::<&gio::Cancellable>,
+                )
+                .ok()
+                .and_then(|info| {
+                    info.attribute_string(HOST_PATH)
+                        .and_then(|s| decode_path(&s))
+                });
+            if let Some(host) = host {
+                if let Ok(relative) = path.strip_prefix(host) {
+                    let resolved = candidate.join(relative);
+                    if std::fs::metadata(&resolved).is_ok() {
+                        return Ok(resolved);
+                    }
+                }
+            }
+        }
+    }
+    Err(glib::Error::new(
+        gio::IOErrorEnum::PermissionDenied,
+        "The selected folder is not available through the document portal",
+    ))
+}
+
+/// Resolves a saved URI without converting a portal path back to a host path.
+pub(crate) async fn operational_uri(uri: &str) -> Result<String, glib::Error> {
+    let file = gio::File::for_uri(uri);
+    Ok(gio::File::for_path(operational_path(&file).await?)
+        .uri()
+        .to_string())
+}
+
+/// Resolves an activated item to the same sandbox-visible path used by the Engine.
+pub(crate) async fn activation_path(file: &gio::File) -> Result<PathBuf, glib::Error> {
+    operational_path(file).await
 }
 
 #[cfg(test)]

@@ -4,13 +4,9 @@ use gio::prelude::*;
 /// Checks directory type and advertised write permission through GIO without
 /// modifying files. This does not prove durable portal access or sync readiness.
 pub(crate) async fn check_local_folder(uri: &str) -> Result<(), glib::Error> {
-    let file = gio::File::for_uri(uri);
-    if file.path().is_none() {
-        return Err(glib::Error::new(
-            gio::IOErrorEnum::NotSupported,
-            "A local folder is required",
-        ));
-    }
+    let selected = gio::File::for_uri(uri);
+    let file =
+        gio::File::for_path(crate::services::local_folder::operational_path(&selected).await?);
     let info = file
         .query_info_future(
             "standard::type,access::can-write",

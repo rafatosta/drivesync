@@ -8,6 +8,7 @@ fn fixture() -> Configuration {
         on_demand: false,
         account_id: AccountId("fixture/account".into()),
         local_uri: "file:///tmp/with%20spaces".into(),
+        local_display_path: "/tmp/with spaces".into(),
         remote_id: "opaque:/folder".into(),
         remote_path: "My Drive / Folder".into(),
     }
@@ -21,6 +22,13 @@ fn completed_record_rejects_legacy_drafts_wrong_accounts_and_invalid_fields() {
     );
     assert!(Configuration::decode(&AccountId("other".into()), &value.encode()).is_err());
     assert!(Configuration::decode(&value.account_id, "[Setup]\nlocal-uri=file:///tmp").is_err());
+    let v1 = value
+        .encode()
+        .replace("version=2", "version=1")
+        .replace("local-display-path=/tmp/with spaces\n", "");
+    let migrated = Configuration::decode(&value.account_id, &v1).unwrap();
+    assert_eq!(migrated.local_uri, value.local_uri);
+    assert_eq!(migrated.local_display_path, "/tmp/with spaces");
     for bad in [
         Configuration {
             remote_id: String::new(),

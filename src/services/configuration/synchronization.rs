@@ -20,20 +20,76 @@ pub(super) fn request(config: &Configuration) -> Option<StartSynchronizationRequ
 /// Hands completed account scopes to the Engine during application startup.
 pub(crate) async fn restore_synchronization(engine: &Engine, accounts: &[Account]) {
     for account in accounts {
-        if let Ok(Some(config)) = load(&account.id).await {
-            apply_synchronization(engine, &config).await;
+        match load(&account.id).await {
+            Ok(Some(mut config)) => {
+                let Ok(uri) =
+                    crate::services::local_folder::operational_uri(&config.local_uri).await
+                else {
+                    // A missing portal grant is an unavailable root, never an empty tree.
+                    retry_restoration(engine.clone(), account.id.clone());
+                    continue;
+                };
+                config.local_uri = uri;
+                // Re-encoding also migrates version-1 records without moving their scope data.
+                let _ = super::write(&super::storage::file(&account.id), &config).await;
+                apply_synchronization(engine, &config).await;
+            }
+            Ok(None) => {}
+            Err(error) if error.matches(gio::IOErrorEnum::InvalidData) => {}
+            Err(_) => retry_restoration(engine.clone(), account.id.clone()),
         }
     }
 }
 
 pub(super) async fn apply_synchronization(engine: &Engine, config: &Configuration) {
-    // Configuration validation guarantees a native path. The Engine publishes startup failures
-    // separately from the result of saving the settings.
+    // The saved URI resolves to the sandbox-visible document-portal path when applicable.
     if let Some(request) = request(config) {
-        crate::services::desktop_integration::configured_root(
-            &config.account_id,
-            Some(&request.local_root),
-        );
-        let _ = engine.configure_synchronization(request).await;
+        if engine
+            .configure_synchronization(request.clone())
+            .await
+            .is_ok()
+        {
+            crate::services::desktop_integration::configured_root(
+                &config.account_id,
+                Some(&request.local_root),
+            );
+        } else {
+            retry_restoration(engine.clone(), config.account_id.clone());
+        }
     }
+}
+
+fn retry_restoration(engine: Engine, account_id: drivesync_engine::AccountId) {
+    adw::gtk::glib::spawn_future_local(async move {
+        loop {
+            adw::gtk::glib::timeout_future(std::time::Duration::from_secs(15)).await;
+            let mut config = match load(&account_id).await {
+                Ok(Some(config)) => config,
+                Ok(None) => break,
+                Err(error) if error.matches(gio::IOErrorEnum::InvalidData) => break,
+                Err(_) => continue,
+            };
+            let Ok(uri) = crate::services::local_folder::operational_uri(&config.local_uri).await
+            else {
+                continue;
+            };
+            config.local_uri = uri;
+            let _ = super::write(&super::storage::file(&account_id), &config).await;
+            if let Some(request) = request(&config) {
+                if engine
+                    .configure_synchronization(request.clone())
+                    .await
+                    .is_ok()
+                {
+                    crate::services::desktop_integration::configured_root(
+                        &account_id,
+                        Some(&request.local_root),
+                    );
+                    break;
+                }
+            } else {
+                break;
+            }
+        }
+    });
 }

@@ -15,7 +15,7 @@ pub(crate) use synchronization::restore_synchronization;
 /// replacing saved choices. Failure leaves any previously completed record intact.
 pub(crate) async fn save_checked(
     engine: &Engine,
-    value: Configuration,
+    mut value: Configuration,
 ) -> Result<Configuration, String> {
     let target = file(&value.account_id);
     save_checked_to(engine, value, &target, None).await
@@ -35,6 +35,12 @@ async fn save_checked_to(
     target: &gio::File,
     nickname: Option<&str>,
 ) -> Result<Configuration, String> {
+    if value.local_display_path.is_empty() {
+        value.local_display_path = crate::services::local_folder::display(&value.local_uri);
+    }
+    value.local_uri = crate::services::local_folder::operational_uri(&value.local_uri)
+        .await
+        .map_err(|_| gettext("The selected folder is unavailable. Choose another folder."))?;
     let account = validation::validate(engine, &value).await?;
     let name = nickname.map(str::trim).filter(|name| !name.is_empty());
     let changed = name.is_some() && name != account.display_name.as_deref();

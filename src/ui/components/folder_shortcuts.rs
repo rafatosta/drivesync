@@ -1,5 +1,5 @@
 //! Account-bound cards that open the saved local and remote folders.
-use crate::services::{configuration::Configuration, setup};
+use crate::services::configuration::Configuration;
 use adw::{gtk, prelude::*};
 use drivesync_engine::{Account, ProviderId};
 use gettextrs::gettext;
@@ -117,7 +117,7 @@ fn render(
         "folder-symbolic",
         "folder-open-symbolic",
         &gettext("Folder on this computer"),
-        &local_path(&configuration.local_uri),
+        &local_path(&configuration.local_display_path),
     );
     local.set_widget_name("folder-shortcut-local");
     let uri = configuration.local_uri.clone();
@@ -222,8 +222,7 @@ fn remote_url(id: &str) -> String {
 }
 
 /// Shortens paths inside the home directory for compact presentation.
-fn local_path(uri: &str) -> String {
-    let path = setup::display_path(uri);
+fn local_path(path: &str) -> String {
     let home = glib::home_dir();
     let Ok(rest) = std::path::Path::new(&path).strip_prefix(&home) else {
         return path;
@@ -238,6 +237,7 @@ fn local_path(uri: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::setup;
 
     #[test]
     fn home_paths_are_abbreviated_without_changing_other_locations() {
@@ -245,11 +245,17 @@ mod tests {
         let uri = gio::File::for_path(home.join("DriveSync/Pessoal"))
             .uri()
             .to_string();
-        assert_eq!(local_path(&uri), "~/DriveSync/Pessoal");
+        assert_eq!(
+            local_path(&setup::display_path(&uri)),
+            "~/DriveSync/Pessoal"
+        );
         let outside = gio::File::for_path("/tmp/drivesync-shortcut")
             .uri()
             .to_string();
-        assert_eq!(local_path(&outside), "/tmp/drivesync-shortcut");
+        assert_eq!(
+            local_path(&setup::display_path(&outside)),
+            "/tmp/drivesync-shortcut"
+        );
     }
 
     #[test]

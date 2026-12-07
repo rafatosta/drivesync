@@ -24,6 +24,13 @@ enum Identity {
         inode: u64,
         birth_ns: u128,
     },
+    /// The portal's persistent document identifier anchors a FUSE inode across restarts.
+    /// FUSE does not provide birth time, so device/inode alone is not persisted as proof.
+    DocumentPortal {
+        document: Vec<u8>,
+        subpath: Vec<Vec<u8>>,
+        inode: u64,
+    },
     Native(LocalIdentity),
 }
 
@@ -51,6 +58,17 @@ struct InodeLookup {
 }
 
 fn identity(root: &File, runtime: &LocalIdentity) -> EngineResult<Identity> {
+    let descriptor = PathBuf::from(format!("/proc/self/fd/{}", root.as_raw_fd()));
+    if let Some((document, subpath)) = std::fs::read_link(descriptor)
+        .ok()
+        .and_then(|path| document_portal_path(&path))
+    {
+        return Ok(Identity::DocumentPortal {
+            document,
+            subpath,
+            inode: runtime.inode,
+        });
+    }
     let mut stat = std::mem::MaybeUninit::<libc::statfs>::uninit();
     // A successful fstatfs initializes the output buffer.
     if unsafe { libc::fstatfs(root.as_raw_fd(), stat.as_mut_ptr()) } != 0 {
@@ -89,8 +107,52 @@ fn identity(root: &File, runtime: &LocalIdentity) -> EngineResult<Identity> {
     })
 }
 
+fn document_portal_path(path: &Path) -> Option<(Vec<u8>, Vec<Vec<u8>>)> {
+    use std::os::unix::ffi::OsStrExt;
+    let mut mounts = vec![PathBuf::from("/run/flatpak/doc")];
+    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") {
+        mounts.push(PathBuf::from(runtime).join("doc"));
+    }
+    for mount in mounts {
+        let Ok(relative) = path.strip_prefix(mount) else {
+            continue;
+        };
+        let parts: Vec<_> = relative
+            .components()
+            .filter_map(|part| match part {
+                std::path::Component::Normal(name) => Some(name.as_bytes().to_vec()),
+                _ => None,
+            })
+            .collect();
+        if let Some((document, subpath)) = parts.split_first() {
+            if !document.is_empty() {
+                return Some((document.clone(), subpath.to_vec()));
+            }
+        }
+    }
+    None
+}
+
+pub(super) fn supports_missing_birth_time(root: &File) -> bool {
+    std::fs::read_link(format!("/proc/self/fd/{}", root.as_raw_fd()))
+        .ok()
+        .and_then(|path| document_portal_path(&path))
+        .is_some()
+}
+
 fn changed() -> crate::EngineError {
     synchronization::error(SynchronizationErrorKind::LocalRootIdentityChanged)
+}
+
+fn saved_identity_matches(saved: &Identity, current: &Identity) -> bool {
+    saved == current
+        || matches!(
+            (saved, current),
+            (
+                Identity::Native(native),
+                Identity::DocumentPortal { inode, .. }
+            ) if native.inode == *inode
+        )
 }
 
 fn fd_path(directory: &File, name: &str) -> PathBuf {
@@ -192,10 +254,9 @@ pub(super) fn verify(
         return Err(unavailable());
     }
     let identity = identity(root, runtime)?;
-    if saved
-        .as_ref()
-        .is_some_and(|binding| binding.scope != scope.0 || binding.identity != identity)
-    {
+    if saved.as_ref().is_some_and(|binding| {
+        binding.scope != scope.0 || !saved_identity_matches(&binding.identity, &identity)
+    }) {
         return Err(changed());
     }
 
@@ -238,4 +299,44 @@ pub(super) fn verify(
         }
     };
     publish(&storage, &saved_path, &marker)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn portal_identity_uses_document_id_and_relative_root() {
+        assert_eq!(
+            document_portal_path(Path::new("/run/flatpak/doc/ab12/folder")),
+            Some((b"ab12".to_vec(), vec![b"folder".to_vec()]))
+        );
+        assert_eq!(
+            document_portal_path(Path::new("/run/flatpak/doc/ab12")),
+            Some((b"ab12".to_vec(), Vec::new()))
+        );
+        assert_eq!(document_portal_path(Path::new("/home/user/folder")), None);
+    }
+
+    #[test]
+    fn prior_native_binding_transitions_only_for_the_same_inode() {
+        let native = Identity::Native(LocalIdentity {
+            device_id: 1,
+            inode: 42,
+            mount_id: Some(1),
+            birth_ns: Some(123),
+        });
+        let portal = Identity::DocumentPortal {
+            document: b"ab12".to_vec(),
+            subpath: Vec::new(),
+            inode: 42,
+        };
+        assert!(saved_identity_matches(&native, &portal));
+        let replacement = Identity::DocumentPortal {
+            document: b"ab12".to_vec(),
+            subpath: Vec::new(),
+            inode: 43,
+        };
+        assert!(!saved_identity_matches(&native, &replacement));
+    }
 }

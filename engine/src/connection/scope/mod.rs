@@ -74,7 +74,7 @@ impl WriterLease {
             mount_id: None,
             birth_ns: crate::models::birth_ns(&meta),
         };
-        if identity.birth_ns.is_none() {
+        if identity.birth_ns.is_none() && !binding::supports_missing_birth_time(&parent) {
             return Err(unavailable());
         }
         directories.push(parent);
