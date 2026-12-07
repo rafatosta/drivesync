@@ -324,8 +324,8 @@ msgid "Left the observed folder"
 msgstr "Saiu da pasta observada"
 
 #: src/features/dashboard/components/local_history.rs
-msgid "Renamed"
-msgstr "Renomeação detectada"
+msgid "Renamed automatically"
+msgstr "Renomeado automaticamente"
 
 #: src/features/dashboard/components/local_history.rs
 msgid "Moved"
@@ -1622,8 +1622,12 @@ msgid "This Google Drive file type cannot be synchronized."
 msgstr "O DriveSync não sincroniza este tipo de arquivo do Google Drive."
 
 #: src/ui/dashboard/presentation/synchronization/mod.rs
-msgid "Multiple items would use the same name. Rename one of them to continue."
-msgstr "Vários itens usariam o mesmo nome. Renomeie um deles para continuar."
+msgid "DriveSync is resolving duplicate names automatically while preserving each file."
+msgstr "O DriveSync está resolvendo nomes duplicados automaticamente e preservando cada arquivo."
+
+#: src/ui/dashboard/pages/diagnostic.rs
+msgid "Duplicate names need attention"
+msgstr "Nomes duplicados precisam de atenção"
 
 #: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "An existing local file occupies the Google Workspace shortcut path."

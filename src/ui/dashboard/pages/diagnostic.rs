@@ -1,4 +1,4 @@
-//! Account-scoped synchronization problems and revision-bound conflict review.
+//! Account-scoped synchronization problems and revision-bound content-conflict review.
 use super::{conflicts, duplicate_names};
 use adw::{gtk, prelude::*};
 use drivesync_engine::{Account, Engine, SynchronizationIssueKind};
@@ -24,25 +24,9 @@ pub(in crate::ui::dashboard) fn show(
     let problems = adw::PreferencesGroup::builder()
         .title(gettext("Problems found"))
         .build();
-    let occurrences = duplicate_names::occurrences(
-        view.root
-            .as_ref()
-            .map_or(&[], |root| root.pending.as_slice()),
-    );
-    let has_duplicates = !occurrences.is_empty();
-    if has_duplicates {
-        content.add(&duplicate_names::build(occurrences, navigation));
-    }
     let mut descriptions = Vec::new();
-    if let Some(status) = status
-        .filter(|status| {
-            !has_duplicates
-                || !status
-                    .issue
-                    .as_ref()
-                    .is_some_and(|issue| duplicate_names::is_duplicate(issue.kind))
-        })
-        .filter(|s| s.state != drivesync_engine::SynchronizationState::Stopped)
+    if let Some(status) =
+        status.filter(|s| s.state != drivesync_engine::SynchronizationState::Stopped)
     {
         if let Some(issue) = status.issue.as_ref().filter(|issue| {
             issue.kind != SynchronizationIssueKind::Conflict
@@ -55,12 +39,16 @@ pub(in crate::ui::dashboard) fn show(
                     ))
         }) {
             use SynchronizationIssueKind as I;
-            let title = match issue.kind {
-                I::Unsupported(_) => gettext("Item could not be synchronized"),
-                I::TrashRefused => gettext("Move to trash refused"),
-                I::RecoveryRequired => gettext("Interrupted operation needs verification"),
-                I::TrashRecoveryRequired => gettext("Trash recovery needs verification"),
-                _ => gettext("Synchronization needs attention"),
+            let title = if duplicate_names::is_duplicate(issue.kind) {
+                gettext("Duplicate names need attention")
+            } else {
+                match issue.kind {
+                    I::Unsupported(_) => gettext("Item could not be synchronized"),
+                    I::TrashRefused => gettext("Move to trash refused"),
+                    I::RecoveryRequired => gettext("Interrupted operation needs verification"),
+                    I::TrashRecoveryRequired => gettext("Trash recovery needs verification"),
+                    _ => gettext("Synchronization needs attention"),
+                }
             };
             let description =
                 crate::ui::dashboard::presentation::synchronization::description(status);
@@ -111,7 +99,7 @@ pub(in crate::ui::dashboard) fn show(
             descriptions.push(description);
         }
     }
-    if descriptions.is_empty() && !has_duplicates && view.state.attention.has_problem() {
+    if descriptions.is_empty() && view.state.attention.has_problem() {
         problems.add(
             &adw::ActionRow::builder()
                 .title(gettext("Synchronization needs attention"))
@@ -145,7 +133,7 @@ pub(in crate::ui::dashboard) fn show(
         engine.clone(),
         account.clone(),
         Some(navigation.clone()),
-        descriptions.is_empty() && !has_duplicates,
+        descriptions.is_empty(),
     );
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&adw::HeaderBar::new());
@@ -156,13 +144,12 @@ pub(in crate::ui::dashboard) fn show(
 }
 
 fn is_problem(kind: SynchronizationIssueKind) -> bool {
-    !duplicate_names::is_duplicate(kind)
-        && !matches!(
-            kind,
-            SynchronizationIssueKind::Deferred
-                | SynchronizationIssueKind::DeferredFor(_)
-                | SynchronizationIssueKind::PreconditionFailed
-        )
+    !matches!(
+        kind,
+        SynchronizationIssueKind::Deferred
+            | SynchronizationIssueKind::DeferredFor(_)
+            | SynchronizationIssueKind::PreconditionFailed
+    )
 }
 
 fn pending_description(pending: &drivesync_engine::SynchronizationPending) -> String {

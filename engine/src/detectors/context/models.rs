@@ -59,6 +59,9 @@ impl ContextConfig {
             destination_remote_parent_id: Evidence::NotCollected,
             remote_move_cycle: Evidence::NotCollected,
             destination_remote_matches: Evidence::NotCollected,
+            destination_remote_names: Evidence::NotCollected,
+            destination_remote_associations: Evidence::NotCollected,
+            destination_local_names: Evidence::NotCollected,
             destination_local_occupied: Evidence::NotCollected,
             local_replacement: Evidence::NotCollected,
             projection_issue: None,
@@ -98,6 +101,12 @@ pub(crate) struct Environment {
     pub remote_move_cycle: Evidence<bool>,
     /// Known remote destination collisions.
     pub destination_remote_matches: Evidence<Vec<RemoteId>>,
+    /// Raw names occupied by direct remote siblings.
+    pub destination_remote_names: Evidence<Vec<String>>,
+    /// Direct remote siblings with a confirmed Inventory association.
+    pub destination_remote_associations: Evidence<Vec<RemoteId>>,
+    /// Names currently occupying the corresponding local parent directory.
+    pub destination_local_names: Evidence<Vec<String>>,
     /// Whether the local destination is occupied, when checked.
     pub destination_local_occupied: Evidence<bool>,
 }

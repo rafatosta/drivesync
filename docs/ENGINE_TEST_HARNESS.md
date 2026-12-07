@@ -28,9 +28,12 @@ drop them before effects, lose responses after effects, truncate downloads, dela
 them at explicit gates. Causal markers distinguish request admission, committed mutations and the
 revision observed by a successful changes request. Wall-clock timestamps alone do not establish order.
 
-Scenarios cover initial synchronization, bidirectional changes, autonomous monitoring, conflicts,
-recovery, multiple accounts and the public Engine contract. Infrastructure regressions validate the
-Harness itself. Rustdoc and executable scenarios define helper contracts and exact assertions.
+Scenarios cover initial synchronization, bidirectional changes, autonomous monitoring, content
+conflicts, automatic remote-name collision suffixes (including on-demand projections), recovery,
+multiple accounts and the public Engine contract. The duplicate-name scenarios check that every
+remote identity keeps its ID and content while projected local paths converge. Infrastructure
+regressions validate the Harness itself. Rustdoc and executable scenarios define helper contracts
+and exact assertions.
 
 Public contract tests exercise global/account views, subscriptions, lifecycle replacement, scoped
 actions, transfer progress and captured audits. Subscriptions retain the latest value and may coalesce

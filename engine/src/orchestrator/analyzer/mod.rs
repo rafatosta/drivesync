@@ -3,6 +3,7 @@
 pub(super) mod activity;
 mod conflicts;
 mod models;
+mod name_collisions;
 mod on_demand;
 mod projections;
 mod trash;
@@ -78,8 +79,20 @@ fn analyze_item(file: &File) -> Decision {
     let _sample = crate::performance::Sample::begin("analysis");
     let validation = validate(file);
     let changeset = compare(file);
+    if file.environment.projection_issue
+        == Some(crate::SynchronizationProjectionIssue::NameCollision)
+    {
+        if let Some(decision) =
+            name_collisions::analyze(file, validation.clone(), changeset.clone())
+        {
+            return decision;
+        }
+    }
     if validation.status != ValidationStatus::InvalidInput
         && file.environment.projection_issue.is_some()
+        && !(file.environment.projection_issue
+            == Some(crate::SynchronizationProjectionIssue::NameCollision)
+            && name_collisions::recognized_group(file))
     {
         return decision(
             DecisionStatus::Unsupported,
@@ -1391,12 +1404,14 @@ fn assess_execution(
                         "local.path",
                         "A known local source path is required.",
                     );
-                    execution_check(
-                        &mut checks,
-                        matches!(file.local.identity, Evidence::Known(_)),
-                        "local.identity",
-                        "A local identity is required to recheck the source.",
-                    );
+                    if operation.action != OperationAction::RenameRemote {
+                        execution_check(
+                            &mut checks,
+                            matches!(file.local.identity, Evidence::Known(_)),
+                            "local.identity",
+                            "A local identity is required to recheck the source.",
+                        );
+                    }
                 }
             }
             OperationAction::UpdateLocalContent

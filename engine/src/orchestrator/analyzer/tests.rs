@@ -64,6 +64,9 @@ pub(in crate::orchestrator) fn fixture() -> File {
             destination_remote_parent_id: Evidence::NotCollected,
             remote_move_cycle: Evidence::Known(false),
             destination_remote_matches: Evidence::NotCollected,
+            destination_remote_names: Evidence::NotCollected,
+            destination_remote_associations: Evidence::NotCollected,
+            destination_local_names: Evidence::NotCollected,
             destination_local_occupied: Evidence::NotCollected,
         },
         inventory_lookup: InventoryLookupStatus::Found,
@@ -1198,4 +1201,103 @@ fn native_migration_requires_exact_managed_association_and_preserves_remote_iden
             "case {scenario}"
         );
     }
+}
+
+#[test]
+fn remote_name_collision_renames_the_stable_nonassociated_identity() {
+    let mut file = fixture();
+    file.environment.projection_issue = Some(crate::SynchronizationProjectionIssue::NameCollision);
+    file.environment.destination_remote_matches = Evidence::Known(vec![
+        RemoteId("remote-a".into()),
+        RemoteId("remote-b".into()),
+    ]);
+    file.environment.destination_remote_names = Evidence::Known(vec!["file.txt".into()]);
+    file.environment.destination_remote_associations =
+        Evidence::Known(vec![RemoteId("remote-b".into())]);
+    file.environment.destination_local_names = Evidence::Known(vec!["file.txt".into()]);
+
+    let result = name_collisions::analyze(&file, validate(&file), compare(&file)).unwrap();
+
+    assert_eq!(result.status, DecisionStatus::Ready, "{}", result.reason);
+    assert_eq!(result.operations.len(), 1);
+    assert_eq!(result.operations[0].action, OperationAction::RenameRemote);
+    assert_eq!(
+        result.operations[0].remote_id,
+        Some(RemoteId("remote-a".into()))
+    );
+    assert_eq!(result.operations[0].name.as_deref(), Some("file (1).txt"));
+    assert!(name_collisions::recognized_group(&file));
+}
+
+#[test]
+fn existing_inventory_association_keeps_the_original_name() {
+    let mut file = fixture();
+    file.environment.projection_issue = Some(crate::SynchronizationProjectionIssue::NameCollision);
+    file.environment.destination_remote_matches = Evidence::Known(vec![
+        RemoteId("remote-a".into()),
+        RemoteId("remote-b".into()),
+    ]);
+    file.environment.destination_remote_names = Evidence::Known(vec!["file.txt".into()]);
+    file.environment.destination_remote_associations =
+        Evidence::Known(vec![RemoteId("remote-a".into())]);
+    file.environment.destination_local_names = Evidence::Known(vec!["file.txt".into()]);
+
+    assert!(name_collisions::analyze(&file, validate(&file), compare(&file)).is_none());
+}
+
+#[test]
+fn collision_suffixes_are_unique_for_every_member_and_skip_reserved_names() {
+    for (remote_id, expected) in [("remote-b", "file (3).txt"), ("remote-c", "file (4).txt")] {
+        let mut file = fixture();
+        file.identity.remote_id = Some(RemoteId(remote_id.into()));
+        file.remote.id = Some(RemoteId(remote_id.into()));
+        file.environment.projection_issue =
+            Some(crate::SynchronizationProjectionIssue::NameCollision);
+        file.environment.destination_remote_matches = Evidence::Known(vec![
+            RemoteId("remote-a".into()),
+            RemoteId("remote-b".into()),
+            RemoteId("remote-c".into()),
+        ]);
+        file.environment.destination_remote_names =
+            Evidence::Known(vec!["file.txt".into(), "file (1).txt".into()]);
+        file.environment.destination_remote_associations =
+            Evidence::Known(vec![RemoteId("remote-a".into())]);
+        file.environment.destination_local_names =
+            Evidence::Known(vec!["file.txt".into(), "file (2).txt".into()]);
+
+        let result = name_collisions::analyze(&file, validate(&file), compare(&file)).unwrap();
+        assert_eq!(result.status, DecisionStatus::Ready, "{}", result.reason);
+        assert_eq!(result.operations[0].name.as_deref(), Some(expected));
+    }
+}
+
+#[test]
+fn new_remote_duplicate_registers_its_identity_before_the_rename() {
+    let mut file = initial_remote(false, false);
+    file.identity.remote_id = Some(RemoteId("remote-z".into()));
+    file.remote.id = Some(RemoteId("remote-z".into()));
+    file.environment.projection_issue = Some(crate::SynchronizationProjectionIssue::NameCollision);
+    file.environment.destination_remote_matches = Evidence::Known(vec![
+        RemoteId("remote-a".into()),
+        RemoteId("remote-z".into()),
+    ]);
+    file.environment.destination_remote_names = Evidence::Known(vec!["file.txt".into()]);
+    file.environment.destination_remote_associations =
+        Evidence::Known(vec![RemoteId("remote-a".into())]);
+    file.environment.destination_local_names = Evidence::Known(Vec::new());
+
+    let result = analyze(&file);
+
+    assert_eq!(result.status, DecisionStatus::Ready, "{}", result.reason);
+    assert_eq!(result.operations.len(), 2);
+    assert_eq!(
+        result.operations[0].action,
+        OperationAction::RegisterIdentity
+    );
+    assert_eq!(result.operations[1].action, OperationAction::RenameRemote);
+    assert_eq!(
+        result.operations[1].depends_on,
+        vec![result.operations[0].step]
+    );
+    assert_eq!(result.operations[1].name.as_deref(), Some("file (1).txt"));
 }

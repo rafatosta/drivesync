@@ -8,6 +8,62 @@ use crate::{
 
 pub(crate) const PRIVATE_TRASH_PREFIX: &str = ".drivesync-trash-";
 
+/// Return the first available deterministic sibling name for a remote name collision.
+///
+/// Recognized compound extensions are kept intact. A name that already ends in a numeric
+/// collision suffix reuses its original stem so repeated rounds do not chain suffixes.
+pub(crate) fn collision_name(
+    name: &str,
+    occupied: &std::collections::BTreeSet<String>,
+) -> Option<String> {
+    if !valid_name(name) {
+        return None;
+    }
+    let (stem, extension) = split_collision_extension(name);
+    let stem = strip_collision_suffix(stem);
+    for number in 1u64.. {
+        let candidate = format!("{stem} ({number}){extension}");
+        if !valid_name(&candidate) {
+            return None;
+        }
+        if !occupied.contains(&candidate) {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn split_collision_extension(name: &str) -> (&str, &str) {
+    const COMPOUND: &[&str] = &[".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".user.js"];
+    if let Some(extension) = COMPOUND
+        .iter()
+        .find(|extension| name.len() > extension.len() && name.ends_with(**extension))
+    {
+        return name.split_at(name.len() - extension.len());
+    }
+    match name.rfind('.') {
+        Some(0) | None => (name, ""),
+        Some(index) => name.split_at(index),
+    }
+}
+
+fn strip_collision_suffix(stem: &str) -> &str {
+    let Some(open) = stem.rfind(" (") else {
+        return stem;
+    };
+    let suffix = &stem[open + 2..];
+    if !suffix.is_empty()
+        && suffix.ends_with(')')
+        && suffix[..suffix.len() - 1]
+            .bytes()
+            .all(|byte| byte.is_ascii_digit())
+    {
+        &stem[..open]
+    } else {
+        stem
+    }
+}
+
 pub(crate) fn private_trash_name(name: &std::ffi::OsStr) -> bool {
     name.to_str()
         .and_then(|name| name.strip_prefix(PRIVATE_TRASH_PREFIX))
@@ -170,5 +226,40 @@ mod tests {
         for mime in ["text/html", "application/octet-stream"] {
             assert_eq!(local_name("real.html", mime).as_deref(), Some("real.html"));
         }
+    }
+
+    #[test]
+    fn collision_names_keep_extensions_and_skip_occupied_suffixes() {
+        let occupied = [
+            "document.pdf".to_owned(),
+            "document (1).pdf".to_owned(),
+            "document (3).pdf".to_owned(),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(
+            collision_name("document.pdf", &occupied).as_deref(),
+            Some("document (2).pdf")
+        );
+        assert_eq!(
+            collision_name("backup.tar.gz", &Default::default()).as_deref(),
+            Some("backup (1).tar.gz")
+        );
+        assert_eq!(
+            collision_name(
+                "document (1).pdf",
+                &["document (1).pdf".to_owned()].into_iter().collect()
+            )
+            .as_deref(),
+            Some("document (2).pdf")
+        );
+        assert_eq!(
+            collision_name(".gitignore", &Default::default()).as_deref(),
+            Some(".gitignore (1)")
+        );
+        assert_eq!(
+            collision_name("report", &Default::default()).as_deref(),
+            Some("report (1)")
+        );
     }
 }

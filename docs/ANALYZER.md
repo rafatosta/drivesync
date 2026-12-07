@@ -10,6 +10,7 @@ Evaluate consolidated synchronization evidence and determine appropriate synchro
 - Compare local and remote observations against the confirmed baseline.
 - Identify changes, conflicts, unsupported representations and insufficient evidence.
 - Determine applicable operations and assess their feasibility.
+- Resolve fully observed remote file-name collisions using confirmed Inventory associations and stable remote IDs.
 
 ## Boundaries
 
@@ -17,7 +18,7 @@ Analysis is synchronous and uses only supplied facts. It does not perform I/O, e
 
 ## Principles
 
-Preserve account and root isolation. Indeterminate evidence establishes neither confirmed absence nor incompatibility. Decisions must not authorize destructive effects based on insufficient evidence. Recoverable trash, conflict choices and provider-native representations must respect their applicable evidence and authorization requirements.
+Preserve account and root isolation. Indeterminate evidence establishes neither confirmed absence nor incompatibility. Decisions must not authorize destructive effects based on insufficient evidence. Name-collision plans keep the existing name for the confirmed association, or the lowest stable remote identity when no association exists; remaining files receive the first available numeric suffix. The provider revalidates each destination and the Engine observes the result before planning later work. Recoverable trash, content conflict choices and provider-native representations must respect their applicable evidence and authorization requirements.
 
 Observability describes analysis activity and decisions without changing functional behavior. A completed decision does not establish execution or convergence.
 

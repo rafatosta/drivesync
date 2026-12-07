@@ -1,7 +1,7 @@
-//! Conflicts and ambiguities: the behavior the Engine currently defines, without new policies.
+//! Content conflicts remain reviewable; remote name collisions resolve without user input.
 //!
-//! Every test checks the safety floor (both versions survive, nothing is overwritten or lost,
-//! the blocker is surfaced and stable) and then the specific outcome the Engine defines today.
+//! Content-conflict tests retain both versions and publish a stable blocker; duplicate-name tests
+//! check distinct remote identities, preserved contents and confirmed automatic convergence.
 use super::super::*;
 use crate::SynchronizationIssueKind as Issue;
 
@@ -146,7 +146,7 @@ async fn name_collision_at_initial_synchronization_keeps_both_suite_regular() {
 }
 
 #[tokio::test]
-async fn duplicate_remote_names_are_not_projected_locally_and_are_reported_suite_regular() {
+async fn duplicate_remote_names_are_renamed_and_projected_individually_suite_regular() {
     let h = Scenario::new("duplicates")
         .account(
             "a",
@@ -157,56 +157,180 @@ async fn duplicate_remote_names_are_not_projected_locally_and_are_reported_suite
         )
         .launch(Mode::Plain)
         .await;
-    assert_held(&h).await;
+    let original_ids: std::collections::BTreeSet<_> = h
+        .remote("a")
+        .children(&h.remote_root("a"))
+        .into_iter()
+        .filter(|(name, _)| name == "dup.txt")
+        .map(|(_, id)| id)
+        .collect();
+    h.converge("a").await;
     assert_eq!(
         h.local("a").read("fine.txt"),
         b"fine",
         "unambiguous siblings still synchronize"
     );
-    assert!(
-        !h.local("a").exists("dup.txt"),
-        "an ambiguous name must not pick a winner"
-    );
+    let first = h.local("a").read("dup.txt");
+    let second = h.local("a").read("dup (1).txt");
+    assert_ne!(first, second, "both distinct remote contents must survive");
+    assert!(first == b"first" || second == b"first");
+    assert!(first == b"second one" || second == b"second one");
+    let remote_items = h.remote("a").children(&h.remote_root("a"));
+    let resulting_ids: std::collections::BTreeSet<_> = remote_items
+        .iter()
+        .filter(|(name, _)| name == "dup.txt" || name == "dup (1).txt")
+        .map(|(_, id)| id.clone())
+        .collect();
+    assert_eq!(resulting_ids, original_ids, "renames preserve remote IDs");
     assert_eq!(
-        h.remote("a")
-            .children(&h.remote_root("a"))
+        remote_items
             .iter()
-            .filter(|(n, _)| n == "dup.txt")
+            .filter(|(name, _)| name == "dup.txt")
             .count(),
-        2
+        1
     );
     assert_eq!(
-        h.blocker("a"),
-        Some(Issue::Unsupported(Some(
-            crate::SynchronizationProjectionIssue::NameCollision
-        )))
+        remote_items
+            .iter()
+            .filter(|(name, _)| name == "dup (1).txt")
+            .count(),
+        1
     );
+    assert_eq!(h.blocker("a"), None);
     h.finish().await;
 }
 
 #[tokio::test]
-async fn a_duplicate_created_after_convergence_leaves_the_original_untouched_suite_regular() {
+async fn a_duplicate_created_after_convergence_keeps_its_association_suite_regular() {
     let h = Scenario::new("duplicate-later")
         .account("a", Seed::new().remote_file("dup.txt", b"first"))
         .launch(Mode::Plain)
         .await;
     h.converge("a").await;
     let inode = h.local("a").inode("dup.txt");
-    h.remote("a")
+    let original_id = h.remote_id("a", "dup.txt");
+    let new_id = h
+        .remote("a")
         .create_file(&h.remote_root("a"), "dup.txt", b"second one");
-    assert_held(&h).await;
+    h.converge("a").await;
     assert_eq!(h.local("a").read("dup.txt"), b"first");
+    assert_eq!(h.local("a").read("dup (1).txt"), b"second one");
     assert_eq!(
         h.local("a").inode("dup.txt"),
         inode,
         "the original replica must not be replaced"
     );
+    let resulting_ids: std::collections::BTreeSet<_> = h
+        .remote("a")
+        .children(&h.remote_root("a"))
+        .into_iter()
+        .filter(|(name, _)| name == "dup.txt" || name == "dup (1).txt")
+        .map(|(_, id)| id)
+        .collect();
+    assert_eq!(resulting_ids, [original_id, new_id].into_iter().collect());
+    assert_eq!(h.blocker("a"), None);
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn three_remote_duplicates_receive_distinct_sequential_suffixes_suite_regular() {
+    let h = Scenario::new("three-remote-duplicates")
+        .account(
+            "a",
+            Seed::new()
+                .remote_file("report.pdf", b"one")
+                .remote_file("report.pdf", b"two")
+                .remote_file("report.pdf", b"three"),
+        )
+        .launch(Mode::Plain)
+        .await;
+    let original_ids: std::collections::BTreeSet<_> = h
+        .remote("a")
+        .children(&h.remote_root("a"))
+        .into_iter()
+        .filter(|(name, _)| name == "report.pdf")
+        .map(|(_, id)| id)
+        .collect();
+    h.converge("a").await;
+    let names = ["report.pdf", "report (1).pdf", "report (2).pdf"];
+    let mut content = names
+        .iter()
+        .map(|name| h.local("a").read(name))
+        .collect::<Vec<_>>();
+    content.sort();
     assert_eq!(
-        h.blocker("a"),
-        Some(Issue::Unsupported(Some(
-            crate::SynchronizationProjectionIssue::NameCollision
-        )))
+        content,
+        [b"one".to_vec(), b"three".to_vec(), b"two".to_vec()]
     );
+    let remote_items = h.remote("a").children(&h.remote_root("a"));
+    let resulting_ids: std::collections::BTreeSet<_> = remote_items
+        .iter()
+        .filter(|(name, _)| names.contains(&name.as_str()))
+        .map(|(_, id)| id.clone())
+        .collect();
+    assert_eq!(resulting_ids, original_ids);
+    for name in names {
+        assert_eq!(remote_items.iter().filter(|(n, _)| n == name).count(), 1);
+    }
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn existing_suffixes_are_preserved_and_skipped_suite_regular() {
+    let h = Scenario::new("duplicate-with-reserved-suffix")
+        .account(
+            "a",
+            Seed::new()
+                .remote_file("report.pdf", b"first")
+                .remote_file("report.pdf", b"second")
+                .remote_file("report (1).pdf", b"reserved"),
+        )
+        .launch(Mode::Plain)
+        .await;
+    let reserved_id = h
+        .remote("a")
+        .children(&h.remote_root("a"))
+        .into_iter()
+        .find(|(name, _)| name == "report (1).pdf")
+        .unwrap()
+        .1;
+    h.converge("a").await;
+    assert_eq!(h.local("a").read("report.pdf"), b"first");
+    assert_eq!(h.local("a").read("report (1).pdf"), b"reserved");
+    assert_eq!(h.local("a").read("report (2).pdf"), b"second");
+    assert_eq!(h.remote_id("a", "report (1).pdf"), reserved_id);
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn identical_remote_contents_still_keep_both_remote_identities_suite_regular() {
+    let h = Scenario::new("identical-duplicate-content")
+        .account(
+            "a",
+            Seed::new()
+                .remote_file("same.bin", b"identical")
+                .remote_file("same.bin", b"identical"),
+        )
+        .launch(Mode::Plain)
+        .await;
+    let original_ids: std::collections::BTreeSet<_> = h
+        .remote("a")
+        .children(&h.remote_root("a"))
+        .into_iter()
+        .filter(|(name, _)| name == "same.bin")
+        .map(|(_, id)| id)
+        .collect();
+    h.converge("a").await;
+    assert_eq!(h.local("a").read("same.bin"), b"identical");
+    assert_eq!(h.local("a").read("same (1).bin"), b"identical");
+    let resulting_ids: std::collections::BTreeSet<_> = h
+        .remote("a")
+        .children(&h.remote_root("a"))
+        .into_iter()
+        .filter(|(name, _)| name == "same.bin" || name == "same (1).bin")
+        .map(|(_, id)| id)
+        .collect();
+    assert_eq!(resulting_ids, original_ids);
     h.finish().await;
 }
 

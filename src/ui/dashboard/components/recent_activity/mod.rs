@@ -204,7 +204,7 @@ fn activity_row_subtitle(activity: &RecentActivityEntry, now_ms: i64) -> String 
         RecentActivityKind::Upload => "Uploaded",
         RecentActivityKind::Download => "Downloaded",
         RecentActivityKind::Update => "Updated",
-        RecentActivityKind::Rename => "Renamed",
+        RecentActivityKind::Rename => "Renamed automatically",
         RecentActivityKind::Move => "Moved",
         RecentActivityKind::Trash => "Moved to trash",
         RecentActivityKind::CreateFolder => "Folder created",

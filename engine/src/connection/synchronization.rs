@@ -606,7 +606,16 @@ fn recent_activity(
             _ => None,
         });
     let name = match operation.action {
-        Action::RenameRemote => remote_name.or(local_name),
+        Action::RenameRemote => {
+            let previous = record.and_then(|record| match &record.remote.name {
+                Evidence::Known(name) => Some(name.as_str()),
+                _ => None,
+            });
+            match (previous, remote_name.as_deref()) {
+                (Some(previous), Some(current)) => Some(format!("{previous} → {current}")),
+                _ => remote_name.or(local_name),
+            }
+        }
         _ => local_name.or(remote_name),
     }
     .or_else(|| record.and_then(|record| record.command.name.clone()))

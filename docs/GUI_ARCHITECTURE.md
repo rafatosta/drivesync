@@ -23,6 +23,8 @@ Home represents all accounts; account pages represent the selected account. Func
 
 User decisions about conflicts are routed through public Engine contracts. The GUI does not independently resolve conflicts or infer destructive actions.
 
+Remote file-name collisions are resolved by the Engine and do not offer a manual choice in the diagnostic page. The page reports operational failures and continues to expose explicit review for content conflicts.
+
 ## Technical references
 
 Use Rustdoc and source modules for component contracts and implementation details. See [public synchronization views](SYNCHRONIZATION_API.md) and [desktop integration](DESKTOP_INTEGRATION.md) for consumer contracts.

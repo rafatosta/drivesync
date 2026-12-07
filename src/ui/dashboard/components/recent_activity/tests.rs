@@ -23,6 +23,22 @@ fn global_entries_name_their_source_account() {
 }
 
 #[test]
+fn rename_history_marks_the_synchronized_rename_as_automatic() {
+    let activity = RecentActivity {
+        kind: RecentActivityKind::Rename,
+        name: "report.pdf → report (1).pdf".into(),
+        size: None,
+        confirmed_at: drivesync_engine::Timestamp { unix_millis: 0 },
+    };
+    let entry = RecentActivityEntry::account(activity);
+    assert_eq!(entry.activity.name, "report.pdf → report (1).pdf");
+    assert_eq!(
+        activity_row_subtitle(&entry, 120_000),
+        "Renamed automatically • 2 minutes ago"
+    );
+}
+
+#[test]
 #[ignore = "requires a GTK display"]
 fn rows_preserve_literal_names_and_clear_when_the_account_changes() {
     adw::init().unwrap();

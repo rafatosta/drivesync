@@ -149,7 +149,7 @@ fn projection_message(reason: Option<drivesync_engine::SynchronizationProjection
         Some(InvalidRemoteName) => gettext("This Drive file name cannot be represented on this computer."),
         Some(DriveShortcut) => gettext("Drive shortcuts are skipped."),
         Some(UnsupportedDriveType) => gettext("This Google Drive file type cannot be synchronized."),
-        Some(NameCollision) => gettext("Multiple items would use the same name. Rename one of them to continue."),
+        Some(NameCollision) => gettext("DriveSync is resolving duplicate names automatically while preserving each file."),
         Some(OccupiedWorkspacePath) => gettext("An existing local file occupies the Google Workspace shortcut path."),
         Some(MissingRemoteContentEvidence) => gettext("Drive did not provide the information needed to verify a download. The local file was kept."),
         None => gettext("DriveSync cannot apply this change. Existing copies were kept."),

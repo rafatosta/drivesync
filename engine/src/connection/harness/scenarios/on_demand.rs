@@ -371,3 +371,41 @@ async fn on_demand_initial_collision_never_creates_a_second_representation_suite
     assert_eq!(h.requests("a", Endpoint::Download), 0);
     h.finish().await;
 }
+
+#[tokio::test]
+async fn on_demand_duplicate_names_keep_the_representation_suffix_local_only_suite_regular() {
+    let h = Scenario::new("on-demand-duplicate-names")
+        .account(
+            "a",
+            Seed::new()
+                .remote_file("photo.jpg", b"first")
+                .remote_file("photo.jpg", b"second"),
+        )
+        .launch(Mode::OnDemand)
+        .await;
+    let original_ids: std::collections::BTreeSet<_> = h
+        .remote("a")
+        .children(&h.remote_root("a"))
+        .into_iter()
+        .filter(|(name, _)| name == "photo.jpg")
+        .map(|(_, id)| id)
+        .collect();
+    h.converge("a").await;
+    assert!(h.local("a").exists("photo.jpg.dsync"));
+    assert!(h.local("a").exists("photo (1).jpg.dsync"));
+    assert_eq!(h.requests("a", Endpoint::Download), 0);
+    let items = h.remote("a").children(&h.remote_root("a"));
+    let names: std::collections::BTreeSet<_> = items
+        .iter()
+        .filter(|(_, id)| original_ids.contains(id))
+        .map(|(name, _)| name.clone())
+        .collect();
+    assert_eq!(
+        names,
+        ["photo.jpg".to_owned(), "photo (1).jpg".to_owned()]
+            .into_iter()
+            .collect()
+    );
+    assert_eq!(h.blocker("a"), None);
+    h.finish().await;
+}

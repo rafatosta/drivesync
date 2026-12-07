@@ -477,6 +477,9 @@ impl Context {
         file.environment.destination_remote_parent_id = Evidence::NotCollected;
         file.environment.remote_move_cycle = Evidence::NotCollected;
         file.environment.destination_remote_matches = Evidence::NotCollected;
+        file.environment.destination_remote_names = Evidence::NotCollected;
+        file.environment.destination_remote_associations = Evidence::NotCollected;
+        file.environment.destination_local_names = Evidence::NotCollected;
         file.environment.destination_local_occupied = Evidence::NotCollected;
         if let (Evidence::Known(parents), Evidence::Known(name)) =
             (&file.remote.parents, &file.remote.name)
@@ -517,6 +520,19 @@ impl Context {
                 if remote_complete {
                     file.environment.destination_remote_matches =
                         Evidence::Known(collisions.clone());
+                    if let Some((names, associations)) = view.siblings.get(&parents[0]) {
+                        file.environment.destination_remote_names = Evidence::Known(names.clone());
+                        file.environment.destination_remote_associations =
+                            Evidence::Known(associations.clone());
+                    }
+                    if let Some(parent) = associated(&parents[0]) {
+                        file.environment.destination_local_parent = Evidence::Known(parent.clone());
+                        if local_complete {
+                            file.environment.destination_local_names = Evidence::Known(
+                                view.local_names.get(&parent).cloned().unwrap_or_default(),
+                            );
+                        }
+                    }
                 }
                 if let Some(parent) = associated(&parents[0]).filter(|_| {
                     remote_complete
@@ -780,6 +796,8 @@ struct View<'a> {
     captures: &'a Captures,
     local: BTreeMap<Path, &'a LocalObservation>,
     remote: BTreeMap<RemoteId, &'a RemoteObservation>,
+    siblings: BTreeMap<RemoteId, (Vec<String>, Vec<RemoteId>)>,
+    local_names: BTreeMap<Path, Vec<String>>,
     associated: BTreeMap<RemoteId, Path>,
     local_parents: BTreeMap<Path, Vec<RemoteId>>,
     matches: BTreeMap<(RemoteId, String), Vec<RemoteId>>,
@@ -923,9 +941,26 @@ impl<'a> View<'a> {
             }
         }
         local_indexes.finish();
+        let mut local_names: BTreeMap<Path, Vec<String>> = BTreeMap::new();
+        for path in local.keys() {
+            if let (Some(parent), Some(name)) = (
+                path.parent(),
+                path.file_name().and_then(|name| name.to_str()),
+            ) {
+                local_names
+                    .entry(parent.to_path_buf())
+                    .or_default()
+                    .push(name.to_owned());
+            }
+        }
+        for names in local_names.values_mut() {
+            names.sort();
+            names.dedup();
+        }
         let mut inventory_indexes = trace.batch(Work::Index, snapshots.len() * 2);
         let mut owners = BTreeMap::new();
         let mut persisted_identities = BTreeMap::new();
+        let mut inventory_associations = BTreeSet::new();
         for snapshot in snapshots {
             inventory_indexes.advance();
             if let Some(path) = snapshot
@@ -940,6 +975,18 @@ impl<'a> View<'a> {
                     *persisted_identities
                         .entry((key, identity.birth_ns))
                         .or_insert(0) += 1;
+                }
+            }
+            if let (Some(id), Some(baseline)) = (
+                &snapshot.identity.remote_id,
+                snapshot.baseline.remote.as_ref(),
+            ) {
+                if snapshot.baseline.state == crate::inventory::models::BaselineState::Synced
+                    && snapshot.baseline.local.is_some()
+                    && baseline.id.as_ref() == Some(id)
+                    && matches!(&snapshot.identity.local_identity, Evidence::Known(_))
+                {
+                    inventory_associations.insert(id.clone());
                 }
             }
         }
@@ -1035,11 +1082,25 @@ impl<'a> View<'a> {
             .collect();
         let mut remote_indexes = trace.batch(Work::Index, remote.len());
         let mut matches: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        let mut siblings: BTreeMap<RemoteId, (Vec<String>, Vec<RemoteId>)> = BTreeMap::new();
         let projected = projected_paths(&remote, root, &names);
         let mut projected_matches: BTreeMap<_, Vec<_>> = BTreeMap::new();
         let mut candidates: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for (id, entry) in &remote {
             remote_indexes.advance();
+            if entry.state == FileState::Present && entry.trashed == Evidence::Known(false) {
+                if let (Evidence::Known(parents), Evidence::Known(name)) =
+                    (&entry.parents, &entry.name)
+                {
+                    if parents.len() == 1 {
+                        let (names, associations) = siblings.entry(parents[0].clone()).or_default();
+                        names.push(name.clone());
+                        if inventory_associations.contains(id) {
+                            associations.push(id.clone());
+                        }
+                    }
+                }
+            }
             if entry.state != FileState::Present || entry.trashed != Evidence::Known(false) {
                 continue;
             }
@@ -1065,12 +1126,20 @@ impl<'a> View<'a> {
             }
         }
         remote_indexes.finish();
+        for (names, associations) in siblings.values_mut() {
+            names.sort();
+            names.dedup();
+            associations.sort();
+            associations.dedup();
+        }
         Self {
             names,
             snapshots,
             captures,
             local,
             remote,
+            siblings,
+            local_names,
             associated,
             local_parents,
             matches,
