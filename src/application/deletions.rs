@@ -1,4 +1,4 @@
-//! Deletion notifications and explicit Yes/No review on the GTK context.
+//! Account-scoped trash review on the GTK context.
 use super::Context;
 use adw::{
     gtk::{self, gio, glib},
@@ -68,21 +68,12 @@ pub(super) fn install(app: &adw::Application, window: &gtk::Window, context: &Co
                     if batch.is_empty() {
                         continue;
                     }
-                    let title = match target {
-                        DeletionTarget::Computer => {
-                            gettext("Move these files to the computer’s trash?")
-                        }
-                        DeletionTarget::Remote => {
-                            gettext("Move these files to the Google Drive trash?")
-                        }
-                    };
                     let identity = account
                         .email
                         .as_deref()
                         .or(account.display_name.as_deref())
                         .unwrap_or("DriveSync");
-                    let body = format!("{identity}\n{}\n{}", gettextrs::ngettext("{} file", "{} files", batch.len() as u32).replace("{}", &batch.len().to_string()), gettext("Choose Yes to propagate these deletions. Choose No to keep the destination files."));
-                    let dialog = build_dialog(&window, &title, &body, &batch);
+                    let dialog = build_dialog(&window, identity, target, &batch);
                     let response = dialog.choose_future().await;
                     let ids = batch.into_iter().map(|entry| entry.id).collect();
                     match engine
@@ -117,35 +108,73 @@ pub(super) fn install(app: &adw::Application, window: &gtk::Window, context: &Co
 
 fn build_dialog(
     parent: &gtk::Window,
-    title: &str,
-    body: &str,
+    identity: &str,
+    target: DeletionTarget,
     batch: &[DeletionRequest],
 ) -> adw::MessageDialog {
-    let dialog = adw::MessageDialog::new(Some(parent), Some(title), Some(body));
+    let count = batch.len() as u32;
+    let title = gettextrs::ngettext("Move File to Trash?", "Move {} Files to Trash?", count)
+        .replace("{}", &count.to_string());
+    let body = match target {
+        DeletionTarget::Remote => gettextrs::ngettext(
+            "A locally removed file will also be moved to the Google Drive trash.",
+            "These locally removed files will also be moved to the Google Drive trash.",
+            count,
+        ),
+        DeletionTarget::Computer => gettextrs::ngettext(
+            "A file removed from Google Drive will also be moved to the local trash.",
+            "These files removed from Google Drive will also be moved to the local trash.",
+            count,
+        ),
+    };
+    let dialog = adw::MessageDialog::new(Some(parent), Some(&title), Some(&body));
     dialog.set_widget_name("deletion-confirmation");
     dialog.set_modal(true);
     dialog.set_destroy_with_parent(true);
     dialog.set_body_use_markup(false);
-    let files = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    let account = adw::ActionRow::builder()
+        .title(match target {
+            DeletionTarget::Remote => gettext("Google Drive"),
+            DeletionTarget::Computer => gettext("Local Trash"),
+        })
+        .subtitle(identity)
+        .build();
+    account.set_use_markup(false);
+    account.add_prefix(&gtk::Image::from_icon_name("drive-harddisk-symbolic"));
+    let account_list = gtk::ListBox::new();
+    account_list.set_selection_mode(gtk::SelectionMode::None);
+    account_list.add_css_class("boxed-list");
+    account_list.append(&account);
+    content.append(&account_list);
+    let files = gtk::ListBox::new();
+    files.set_selection_mode(gtk::SelectionMode::None);
+    files.add_css_class("boxed-list");
     for entry in batch {
-        files.append(
-            &gtk::Label::builder()
-                .label(entry.path.to_string_lossy())
-                .xalign(0.0)
-                .wrap(true)
-                .selectable(true)
-                .build(),
-        );
+        let row = adw::ActionRow::builder().title(&entry.display_name).build();
+        row.set_use_markup(false);
+        row.set_title_lines(1);
+        row.set_tooltip_text(Some(&entry.path.to_string_lossy()));
+        let icon = if entry.is_directory {
+            "folder-symbolic"
+        } else {
+            "text-x-generic-symbolic"
+        };
+        row.add_prefix(&gtk::Image::from_icon_name(icon));
+        files.append(&row);
     }
     let scroll = gtk::ScrolledWindow::builder()
         .child(&files)
-        .min_content_height(80)
         .max_content_height(240)
         .propagate_natural_height(true)
         .hscrollbar_policy(gtk::PolicyType::Never)
         .build();
-    dialog.set_extra_child(Some(&scroll));
-    dialog.add_responses(&[("no", &gettext("No")), ("yes", &gettext("Yes"))]);
+    content.append(&scroll);
+    dialog.set_extra_child(Some(&content));
+    dialog.add_responses(&[
+        ("no", &gettextrs::ngettext("Keep File", "Keep Files", count)),
+        ("yes", &gettext("Move to Trash")),
+    ]);
     dialog.set_default_response(Some("no"));
     dialog.set_close_response("no");
     dialog.set_response_appearance("yes", adw::ResponseAppearance::Destructive);
@@ -158,19 +187,53 @@ pub(super) fn exercise(parent: &gtk::Window, capture: impl Fn(&gtk::Window, &str
         id: "fixture-consent".into(),
         path: "Folder/<literal>&file.txt".into(),
         target: DeletionTarget::Remote,
+        display_name: "<literal>&file.txt".into(),
+        is_directory: false,
     }];
     let dialog = build_dialog(
         parent,
-        "Move files?",
-        "fixture@example.invalid · 1 file",
+        "fixture@example.invalid",
+        DeletionTarget::Remote,
         &requests,
     );
     assert_eq!(dialog.default_response().as_deref(), Some("no"));
     assert_eq!(dialog.close_response().as_str(), "no");
-    assert_eq!(dialog.response_label("yes"), gettext("Yes"));
+    assert_eq!(dialog.response_label("yes"), gettext("Move to Trash"));
     assert!(!dialog.is_body_use_markup());
     dialog.present();
     capture(dialog.upcast_ref(), "deletion-confirmation");
+    dialog.response("no");
+    dialog.destroy();
+    let requests: Vec<_> = (0..12)
+        .map(|index| DeletionRequest {
+            id: format!("fixture-{index}"),
+            path: format!("Folder/File {index}.txt.dsync").into(),
+            target: DeletionTarget::Computer,
+            display_name: format!("File {index}.txt"),
+            is_directory: index == 0,
+        })
+        .collect();
+    let dialog = build_dialog(
+        parent,
+        "fixture@example.invalid",
+        DeletionTarget::Computer,
+        &requests,
+    );
+    assert_eq!(
+        dialog.heading().as_deref(),
+        Some(
+            gettextrs::ngettext("Move File to Trash?", "Move {} Files to Trash?", 12)
+                .replace("{}", "12")
+                .as_str()
+        )
+    );
+    assert_eq!(dialog.response_label("no"), gettext("Keep Files"));
+    assert_eq!(
+        dialog.response_appearance("yes"),
+        adw::ResponseAppearance::Destructive
+    );
+    dialog.present();
+    capture(dialog.upcast_ref(), "deletion-confirmation-multiple");
     dialog.response("no");
     dialog.destroy();
 }

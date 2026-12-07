@@ -2612,3 +2612,29 @@ msgid "{} file"
 msgid_plural "{} files"
 msgstr[0] "{} arquivo"
 msgstr[1] "{} arquivos"
+
+msgid "Move File to Trash?"
+msgid_plural "Move {} Files to Trash?"
+msgstr[0] "Mover arquivo para a lixeira?"
+msgstr[1] "Mover {} arquivos para a lixeira?"
+
+msgid "Keep File"
+msgid_plural "Keep Files"
+msgstr[0] "Manter arquivo"
+msgstr[1] "Manter arquivos"
+
+msgid "Move to Trash"
+msgstr "Mover para a lixeira"
+
+msgid "Local Trash"
+msgstr "Lixeira local"
+
+msgid "A locally removed file will also be moved to the Google Drive trash."
+msgid_plural "These locally removed files will also be moved to the Google Drive trash."
+msgstr[0] "O arquivo removido localmente também será movido para a lixeira do Google Drive."
+msgstr[1] "Os arquivos removidos localmente também serão movidos para a lixeira do Google Drive."
+
+msgid "A file removed from Google Drive will also be moved to the local trash."
+msgid_plural "These files removed from Google Drive will also be moved to the local trash."
+msgstr[0] "O arquivo removido do Google Drive também será movido para a lixeira local."
+msgstr[1] "Os arquivos removidos do Google Drive também serão movidos para a lixeira local."

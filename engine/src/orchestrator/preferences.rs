@@ -66,6 +66,18 @@ impl Consent {
                         id: id.0,
                         path: file.local.path.clone().unwrap_or_default(),
                         target,
+                        display_name: match &file.remote.name {
+                            Evidence::Known(name) => name.clone(),
+                            _ => file
+                                .local
+                                .path
+                                .as_ref()
+                                .and_then(|path| path.file_name())
+                                .map(|name| name.to_string_lossy().into_owned())
+                                .unwrap_or_default(),
+                        },
+                        is_directory: file.local.kind
+                            == Evidence::Known(crate::models::FileKind::Directory),
                     },
                     answer: None,
                 },
@@ -191,6 +203,22 @@ mod tests {
         assert!(!consent.permits(&file, OperationAction::TrashRemote));
         assert_ne!(consent.pending()[0].id, id);
         assert!(!consent.answer(&[id], true));
+    }
+    #[test]
+    fn keeping_each_destination_does_not_request_consent_again_on_unchanged_rounds() {
+        for action in [OperationAction::RemoveLocal, OperationAction::TrashRemote] {
+            let consent = Consent::default();
+            let file = analyzer::tests::fixture();
+            assert!(!consent.permits(&file, action));
+            let id = consent.pending()[0].id.clone();
+            assert!(consent.answer(&[id], false));
+            for _ in 0..5 {
+                consent.observe(&file);
+                assert!(!consent.permits(&file, action));
+                assert!(consent.declined(&file));
+                assert!(consent.pending().is_empty());
+            }
+        }
     }
     #[test]
     fn direction_and_deletion_switch_both_restrict_effects() {

@@ -40,4 +40,7 @@ pub struct DeletionRequest {
     pub id: String,
     pub path: Path,
     pub target: DeletionTarget,
+    /// Logical name from current provider evidence, without a placeholder suffix.
+    pub display_name: String,
+    pub is_directory: bool,
 }
