@@ -629,6 +629,56 @@ fn rows(executor: &PersistingOperator) -> Vec<InventorySnapshot> {
         })
         .unwrap()
 }
+
+#[tokio::test]
+async fn remote_trash_admission_accepts_unavailable_birth_time_but_requires_current_evidence() {
+    let s = Sandbox::new();
+    let mut executor = setup(&s);
+    executor.config.initial_association_authorized = true;
+    executor.config.trash_propagation_authorized = true;
+    fs::write(executor.config.local_root.join("file"), b"preserved").unwrap();
+    let mut r = association_request(&executor, "file", "item", "remote-root");
+    assert_eq!(
+        executor.execute(r.clone()).await.status,
+        OperationResultStatus::Succeeded
+    );
+    let mut stored = rows(&executor).remove(0);
+    // Document FUSE supplies an inode but no creation time.
+    if let Evidence::Known(id) = &mut r.local.identity {
+        id.birth_ns = None;
+    }
+    stored.baseline.local = Some(r.local.clone());
+    r.operation.action = OperationAction::RemoveLocal;
+    r.operation
+        .preconditions
+        .as_mut()
+        .unwrap()
+        .baseline_remote_version = Some(1);
+    r.remote.state = FileState::Absent;
+    r.remote.trashed = Evidence::Known(true);
+    r.remote.version = Evidence::Known(2);
+    assert!(executor.validate_trash(&r, &stored, None).is_ok());
+
+    let mut changed = r.clone();
+    changed.local.size = Evidence::Known(99);
+    assert!(executor.validate_trash(&changed, &stored, None).is_err());
+    changed = r.clone();
+    changed.remote.version = Evidence::Known(1);
+    assert!(executor.validate_trash(&changed, &stored, None).is_err());
+    changed = r.clone();
+    changed.remote.trashed = Evidence::Known(false);
+    assert!(executor.validate_trash(&changed, &stored, None).is_err());
+    // A missing local incarnation still needs independent proof of recoverable trash.
+    r.operation.action = OperationAction::TrashRemote;
+    r.local.state = FileState::Absent;
+    r.remote = stored.baseline.remote.clone().unwrap();
+    assert!(executor.validate_trash(&r, &stored, None).is_err());
+    assert_eq!(
+        fs::read(executor.config.local_root.join("file")).unwrap(),
+        b"preserved"
+    );
+}
+
 #[tokio::test]
 async fn adoption_requires_explicit_authorization_and_preserves_existing_bytes() {
     let s = Sandbox::new();

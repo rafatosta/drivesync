@@ -23,7 +23,10 @@ impl PersistingOperator {
         let (Some(local), Some(remote)) = (&stored.baseline.local, &stored.baseline.remote) else {
             return Err(filesystem::stale());
         };
-        if !matches!(&local.identity,Evidence::Known(id) if id.birth_ns.is_some()) {
+        // A remote trash decision has current, matching local content and an explicit
+        // provider tombstone. Birth time is required only to find a missing local
+        // incarnation in desktop trash; document-portal files may not expose it.
+        if !matches!(&local.identity, Evidence::Known(_)) {
             return Err(filesystem::stale());
         }
         if local.state != FileState::Present
