@@ -238,6 +238,7 @@ impl Coordinator {
             intervention,
             unconfirmed,
             source_issues: worker.sources.clone(),
+            reading_sources: worker.scanning_sources.clone(),
             verification: worker.verification(),
             awaiting_refresh: worker.refresh_after.is_some() || worker.affected.pending(),
             recovery_required: worker.recovery_failed,
@@ -349,6 +350,7 @@ pub(crate) struct Functional {
     pub(crate) failures: usize,
     pub(crate) intervention: bool,
     pub(crate) source_issues: BTreeMap<Source, Option<SynchronizationIssue>>,
+    pub(crate) reading_sources: std::collections::BTreeSet<Source>,
     pub(crate) verification: SynchronizationVerification,
     pub(crate) awaiting_refresh: bool,
     pub(crate) recovery_required: bool,
@@ -385,6 +387,7 @@ impl Default for Functional {
             failures: 0,
             intervention: false,
             source_issues: BTreeMap::new(),
+            reading_sources: Default::default(),
             verification: SynchronizationVerification {
                 local_read: false,
                 remote_read: false,

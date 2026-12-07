@@ -35,7 +35,7 @@ pub(in crate::ui::dashboard) fn accounts(
                 provider_icon_svg: provider.map(|provider| provider.icon_svg.to_string()),
                 health: view
                     .and_then(|view| view.accounts.get(&account.id))
-                    .map_or(SyncHealth::NeedsAttention, |view| self::account(view)),
+                    .map_or(SyncHealth::Checking, |view| self::account(view)),
                 storage: None,
             }
         })

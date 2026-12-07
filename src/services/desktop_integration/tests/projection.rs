@@ -196,7 +196,7 @@ fn empty_engine_view_is_unconfigured_and_has_no_accounts() {
     let view = empty_view(Summary::NotStarted);
     let content = projection_impl::project(&view, &BTreeMap::new(), false);
     assert_eq!(content.state, "unconfigured");
-    assert_eq!(content.health, "needs-attention");
+    assert_eq!(content.health, "checking");
     assert_eq!(content.progress, "unavailable");
     assert!(content.accounts.is_empty());
     assert_eq!(content.active_accounts, 0);

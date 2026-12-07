@@ -34,7 +34,7 @@ pub(in crate::ui::dashboard) fn build(
     let content = gtk::Box::new(gtk::Orientation::Vertical, 24);
     content.set_widget_name("dashboard-home");
     let card = SyncStatusCard::new();
-    card.update(SyncHealth::NeedsAttention);
+    card.update(SyncHealth::Checking);
     content.append(&card.widget);
     let activities = Rc::new(SyncActivitiesGroup::new());
     content.append(&activities.widget);
@@ -136,7 +136,11 @@ pub(in crate::ui::dashboard) fn build(
             }
             *latest.borrow_mut() = None;
             if let Some(accounts) = roster.borrow().as_ref() {
-                update_list(health_adapter::accounts(accounts, None));
+                let mut unavailable = health_adapter::accounts(accounts, None);
+                for account in &mut unavailable {
+                    account.health = SyncHealth::NeedsAttention;
+                }
+                update_list(unavailable);
             }
         }));
         // The signal owns the task; the future itself only holds weak widget references.

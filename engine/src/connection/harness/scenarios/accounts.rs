@@ -95,12 +95,12 @@ async fn an_outage_of_one_account_does_not_hold_back_the_other_suite_extended() 
         h.sim.log().iter().any(|l| l.status == 503)
     })
     .await;
-    h.wait_until("the Engine to stop claiming convergence for a", |h| {
+    h.wait_until("the failed source read to be published for a", |h| {
         h.engine
             .synchronization_view()
             .accounts
             .get(&h.acct("a").account.id)
-            .is_some_and(|view| view.state.convergence != Convergence::Confirmed)
+            .is_some_and(|view| !view.state.available)
     })
     .await;
     assert!(!h.converged("a") && !h.remote_has("a", "new-a.txt"));

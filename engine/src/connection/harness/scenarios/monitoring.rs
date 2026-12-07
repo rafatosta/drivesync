@@ -617,3 +617,42 @@ async fn appending_to_a_file_is_detected_as_a_modification_suite_regular() {
     assert_eq!(h.remote("a").read(&id), b"line 1\nline 2\n");
     h.finish().await;
 }
+
+#[tokio::test]
+async fn initial_and_restarted_source_reads_never_raise_problem_attention_suite_regular() {
+    let mut h = Scenario::new("startup-health")
+        .account(
+            "a",
+            Seed::new().remote_file("remote.txt", b"startup evidence"),
+        )
+        .prepare()
+        .await;
+    for _ in 0..2 {
+        h.inject(
+            "a",
+            Endpoint::List,
+            Fault::Delay(std::time::Duration::from_millis(200)),
+            Some(2),
+        );
+        h.start("a", Mode::Configured).await;
+        h.wait_until("complete startup without a problem alert", |h| {
+            let Some(view) = h.view("a") else {
+                return false;
+            };
+            assert!(
+                view.state.available,
+                "reading a source is not an access failure: {:?}",
+                view.state
+            );
+            assert!(
+                !view.state.attention.has_problem(),
+                "startup must not demand intervention: {:?}",
+                view.state
+            );
+            view.state.convergence == Convergence::Confirmed
+        })
+        .await;
+        h.stop("a").await;
+    }
+    h.finish().await;
+}

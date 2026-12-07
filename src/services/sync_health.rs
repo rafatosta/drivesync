@@ -18,6 +18,13 @@ pub(crate) enum SyncHealth {
 /// Interpret an account without treating routine work or verification as a problem.
 pub(crate) fn account(view: &AccountView) -> SyncHealth {
     let state = &view.state;
+    if state.available
+        && !state.attention.has_problem()
+        && matches!(state.lifecycle, Lifecycle::NotStarted | Lifecycle::Starting)
+        && state.convergence != Convergence::CannotConfirm
+    {
+        return SyncHealth::Checking;
+    }
     if !state.available
         || state.attention.failures > 0
         || (view.root.is_none() && state.lifecycle != Lifecycle::Starting)
@@ -53,7 +60,11 @@ pub(crate) fn account(view: &AccountView) -> SyncHealth {
 /// Aggregate all known accounts conservatively; the view has no configuration roster.
 pub(crate) fn global(view: &EngineView) -> SyncHealth {
     if view.accounts.is_empty() {
-        return SyncHealth::NeedsAttention;
+        return if view.state.available {
+            SyncHealth::Checking
+        } else {
+            SyncHealth::NeedsAttention
+        };
     }
     let mut health = SyncHealth::Healthy;
     for view in view.accounts.values() {

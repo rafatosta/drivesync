@@ -133,7 +133,7 @@ fn problems_precede_work_and_recovery_clears_them() {
 fn global_precedence_and_insufficient_evidence() {
     let a = sample("a");
     let mut b = sample("b");
-    assert_eq!(global(&aggregate(vec![])), SyncHealth::NeedsAttention);
+    assert_eq!(global(&aggregate(vec![])), SyncHealth::Checking);
     assert_eq!(
         global(&aggregate(vec![a.clone(), b.clone()])),
         SyncHealth::Healthy
@@ -181,12 +181,12 @@ fn roster_join_keeps_order_and_missing_evidence_is_not_healthy() {
         ["missing", "known"]
     );
     assert_eq!(result[0].display_name, "missing@example.invalid");
-    assert_eq!(result[0].health, SyncHealth::NeedsAttention);
+    assert_eq!(result[0].health, SyncHealth::Checking);
     assert_eq!(result[1].health, SyncHealth::Healthy);
     assert!(result.iter().all(|a| a.storage.is_none()));
     assert!(accounts(&roster, None)
         .iter()
-        .all(|a| a.health == SyncHealth::NeedsAttention));
+        .all(|a| a.health == SyncHealth::Checking));
     let mut activity = sample("known");
     activity.state.operational = Operational::Waiting;
     activity.state.summary = Summary::Synchronizing;
@@ -227,4 +227,21 @@ fn verification_without_an_audit_is_neutral_until_problems_or_confirmation() {
     Arc::make_mut(view.root.as_mut().unwrap()).audit =
         sample("confirmed").root.as_ref().unwrap().audit.clone();
     assert_eq!(account(&view), SyncHealth::Healthy);
+}
+
+#[test]
+fn account_initialization_is_neutral_without_hiding_reported_failures() {
+    let mut view = sample("initializing");
+    view.root = None;
+    view.state.lifecycle = Lifecycle::NotStarted;
+    view.state.convergence = Convergence::Unverified;
+    assert_eq!(account(&view), SyncHealth::Checking);
+    view.state.attention.failures = 1;
+    assert_eq!(account(&view), SyncHealth::NeedsAttention);
+    view.state.attention = Attention::default();
+    view.state.available = false;
+    assert_eq!(account(&view), SyncHealth::NeedsAttention);
+    let mut empty = aggregate(vec![]);
+    empty.state.available = false;
+    assert_eq!(global(&empty), SyncHealth::NeedsAttention);
 }

@@ -552,6 +552,30 @@ pub(crate) fn featured(
         .cloned()
 }
 
+/// An in-progress capture is incomplete evidence, not a reported access failure.
+/// Source admission keeps its original waits; this distinction only affects presentation.
+fn sources_available(work: &c::Functional) -> bool {
+    work.source_issues.iter().all(|(source, issue)| {
+        issue.as_ref().is_none_or(|issue| {
+            work.reading_sources.contains(source)
+                && matches!(
+                    (source, issue.kind),
+                    (
+                        d::Source::Local,
+                        crate::SynchronizationIssueKind::DeferredFor(
+                            SynchronizationWait::LocalObservation
+                        )
+                    ) | (
+                        d::Source::Remote,
+                        crate::SynchronizationIssueKind::DeferredFor(
+                            SynchronizationWait::RemoteObservation
+                        )
+                    )
+                )
+        })
+    })
+}
+
 pub(crate) fn project_root(root: &c::RootSnapshot, previous: Option<&RootView>) -> RootView {
     let input = Input(root);
     let (actions, unattached_steps) = input.actions(previous);
@@ -570,7 +594,7 @@ pub(crate) fn project_root(root: &c::RootSnapshot, previous: Option<&RootView>) 
         .audit
         .as_ref()
         .filter(|proof| proof.horizon == root.horizon && proof.audit.epoch == root.epoch);
-    let available = work.source_issues.values().all(Option::is_none)
+    let available = sources_available(work)
         && !matches!(
             root.state,
             c::FunctionalState::Unavailable | c::FunctionalState::Failed
@@ -767,6 +791,36 @@ pub(crate) fn classify(state: &mut State, actions: &[Arc<Action>]) {
 #[cfg(test)]
 mod summary_tests {
     use super::*;
+
+    #[test]
+    fn active_source_reads_are_neutral_but_failed_reads_remain_unavailable() {
+        use crate::{SynchronizationIssue, SynchronizationIssueKind as I};
+        let mut work = c::Functional::default();
+        for (source, wait) in [
+            (d::Source::Local, SynchronizationWait::LocalObservation),
+            (d::Source::Remote, SynchronizationWait::RemoteObservation),
+        ] {
+            work.source_issues.insert(
+                source,
+                Some(SynchronizationIssue {
+                    kind: I::DeferredFor(wait),
+                    retryable: true,
+                }),
+            );
+            assert!(!sources_available(&work));
+            work.reading_sources.insert(source);
+            assert!(sources_available(&work));
+            work.source_issues.insert(
+                source,
+                Some(SynchronizationIssue {
+                    kind: I::WorkerFailed,
+                    retryable: false,
+                }),
+            );
+            assert!(!sources_available(&work));
+            work.source_issues.insert(source, None);
+        }
+    }
 
     #[test]
     fn background_work_preserves_confirmed_or_failed_global_status() {
