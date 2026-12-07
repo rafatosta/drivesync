@@ -41,7 +41,16 @@ fn prepare_scope_trash(
     filesystem.validate_root()?;
     let scope_parent = filesystem.absolute.parent().ok_or_else(stale)?;
     let parent = Filesystem::open(scope_parent)?;
-    let anchor = if mount_id(&parent.root)? == source_mount {
+    // A document portal's synthetic parent shares the source mount but cannot
+    // accept siblings of the exported directory. Keep its trash inside the scope.
+    let anchor = if mount_id(&parent.root)? == source_mount
+        && !parent
+            .root
+            .metadata()
+            .map_err(error)?
+            .permissions()
+            .readonly()
+    {
         &parent
     } else {
         filesystem
@@ -581,6 +590,13 @@ mod tests {
     }
     #[test]
     fn scope_trash_is_private_and_can_be_restored_without_overwriting() {
+        scope_trash_restores(false);
+    }
+    #[test]
+    fn scope_trash_uses_the_exported_root_when_its_parent_is_read_only() {
+        scope_trash_restores(true);
+    }
+    fn scope_trash_restores(readonly_parent: bool) {
         use crate::orchestrator::operations::{
             recovery,
             tests::{request, setup, Sandbox},
@@ -594,18 +610,28 @@ mod tests {
         let journal = Receipt(std::sync::Mutex::new(
             recovery::record(&executor.config, &request, fs, None).unwrap(),
         ));
-        let absence = fs
-            .remove_with(&request, Some(&journal), |source, path| {
-                prepare_scope_trash(fs, source, path, mount_id(&source.parent)?)
-            })
-            .unwrap();
+        if readonly_parent {
+            std::fs::set_permissions(&sandbox.0, std::fs::Permissions::from_mode(0o500)).unwrap();
+        }
+        let absence = fs.remove_with(&request, Some(&journal), |source, path| {
+            prepare_scope_trash(fs, source, path, mount_id(&source.parent)?)
+        });
+        std::fs::set_permissions(&sandbox.0, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let absence = absence.unwrap();
         let record = journal.0.into_inner().unwrap();
         let reopened = Filesystem::open(&fs.absolute).unwrap();
         assert_eq!(reopened.trashed(&record).unwrap(), Some(absence));
         let retained = record.local_trash.unwrap().destination;
         let files = retained.parent().unwrap();
         let private = files.parent().unwrap();
-        assert_eq!(private.parent(), fs.absolute.parent());
+        assert_eq!(
+            private.parent(),
+            if readonly_parent {
+                Some(fs.absolute.as_path())
+            } else {
+                fs.absolute.parent()
+            }
+        );
         assert!(crate::projections::private_trash_name(
             private.file_name().unwrap()
         ));
