@@ -1280,6 +1280,10 @@ fn unassociated_workspace_link_is_an_occupied_slot_not_duplicate_names() {
 fn confirmed_trash_history_is_not_an_active_descendant() {
     for case in [
         "retired",
+        "metadata-revision",
+        "older-revision",
+        "changed-content",
+        "changed-parent",
         "reused-path",
         "restored-remote",
         "pending",
@@ -1377,6 +1381,19 @@ fn confirmed_trash_history_is_not_an_active_descendant() {
             tombstone.state = FileState::Present;
             tombstone.trashed = Evidence::Known(false);
         }
+        match case {
+            "metadata-revision" => tombstone.version = Evidence::Known(2),
+            "older-revision" => tombstone.version = Evidence::Known(0),
+            "changed-content" => {
+                tombstone.version = Evidence::Known(2);
+                tombstone.size = Evidence::Known(999);
+            }
+            "changed-parent" => {
+                tombstone.version = Evidence::Known(2);
+                tombstone.parents = Evidence::Known(vec![RemoteId("other".into())]);
+            }
+            _ => {}
+        }
         let files = context
             .build_capture(round(
                 &context,
@@ -1391,7 +1408,7 @@ fn confirmed_trash_history_is_not_an_active_descendant() {
             .unwrap();
         assert_eq!(
             folder.environment.trash_tree_safe,
-            Evidence::Known(case == "retired"),
+            Evidence::Known(matches!(case, "retired" | "metadata-revision")),
             "{case}"
         );
     }

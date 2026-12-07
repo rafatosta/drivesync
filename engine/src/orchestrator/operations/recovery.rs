@@ -33,12 +33,7 @@ pub(super) fn record(
         local_root: config.local_root.clone(),
         remote_root_id: config.remote_root_id.clone(),
         root_identity: fs.root_identity()?,
-        parent_identity: r
-            .operation
-            .local_path
-            .as_ref()
-            .map(|path| fs.parent_identity(path))
-            .transpose()?,
+        parent_identity: fs.operation_parent_identity(&r.operation)?,
         destination_parent_identity: if matches!(
             r.operation.action,
             OperationAction::RenameLocal | OperationAction::MoveLocal
@@ -163,10 +158,13 @@ impl PersistingOperator {
         {
             return Err(RecoveryIssue::RootChanged);
         }
-        if let Some(path) = &record.command.local_path {
-            if self.filesystem.parent_identity(path).ok() != record.parent_identity {
-                return Err(RecoveryIssue::ParentChanged);
-            }
+        if self
+            .filesystem
+            .operation_parent_identity(&record.command)
+            .map_err(|_| RecoveryIssue::ParentChanged)?
+            != record.parent_identity
+        {
+            return Err(RecoveryIssue::ParentChanged);
         }
         if matches!(
             record.command.action,
@@ -501,7 +499,7 @@ impl PersistingOperator {
                                     let source =
                                         if record.command.action == OperationAction::TrashRemote {
                                             self.filesystem
-                                                .confirm_missing_incarnation(
+                                                .confirm_scope_absence(
                                                     &record.local,
                                                     &self.config.sync_root_id,
                                                     &self.config.provider_id,

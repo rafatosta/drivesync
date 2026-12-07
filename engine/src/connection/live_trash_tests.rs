@@ -272,10 +272,12 @@ async fn real_bidirectional_trash_scope_exit_and_restart() {
                         .iter()
                         .all(|r| r.baseline.state == BaselineState::Synced)
             }
-            "local" | "remote" | "resume" => rows.iter().any(|r| {
+            "local" | "remote" | "resume" | "local-outside" => rows.iter().any(|r| {
                 r.local_path.as_deref()
                     == Some(std::path::Path::new(if phase == "local" {
                         "local-trash.bin"
+                    } else if phase == "local-outside" {
+                        "outside.bin"
                     } else if phase == "resume" {
                         "unavailable.bin"
                     } else {
@@ -448,7 +450,7 @@ async fn real_bidirectional_trash_scope_exit_and_restart() {
             }
         }
     }
-    if phase == "disabled" || phase == "local-outside" {
+    if phase == "disabled" {
         assert_eq!(rows, before);
         let source = engine
             .inner
@@ -473,6 +475,23 @@ async fn real_bidirectional_trash_scope_exit_and_restart() {
             .unwrap();
         assert_eq!(source.trashed, Some(false));
         std::fs::rename(trash.join("moved-outside.bin"), local.join("outside.bin")).unwrap();
+    }
+    if phase == "local-outside" {
+        let after = rows
+            .iter()
+            .find(|entry| entry.identity.item_id == row("outside.bin").identity.item_id)
+            .unwrap();
+        assert_eq!(
+            after.baseline.local.as_ref().unwrap().state,
+            FileState::Absent
+        );
+        assert!(after
+            .baseline
+            .remote
+            .as_ref()
+            .is_some_and(|remote| remote.state == FileState::Absent
+                && remote.trashed == Evidence::Known(true)));
+        assert!(trash.join("moved-outside.bin").exists());
     }
     println!("{phase}: verified isolated recoverable trash behavior");
 }

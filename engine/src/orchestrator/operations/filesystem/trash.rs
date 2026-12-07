@@ -270,14 +270,19 @@ fn data_home() -> Result<PathBuf, OperatorError> {
         .ok_or_else(invalid)
 }
 impl Filesystem {
-    /// A missing slot alone cannot distinguish a move or permission failure from recoverable removal.
-    pub(in crate::orchestrator::operations) fn confirm_missing_incarnation(
+    /// Confirm absence from a complete read of the still-pinned synchronized tree.
+    /// A surviving incarnation anywhere inside the tree is an internal move, not deletion.
+    /// The destination outside this tree and the desktop trash are intentionally irrelevant.
+    pub(in crate::orchestrator::operations) fn confirm_scope_absence(
         &self,
         expected: &LocalState,
         scope: &SyncRootId,
         provider: &crate::ProviderId,
     ) -> Result<(), OperatorError> {
         use crate::detectors::{verify_local_scope, LocalVerification};
+        if !matches!(expected.identity, Evidence::Known(_)) {
+            return Err(stale());
+        }
         self.validate_root()?;
         self.check_absent(expected.path.as_ref().ok_or_else(stale)?)?;
         let entries = verify_local_scope(
@@ -287,101 +292,24 @@ impl Filesystem {
             LocalVerification::Once,
         )
         .map_err(|_| stale())?;
-        if entries.values().any(|e| e.identity == expected.identity) {
+        if entries
+            .values()
+            .any(|entry| match (&entry.identity, &expected.identity) {
+                (Evidence::Known(current), Evidence::Known(previous)) => {
+                    current.device_id == previous.device_id
+                        && current.inode == previous.inode
+                        && match (current.birth_ns, previous.birth_ns) {
+                            (Some(a), Some(b)) => a == b,
+                            _ => true,
+                        }
+                }
+                _ => false,
+            })
+        {
             return Err(stale());
         }
-        self.verify_trashed_source(expected)
-    }
-    /// Confirm that the missing incarnation is recoverable in freedesktop trash, not moved out.
-    pub(in crate::orchestrator::operations) fn verify_trashed_source(
-        &self,
-        expected: &LocalState,
-    ) -> Result<(), OperatorError> {
-        let mut span = Span::start(Phase::Trash, State::Waiting(Wait::LocalIo));
-        let mut checked = 0;
-        let result = span.within_sync(|| {
-            if !matches!(&expected.identity,Evidence::Known(id) if id.birth_ns.is_some()) {
-                return Err(stale());
-            }
-            let data = data_home()?;
-            let files_path = data.join("Trash/files");
-            let trash = Filesystem::open(&files_path)?;
-            let info = Filesystem::open(&data.join("Trash/info"))?;
-            let original = self
-                .absolute
-                .join(expected.path.as_ref().ok_or_else(stale)?);
-            let encoded: String = original
-                .as_os_str()
-                .as_bytes()
-                .iter()
-                .map(|b| {
-                    if b.is_ascii_alphanumeric() || b"/-_.~".contains(b) {
-                        (*b as char).to_string()
-                    } else {
-                        format!("%{b:02X}")
-                    }
-                })
-                .collect();
-            let mut found = false;
-            for (index, entry) in std::fs::read_dir(&files_path).map_err(error)?.enumerate() {
-                if index >= 4096 {
-                    return Err(stale());
-                }
-                let entry = entry.map_err(error)?;
-                checked += 1;
-                span.progress(Progress::Count { unit: activity::Unit::Items, completed: checked, total: None }, false);
-                let name = entry.file_name();
-                let meta = std::fs::symlink_metadata(entry.path()).map_err(error)?;
-                if !matches!(&expected.identity, Evidence::Known(id) if id.device_id==meta.dev() && id.inode==meta.ino() && id.birth_ns==crate::models::birth_ns(&meta))
-                {
-                    continue;
-                }
-                if meta.is_file() && meta.nlink() != 1 {
-                    return Err(stale());
-                }
-                let observed = trash.observe(StdPath::new(&name))?;
-                let mut retained = expected.clone();
-                if observed.kind == Evidence::Known(FileKind::Directory) {
-                    trash.require_empty(StdPath::new(&name))?;
-                    // Removing confirmed children changes directory mtime. Its retained
-                    // identity and verified emptiness, rather than historical mtime,
-                    // establish that this exact directory remains recoverable.
-                    retained.modified_at = observed.modified_at.clone();
-                }
-                if !same_retained_content(&observed, &retained) {
-                    return Err(stale());
-                }
-                let mut info_name = name;
-                info_name.push(".trashinfo");
-                let mut bytes = Vec::new();
-                info.read(StdPath::new(&info_name))?
-                    .take(65537)
-                    .read_to_end(&mut bytes)
-                    .map_err(error)?;
-                if bytes.len() > 65536
-                    || !std::str::from_utf8(&bytes)
-                        .ok()
-                        .is_some_and(|s| s.lines().any(|l| l == format!("Path={encoded}")))
-                {
-                    return Err(stale());
-                }
-                found = true;
-            }
-            if !found {
-                return Err(stale());
-            }
-            Ok(())
-        });
-        span.progress(
-            Progress::Count {
-                unit: activity::Unit::Items,
-                completed: checked,
-                total: None,
-            },
-            true,
-        );
-        span.result(&result);
-        result
+        self.validate_root()?;
+        self.check_absent(expected.path.as_ref().ok_or_else(stale)?)
     }
     pub(in crate::orchestrator::operations) fn remove_to_trash(
         &self,

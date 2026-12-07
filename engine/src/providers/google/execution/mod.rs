@@ -853,12 +853,7 @@ impl GoogleOperator {
                 }
                 if let Some(journal) = journal {
                     let record = journal.record();
-                    if record.parent_identity
-                        != op
-                            .local_path
-                            .as_deref()
-                            .map(|path| fs.parent_identity(path))
-                            .transpose()?
+                    if record.parent_identity != fs.operation_parent_identity(op)?
                         || (op.local_path.is_none() && !r.remote_only())
                     {
                         return Err(filesystem::stale());
@@ -926,12 +921,8 @@ impl GoogleOperator {
                             .await
                             .map_err(OperatorError::uncertain)?;
                     }
-                    fs.confirm_missing_incarnation(
-                        &r.local,
-                        &config.sync_root_id,
-                        &config.provider_id,
-                    )
-                    .map_err(OperatorError::uncertain)?;
+                    fs.confirm_scope_absence(&r.local, &config.sync_root_id, &config.provider_id)
+                        .map_err(OperatorError::uncertain)?;
                 }
                 after
             }

@@ -280,12 +280,70 @@ impl Filesystem {
         }
         Ok(current)
     }
+    /// Walks ancestors without following symlinks. Only ENOENT proves an absent ancestor.
+    fn parent_if_present(&self, path: &StdPath) -> Result<Option<File>, OperatorError> {
+        self.validate_root()?;
+        let parts: Vec<_> = path.components().collect();
+        if parts.is_empty()
+            || parts.iter().any(|part| {
+                !matches!(part, Component::Normal(_))
+                    || crate::projections::private_trash_name(part.as_os_str())
+                    || crate::projections::libreoffice_lock_name(part.as_os_str())
+            })
+            || parts
+                .first()
+                .is_some_and(|part| part.as_os_str() == ".drivesync")
+        {
+            return Err(invalid());
+        }
+        let mut parent = self.root.try_clone().map_err(error)?;
+        for part in &parts[..parts.len() - 1] {
+            let anchored = PathBuf::from(format!("/proc/self/fd/{}", parent.as_raw_fd()))
+                .join(part.as_os_str());
+            match OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+                .open(anchored)
+            {
+                Ok(directory) => parent = directory,
+                Err(cause) if cause.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(cause) => return Err(error(cause)),
+            }
+        }
+        Ok(Some(parent))
+    }
+    /// An absent ancestor establishes path absence, but access or type failures never do.
     pub fn check_absent(&self, path: &StdPath) -> Result<(), OperatorError> {
-        let entry = self.entry(path)?;
-        match std::fs::symlink_metadata(entry.anchored()) {
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        let Some(parent) = self.parent_if_present(path)? else {
+            return Ok(());
+        };
+        let anchored = PathBuf::from(format!("/proc/self/fd/{}", parent.as_raw_fd()))
+            .join(path.file_name().ok_or_else(invalid)?);
+        match std::fs::symlink_metadata(anchored) {
+            Err(cause) if cause.kind() == std::io::ErrorKind::NotFound => Ok(()),
             _ => Err(stale()),
         }
+    }
+    /// An absent local source may also have an absent parent. Other effects still pin a parent.
+    pub(in crate::orchestrator::operations) fn operation_parent_identity(
+        &self,
+        operation: &Operation,
+    ) -> Result<Option<LocalIdentity>, OperatorError> {
+        let Some(path) = &operation.local_path else {
+            return Ok(None);
+        };
+        if operation.action != OperationAction::TrashRemote {
+            return self.parent_identity(path).map(Some);
+        }
+        let Some(parent) = self.parent_if_present(path)? else {
+            return Ok(None);
+        };
+        Self {
+            root: parent,
+            absolute: self.absolute.clone(),
+        }
+        .root_identity()
+        .map(Some)
     }
     pub fn check(&self, expected: &LocalState) -> Result<LocalState, OperatorError> {
         activity::measured(Phase::CheckIdentity, State::Running, || {

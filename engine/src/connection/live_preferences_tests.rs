@@ -318,3 +318,234 @@ async fn real_account_policy_consent_and_one_way_directions() {
         .unwrap();
     println!("REAL POLICY: isolated remote fixture moved to recoverable trash");
 }
+
+/// External fixture actions are supplied by the host driver; this sandbox can see only the grant.
+#[tokio::test]
+#[ignore = "requires explicit isolated portal grant, host fixture driver and authorized test account"]
+async fn real_portal_scope_absence_propagates_without_system_trash() {
+    use std::collections::BTreeMap;
+    assert_eq!(
+        std::env::var("DRIVESYNC_SCOPE_ABSENCE_REAL_RUN").as_deref(),
+        Ok("1")
+    );
+    let local = PathBuf::from(std::env::var_os("DRIVESYNC_POLICY_LOCAL_ROOT").unwrap());
+    let state = PathBuf::from(std::env::var_os("DRIVESYNC_SCOPE_TEST_STATE").unwrap());
+    assert!(
+        local.starts_with("/run/flatpak/doc")
+            && local
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("DriveSync-policy-validation-")
+    );
+    assert!(std::fs::read_dir(&local).unwrap().next().is_none());
+    let system_trash = PathBuf::from(std::env::var_os("HOME").unwrap()).join(".local/share/Trash");
+    assert!(
+        std::fs::read_dir(system_trash).is_err(),
+        "this acceptance must not have host trash access"
+    );
+    let engine = Engine::open(EngineConfig {
+        data_directory: std::env::var_os("DRIVESYNC_REAL_ACCOUNTS_DIRECTORY")
+            .unwrap()
+            .into(),
+        application_id: std::env::var("DRIVESYNC_REAL_APPLICATION_ID").unwrap(),
+        google_oauth_file: Some(
+            std::env::var_os("DRIVESYNC_REAL_OAUTH_FILE")
+                .unwrap()
+                .into(),
+        ),
+    })
+    .await
+    .unwrap();
+    let accounts = engine
+        .list_accounts(ListAccountsRequest { provider: None })
+        .await
+        .unwrap();
+    let matching: Vec<_> = accounts
+        .accounts
+        .iter()
+        .filter(|account| account.email.as_deref() == Some("rtosta.coc@gmail.com"))
+        .collect();
+    assert_eq!(matching.len(), 1);
+    let account = matching[0].id.clone();
+    let authorization = engine
+        .inner
+        .accounts
+        .acquire_session(AcquireSessionRequest {
+            account_id: account.clone(),
+        })
+        .await
+        .unwrap();
+    let session = authorization.session.google();
+    let about = engine
+        .inner
+        .client
+        .about_get(
+            session,
+            AboutOptions {
+                fields: Some(FieldMask("user(emailAddress)".into())),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        about.user.and_then(|user| user.email_address).as_deref(),
+        Some("rtosta.coc@gmail.com")
+    );
+    let root = engine
+        .inner
+        .client
+        .files_create(
+            session,
+            GoogleFileWrite {
+                name: GooglePatch::Set(local.file_name().unwrap().to_str().unwrap().into()),
+                mime_type: GooglePatch::Set(MimeType("application/vnd.google-apps.folder".into())),
+                parents: GooglePatch::Set(vec![FileId("root".into())]),
+                ..Default::default()
+            },
+            FileCreateOptions {
+                fields: Some(FieldMask("id".into())),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap()
+        .id
+        .unwrap();
+    std::fs::write(state.with_file_name("remote-fixture-id.txt"), &root.0).unwrap();
+    for name in ["trash.txt", "outside.txt"] {
+        std::fs::write(local.join(name), format!("scope fixture {name}\n")).unwrap();
+    }
+    std::fs::create_dir_all(local.join("tree/nested")).unwrap();
+    std::fs::write(
+        local.join("tree/nested/child.txt"),
+        b"retained outside tree\n",
+    )
+    .unwrap();
+    assert!(
+        crate::models::birth_ns(&std::fs::metadata(local.join("outside.txt")).unwrap()).is_none(),
+        "document FUSE must supply this acceptance's identities"
+    );
+    let request = StartSynchronizationRequest {
+        account_id: account.clone(),
+        local_root: local.clone(),
+        remote_root_id: RemoteId(root.0.clone()),
+        on_demand: false,
+        max_concurrent_operations: std::num::NonZeroUsize::new(2).unwrap(),
+    };
+    engine
+        .configure_synchronization(request.clone())
+        .await
+        .unwrap();
+    settled(&engine, &account).await;
+    let mut ids = BTreeMap::<String, FileId>::new();
+    for file in children(&engine, session, &root).await {
+        ids.insert(file.name.unwrap(), file.id.unwrap());
+    }
+    let tree = ids["tree"].clone();
+    let nested = children(&engine, session, &tree)
+        .await
+        .into_iter()
+        .find(|file| file.name.as_deref() == Some("nested"))
+        .unwrap()
+        .id
+        .unwrap();
+    let child = children(&engine, session, &nested)
+        .await
+        .into_iter()
+        .find(|file| file.name.as_deref() == Some("child.txt"))
+        .unwrap()
+        .id
+        .unwrap();
+    ids.insert("tree/nested".into(), nested);
+    ids.insert("tree/nested/child.txt".into(), child);
+    for phase in ["trash.txt", "outside.txt", "tree"] {
+        std::fs::write(&state, format!("ready:{phase}")).unwrap();
+        let mut approved = 0;
+        tokio::time::timeout(Duration::from_secs(120), async {
+            loop {
+                let pending = engine.pending_deletions(account.clone()).await.unwrap();
+                if !pending.is_empty() {
+                    for entry in &pending {
+                        let path = entry.path.to_str().unwrap();
+                        assert!(path == phase || (phase == "tree" && path.starts_with("tree/")));
+                        assert_eq!(entry.target, crate::DeletionTarget::Remote);
+                        let remote = engine
+                            .inner
+                            .client
+                            .files_get(
+                                session,
+                                &ids[path],
+                                FileGetOptions {
+                                    fields: Some(FieldMask("id,trashed".into())),
+                                    ..Default::default()
+                                },
+                            )
+                            .await
+                            .unwrap();
+                        assert_eq!(remote.trashed, Some(false), "no remote deletion before Yes");
+                    }
+                    let displayed = pending
+                        .into_iter()
+                        .map(|entry| entry.id)
+                        .collect::<Vec<_>>();
+                    approved += displayed.len();
+                    assert!(engine
+                        .answer_deletions(account.clone(), displayed, true)
+                        .await
+                        .unwrap());
+                }
+                if approved > 0
+                    && engine
+                        .account_synchronization_view(&account)
+                        .and_then(|view| view.root.clone())
+                        .is_some_and(|root| {
+                            root.state.convergence == crate::sync_view::Convergence::Confirmed
+                        })
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        })
+        .await
+        .expect("portal absence to confirm without desktop trash evidence");
+        for (path, id) in &ids {
+            if path == phase || (phase == "tree" && path.starts_with("tree/")) {
+                let remote = engine
+                    .inner
+                    .client
+                    .files_get(
+                        session,
+                        id,
+                        FileGetOptions {
+                            fields: Some(FieldMask("id,trashed".into())),
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(remote.trashed, Some(true));
+            }
+        }
+        println!("PORTAL SCOPE: {phase} confirmed absent and provider-trashed after explicit Yes");
+    }
+    engine.stop_synchronization(account).await.unwrap();
+    engine
+        .inner
+        .client
+        .files_update(
+            session,
+            &root,
+            GoogleFileWrite {
+                trashed: GooglePatch::Set(true),
+                ..Default::default()
+            },
+            FileUpdateOptions::default(),
+        )
+        .await
+        .unwrap();
+    std::fs::write(&state, "done").unwrap();
+    println!("PORTAL SCOPE: isolated remote folder moved to recoverable provider trash");
+}

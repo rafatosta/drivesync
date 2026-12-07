@@ -72,7 +72,7 @@ impl Local {
         std::fs::create_dir_all(target.parent().unwrap()).unwrap();
         std::fs::rename(self.path(from), target).unwrap();
     }
-    /// Permanent removal, bypassing the trash. The Engine must never propagate this.
+    /// Simulates an external permanent removal; the Engine must propagate scope absence using provider trash.
     pub fn remove(&self, rel: &str) {
         let path = self.path(rel);
         if path.is_dir() {
@@ -82,7 +82,7 @@ impl Local {
         }
     }
     /// Moves an entry to the freedesktop trash as a file manager would: same inode, with a
-    /// `.trashinfo` recording the original path. This is the only deletion the Engine propagates.
+    /// `.trashinfo` recording the original path. Its destination is irrelevant to the Engine’s local-absence decision.
     pub fn trash(&self, rel: &str) {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let trash = super::trash_files().parent().unwrap().to_path_buf();

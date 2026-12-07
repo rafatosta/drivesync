@@ -176,7 +176,7 @@ async fn local_deletion_trashes_the_remote_item_recoverably_suite_regular() {
 }
 
 #[tokio::test]
-async fn permanent_local_deletion_is_never_propagated_suite_regular() {
+async fn permanent_local_removal_propagates_only_to_provider_trash_suite_regular() {
     let content = bytes(13, 3000);
     let h = established(
         Seed::new().local_file("gone.bin", &content),
@@ -184,21 +184,39 @@ async fn permanent_local_deletion_is_never_propagated_suite_regular() {
     )
     .await;
     let id = h.remote_id("a", "gone.bin");
-    h.note("local: delete gone.bin permanently, bypassing the trash");
+    h.note("external action: remove gone.bin without desktop trash");
     h.local("a").remove("gone.bin");
-    h.wait_until("the Engine to hold the deletion back", |h| {
-        h.blocker("a") == Some(crate::SynchronizationIssueKind::TrashRefused)
-    })
-    .await;
-    assert!(
-        !h.remote("a").is_trashed(&id),
-        "an unrecoverable local deletion must not trash the remote copy"
-    );
+    h.converge("a").await;
+    assert!(h.remote("a").is_trashed(&id));
     assert_eq!(h.remote("a").read(&id), content);
-    assert!(h
-        .api_mutations("a")
-        .iter()
-        .all(|m| !matches!(m, drive::Mutation::Trash { .. })));
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn moving_a_local_tree_out_propagates_confirmed_scope_absence_suite_regular() {
+    let h = Scenario::new("local-tree-exit")
+        .with_timeout(std::time::Duration::from_secs(20))
+        .account(
+            "a",
+            Seed::new()
+                .local_file("tree/nested/gone.bin", b"retained outside")
+                .local_file("kept.txt", b"kept"),
+        )
+        .launch(Mode::TrashPropagation)
+        .await;
+    h.converge("a").await;
+    let file = h.remote_id("a", "tree/nested/gone.bin");
+    let tree = h.remote_id("a", "tree");
+    let outside = h.directory.join("outside-local-tree");
+    std::fs::rename(h.local("a").path("tree"), &outside).unwrap();
+    h.converge("a").await;
+    assert!(h.remote("a").is_trashed(&file));
+    assert!(h.remote("a").is_trashed(&tree));
+    assert_eq!(
+        std::fs::read(outside.join("nested/gone.bin")).unwrap(),
+        b"retained outside"
+    );
+    assert_eq!(h.local("a").read("kept.txt"), b"kept");
     h.finish().await;
 }
 
@@ -342,4 +360,102 @@ async fn simultaneous_changes_to_independent_files_all_propagate_suite_regular()
         },
     )
     .await;
+}
+
+#[tokio::test]
+async fn local_internal_moves_and_renames_never_become_deletions_suite_regular() {
+    let h = established(
+        Seed::new()
+            .local_file("a/file.txt", b"same incarnation")
+            .local_dir("b"),
+        Mode::TrashPropagation,
+    )
+    .await;
+    let id = h.remote_id("a", "a/file.txt");
+    h.local("a").rename("a/file.txt", "b/renamed.txt");
+    h.converge("a").await;
+    assert_eq!(h.remote_id("a", "b/renamed.txt"), id);
+    h.local("a").rename("b", "relocated");
+    h.converge("a").await;
+    assert_eq!(h.remote_id("a", "relocated/renamed.txt"), id);
+    assert!(h
+        .api_mutations("a")
+        .iter()
+        .all(|mutation| !matches!(mutation, drive::Mutation::Trash { .. })));
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn unavailable_local_root_suspends_deletions_until_access_recovers_suite_regular() {
+    let h = established(
+        Seed::new().local_file("file.txt", b"must survive"),
+        Mode::TrashPropagation,
+    )
+    .await;
+    let id = h.remote_id("a", "file.txt");
+    let mutations = h.api_mutations("a").len();
+    let detached = h.directory.join("detached-root");
+    std::fs::rename(&h.local("a").root, &detached).unwrap();
+    h.refresh("a").await;
+    h.wait_until("unavailable root suspended", |h| {
+        h.view("a").is_some_and(|view| !view.state.available)
+    })
+    .await;
+    assert_eq!(h.api_mutations("a").len(), mutations);
+    assert!(!h.remote("a").is_trashed(&id));
+    std::fs::rename(&detached, &h.local("a").root).unwrap();
+    h.converge("a").await;
+    assert_eq!(h.local("a").read("file.txt"), b"must survive");
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn local_scope_exit_with_remote_edits_is_a_conflict_not_deletion_suite_regular() {
+    let mut h = established(
+        Seed::new().local_file("file.txt", b"baseline"),
+        Mode::TrashPropagation,
+    )
+    .await;
+    let id = h.remote_id("a", "file.txt");
+    h.stop("a").await;
+    std::fs::rename(
+        h.local("a").path("file.txt"),
+        h.directory.join("outside.txt"),
+    )
+    .unwrap();
+    h.remote("a").modify(&id, b"remote edit must survive");
+    h.start("a", Mode::TrashPropagation).await;
+    h.refresh("a").await;
+    h.wait_until("remote edit conflicts with local absence", |h| {
+        h.blocker("a") == Some(crate::SynchronizationIssueKind::Conflict)
+    })
+    .await;
+    assert!(!h.remote("a").is_trashed(&id));
+    assert_eq!(h.remote("a").read(&id), b"remote edit must survive");
+    assert!(h
+        .api_mutations("a")
+        .iter()
+        .all(|mutation| !matches!(mutation, drive::Mutation::Trash { .. })));
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn moved_out_tree_recovers_lost_trash_response_without_replaying_effects_suite_extended() {
+    let h = established(
+        Seed::new().local_file("tree/file.txt", b"retained outside"),
+        Mode::TrashPropagation,
+    )
+    .await;
+    let id = h.remote_id("a", "tree/file.txt");
+    h.inject_for("a", Endpoint::Update, &id, Fault::DropAfterApply, Some(1));
+    let outside = h.directory.join("outside-tree");
+    std::fs::rename(h.local("a").path("tree"), &outside).unwrap();
+    h.converge("a").await;
+    assert!(h.remote("a").is_trashed(&id));
+    assert_eq!(h.api_mutations("a").iter().filter(|mutation| matches!(mutation, drive::Mutation::Trash { id: affected } if affected == &id)).count(), 1);
+    assert_eq!(
+        std::fs::read(outside.join("file.txt")).unwrap(),
+        b"retained outside"
+    );
+    h.finish().await;
 }

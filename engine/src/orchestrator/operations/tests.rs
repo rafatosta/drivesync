@@ -672,7 +672,7 @@ async fn remote_trash_admission_accepts_unavailable_birth_time_but_requires_curr
     changed = r.clone();
     changed.remote.trashed = Evidence::Known(false);
     assert!(executor.validate_trash(&changed, &stored, None).is_err());
-    // A missing local incarnation still needs independent proof of recoverable trash.
+    // A claimed absence is still rejected while the source slot exists.
     r.operation.action = OperationAction::TrashRemote;
     r.local.state = FileState::Absent;
     r.remote = stored.baseline.remote.clone().unwrap();
@@ -958,4 +958,129 @@ fn stale_conflict_metadata_is_invalidated_without_losing_the_existing_durable_re
         .record_conflict(&file, "incomplete refresh".into())
         .unwrap();
     assert_eq!(operator.inventory.lookup(query).snapshot.unwrap(), stored);
+}
+
+#[test]
+fn scope_absence_ignores_external_destination_and_requires_a_complete_readable_tree() {
+    use std::os::unix::fs::PermissionsExt;
+    let sandbox = Sandbox::new();
+    let executor = setup(&sandbox);
+    let filesystem = &executor.filesystem;
+    let path = executor.config.local_root.join("file");
+    fs::write(&path, b"scope-bound content").unwrap();
+    let mut expected = filesystem.observe(std::path::Path::new("file")).unwrap();
+    expected.state = FileState::Absent;
+    let verify = |expected: &LocalState| {
+        filesystem.confirm_scope_absence(
+            expected,
+            &executor.config.sync_root_id,
+            &executor.config.provider_id,
+        )
+    };
+    assert!(
+        verify(&expected).is_err(),
+        "a present source cannot be deleted remotely"
+    );
+    fs::rename(&path, sandbox.0.join("outside")).unwrap();
+    assert!(
+        verify(&expected).is_ok(),
+        "a destination outside the tree is irrelevant"
+    );
+    // FUSE may not provide birth time. Its absence cannot require desktop-trash access.
+    if let Evidence::Known(id) = &mut expected.identity {
+        id.birth_ns = None;
+    }
+    assert!(verify(&expected).is_ok());
+    let unreadable = executor.config.local_root.join("unreadable");
+    fs::create_dir(&unreadable).unwrap();
+    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000)).unwrap();
+    let result = verify(&expected);
+    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(result.is_err(), "an incomplete scan never proves absence");
+    let detached = sandbox.0.join("detached-root");
+    fs::rename(&executor.config.local_root, &detached).unwrap();
+    assert!(
+        verify(&expected).is_err(),
+        "a missing root is unavailable, not empty"
+    );
+    fs::rename(&detached, &executor.config.local_root).unwrap();
+}
+
+#[test]
+fn scope_absence_rejects_internal_moves_even_when_the_original_parent_disappeared() {
+    let sandbox = Sandbox::new();
+    let executor = setup(&sandbox);
+    fs::create_dir_all(executor.config.local_root.join("old/nested")).unwrap();
+    fs::write(
+        executor.config.local_root.join("old/nested/file"),
+        b"internal move",
+    )
+    .unwrap();
+    let mut expected = executor
+        .filesystem
+        .observe(std::path::Path::new("old/nested/file"))
+        .unwrap();
+    expected.state = FileState::Absent;
+    fs::rename(
+        executor.config.local_root.join("old"),
+        executor.config.local_root.join("renamed"),
+    )
+    .unwrap();
+    assert!(executor
+        .filesystem
+        .confirm_scope_absence(
+            &expected,
+            &executor.config.sync_root_id,
+            &executor.config.provider_id
+        )
+        .is_err());
+    let mut auxiliary_birth_unavailable = expected.clone();
+    if let Evidence::Known(identity) = &mut auxiliary_birth_unavailable.identity {
+        identity.birth_ns = None;
+    }
+    assert!(executor
+        .filesystem
+        .confirm_scope_absence(
+            &auxiliary_birth_unavailable,
+            &executor.config.sync_root_id,
+            &executor.config.provider_id
+        )
+        .is_err());
+    fs::rename(
+        executor.config.local_root.join("renamed"),
+        sandbox.0.join("outside"),
+    )
+    .unwrap();
+    assert!(executor
+        .filesystem
+        .confirm_scope_absence(
+            &expected,
+            &executor.config.sync_root_id,
+            &executor.config.provider_id
+        )
+        .is_ok());
+}
+
+#[test]
+fn scope_absence_never_treats_unreadable_or_symlinked_ancestors_as_missing() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let sandbox = Sandbox::new();
+    let executor = setup(&sandbox);
+    let parent = executor.config.local_root.join("parent");
+    fs::create_dir(&parent).unwrap();
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o000)).unwrap();
+    let result = executor
+        .filesystem
+        .check_absent(std::path::Path::new("parent/missing"));
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(result.is_err());
+    symlink(&sandbox.0, executor.config.local_root.join("link")).unwrap();
+    assert!(executor
+        .filesystem
+        .check_absent(std::path::Path::new("link/missing"))
+        .is_err());
+    assert!(executor
+        .filesystem
+        .check_absent(std::path::Path::new("not-here/nested/missing"))
+        .is_ok());
 }

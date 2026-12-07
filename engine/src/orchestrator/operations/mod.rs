@@ -166,7 +166,19 @@ impl PersistingOperator {
         else {
             return None;
         };
-        let parent = self.confirmed_parent_with_context(local_parent, remote_parents, context)?;
+        let parent = if local.state == FileState::Absent
+            && remote.state == FileState::Absent
+            && remote.trashed == Evidence::Known(true)
+        {
+            self.confirmed_trash_parent(
+                OperationAction::TrashRemote,
+                local_parent,
+                remote_parents,
+                context,
+            )?
+        } else {
+            self.confirmed_parent_with_context(local_parent, remote_parents, context)?
+        };
         Some((
             Baseline {
                 state: BaselineState::Synced,
@@ -538,7 +550,11 @@ impl PersistingOperator {
             return Err(filesystem::stale());
         }
         if let Some(path) = &op.local_path {
-            self.filesystem.entry(path)?;
+            if op.action == OperationAction::TrashRemote {
+                self.filesystem.check_absent(path)?;
+            } else {
+                self.filesystem.entry(path)?;
+            }
         }
         if r.local.state == FileState::Present && op.local_path != r.local.path {
             return Err(filesystem::invalid());

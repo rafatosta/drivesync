@@ -232,3 +232,49 @@ async fn batch_consent_never_approves_an_undisplayed_deletion_suite_regular() {
     )
     .await;
 }
+
+#[tokio::test]
+async fn confirmed_scope_exit_still_requires_yes_and_respects_download_only_suite_regular() {
+    for direction in [Direction::Bidirectional, Direction::DownloadOnly] {
+        let h = Scenario::new("scope-exit-policy")
+            .account("a", Seed::new().local_file("file.txt", b"outside copy"))
+            .launch(Mode::Configured)
+            .await;
+        h.converge("a").await;
+        if direction == Direction::DownloadOnly {
+            h.engine
+                .configure_synchronization_with_preferences(
+                    h.acct("a").request(),
+                    Policy {
+                        direction,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
+        }
+        let id = h.remote_id("a", "file.txt");
+        let outside = h.directory.join("outside.txt");
+        std::fs::rename(h.local("a").path("file.txt"), &outside).unwrap();
+        h.refresh("a").await;
+        if direction == Direction::DownloadOnly {
+            h.observe_cycles("a", 2).await;
+            assert!(proposals(&h, "a", 0).await.is_empty());
+            assert!(!h.remote("a").is_trashed(&id));
+            assert_eq!(std::fs::read(&outside).unwrap(), b"outside copy");
+            h.finish().await;
+            continue;
+        }
+        let request = proposals(&h, "a", 1).await.remove(0);
+        assert!(!h.remote("a").is_trashed(&id));
+        assert!(h
+            .engine
+            .answer_deletions(h.acct("a").account.id.clone(), vec![request.id], true)
+            .await
+            .unwrap());
+        h.converge("a").await;
+        assert!(h.remote("a").is_trashed(&id));
+        assert_eq!(std::fs::read(outside).unwrap(), b"outside copy");
+        h.finish().await;
+    }
+}

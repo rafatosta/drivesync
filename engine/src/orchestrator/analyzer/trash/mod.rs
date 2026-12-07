@@ -105,7 +105,7 @@ pub(super) fn analyze(
     {
         OperationAction::RemoveLocal
     } else {
-        return Some(blocked("Absence, access loss, scope exit or concurrent changes do not prove a safe trash operation.", Reason::TrashSafety, DecisionStatus::Defer));
+        return Some(blocked("Incomplete absence evidence, access loss, remote scope exit or concurrent changes do not prove a safe trash operation.", Reason::TrashSafety, DecisionStatus::Defer));
     };
     if action == OperationAction::TrashRemote
         && remote_capability(file, action) != Evidence::Known(true)

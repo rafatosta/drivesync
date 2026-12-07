@@ -629,6 +629,47 @@ impl Context {
                     view.move_cycle(id, parent, &self.config.remote_root_id);
             }
         }
+        // A source tree can disappear with all of its parents. Retain a verified
+        // historical parent only for a synchronized, completely observed local absence.
+        // Internal parent moves and active/ambiguous associations remain ineligible.
+        if file.local.state == FileState::Absent
+            && local_complete
+            && remote_complete
+            && file.baseline.state == crate::inventory::models::BaselineState::Synced
+            && file.environment.destination_local_parent == Evidence::NotCollected
+        {
+            if let (Evidence::Known(parent), Evidence::Known(parents)) =
+                (&file.local.parent, &file.remote.parents)
+            {
+                if parents.len() == 1
+                    && !parent.as_os_str().is_empty()
+                    && !view.local.contains_key(parent)
+                {
+                    let matches: Vec<_> = view
+                        .snapshots
+                        .iter()
+                        .filter(|snapshot| {
+                            snapshot.identity.remote_id.as_ref() == Some(&parents[0])
+                                && snapshot.local_path.as_ref() == Some(parent)
+                        })
+                        .collect();
+                    if let [snapshot] = matches.as_slice() {
+                        if snapshot.baseline.state == crate::inventory::models::BaselineState::Synced
+                            && snapshot.baseline.local.as_ref().is_some_and(|local| local.state == FileState::Present
+                                && local.kind == Evidence::Known(FileKind::Directory)
+                                && local.identity == snapshot.identity.local_identity)
+                            && matches!(snapshot.identity.local_identity, Evidence::Known(_))
+                            && !view.local.values().any(|entry| entry.identity == snapshot.identity.local_identity)
+                            && !snapshot.pending_operations.iter().any(|op| matches!(op.state,
+                                crate::inventory::models::OperationState::Pending | crate::inventory::models::OperationState::Running | crate::inventory::models::OperationState::AppliedUnconfirmed))
+                            && view.remote.get(&parents[0]).is_some_and(|remote| remote.state == FileState::Present && remote.trashed == Evidence::Known(false)) {
+                            file.environment.destination_local_parent = Evidence::Known(parent.clone());
+                            file.environment.destination_remote_parent_id = Evidence::Known(parents[0].clone());
+                        }
+                    }
+                }
+            }
+        }
         file.environment.trash_tree_safe = if file.local.kind
             != Evidence::Known(FileKind::Directory)
         {
@@ -875,7 +916,19 @@ impl<'a> View<'a> {
                 .values()
                 .any(|l| l.identity == snapshot.identity.local_identity)
             && self.remote.get(id).is_some_and(|r| {
-                crate::conflicts::remote_matches(remote, &remote_state((*r).clone()))
+                let mut current = remote_state((*r).clone());
+                // Trashing a Google ancestor can advance an already-trashed child's
+                // revision. Only unchanged retained identity, structure and content
+                // may remain retired; restored or changed descendants still block.
+                if !matches!((&current.version, &remote.version),
+                    (Evidence::Known(now), Evidence::Known(previous))
+                    if crate::providers::valid_revision(*previous)
+                        && !crate::providers::revision_order(*now, *previous).is_lt())
+                {
+                    return false;
+                }
+                current.version = remote.version.clone();
+                crate::conflicts::remote_matches(remote, &current)
             })
     }
 
