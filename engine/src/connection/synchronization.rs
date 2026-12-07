@@ -323,13 +323,23 @@ impl Engine {
                             inventory_activities.clone(),
                             crate::inventory::ActivityOrigin::Initialization,
                         )
-                        .map_err(|_| error(SynchronizationErrorKind::InventoryUnavailable))?;
+                        .map_err(|_| {
+                            initialization_error(
+                                "Open account Inventory",
+                                error(SynchronizationErrorKind::InventoryUnavailable),
+                            )
+                        })?;
                         let has_inventory = !inventory
                             .enumerate(crate::inventory::models::InventoryScopeQuery {
                                 account_id: request.account_id.clone(),
                                 sync_root_id: scope.clone(),
                             })
-                            .map_err(|_| error(SynchronizationErrorKind::InventoryUnavailable))?
+                            .map_err(|_| {
+                                initialization_error(
+                                    "Enumerate admitted scope Inventory",
+                                    error(SynchronizationErrorKind::InventoryUnavailable),
+                                )
+                            })?
                             .is_empty();
                         writer
                             .bind(&directory, &scope, has_inventory)
@@ -339,7 +349,12 @@ impl Engine {
                         // Persistent admission, not device numbering across boots, proves the root.
                         inventory
                             .rebind_admitted_scope(&scope, &writer.identity)
-                            .map_err(|_| error(SynchronizationErrorKind::InventoryUnavailable))?;
+                            .map_err(|_| {
+                                initialization_error(
+                                    "Refresh admitted Inventory scope identity",
+                                    error(SynchronizationErrorKind::InventoryUnavailable),
+                                )
+                            })?;
                         let config = OrchestratorConfig {
                             expected_root_identity: Some(writer.identity.clone()),
                             initial_association_authorized,
@@ -362,7 +377,12 @@ impl Engine {
                             initial_association_authorized,
                             trash_propagation_authorized,
                         })
-                        .map_err(|_| error(SynchronizationErrorKind::InventoryUnavailable))?;
+                        .map_err(|_| {
+                            initialization_error(
+                                "Open Detectors",
+                                error(SynchronizationErrorKind::InventoryUnavailable),
+                            )
+                        })?;
                         let orchestrator = orchestrator::open(
                             config,
                             directory,

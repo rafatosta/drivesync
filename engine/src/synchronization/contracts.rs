@@ -369,8 +369,8 @@ pub struct SynchronizationAudit {
     pub unresolved_conflicts: usize,
 }
 
-/// A bounded recent execution failure in the current account session. It may have
-/// been resolved since execution; it is diagnostic history, not a current blocker.
+/// A session initialization failure or bounded recent execution failure. Execution
+/// history may already be resolved; initialization failure lasts until admission succeeds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SynchronizationFailureDetail {
     pub item: SynchronizationItem,

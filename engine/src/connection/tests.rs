@@ -2024,7 +2024,34 @@ async fn admitted_scope_restores_after_device_renumbering_without_replacing_inve
     );
     fixture
         .engine
-        .stop_synchronization(account.id)
+        .stop_synchronization(account.id.clone())
         .await
         .unwrap();
+    connection
+        .execute(
+            "UPDATE inventory_scopes SET root_identity=?1",
+            [serde_json::to_string(&identity).unwrap()],
+        )
+        .unwrap();
+    let marker = fixture
+        .directory
+        .join("local-root/.drivesync")
+        .join(format!("root-{scope}.json"));
+    std::fs::rename(&marker, marker.with_extension("preserved")).unwrap();
+    let request = fixture.sync_request(&account);
+    assert!(fixture
+        .engine
+        .configure_synchronization(request)
+        .await
+        .is_err());
+    let refused: String = connection
+        .query_row("SELECT root_identity FROM inventory_scopes", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(refused, serde_json::to_string(&identity).unwrap());
+    let failures = fixture.engine.synchronization_failure_details(&account.id);
+    assert!(failures[0]
+        .message
+        .contains("Verify persistent root binding"));
 }

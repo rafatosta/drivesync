@@ -190,8 +190,8 @@ impl Publications {
 }
 
 impl Engine {
-    /// Recent execution failures, scoped to the account's latest session and bounded
-    /// by the diagnostic journal. Existing status and view contracts are unchanged.
+    /// Latest initialization failure, or bounded execution failures from the current
+    /// session. Initialization details clear only after successful admission or removal.
     pub fn synchronization_failure_details(
         &self,
         id: &AccountId,
