@@ -1084,3 +1084,36 @@ fn scope_absence_never_treats_unreadable_or_symlinked_ancestors_as_missing() {
         .check_absent(std::path::Path::new("not-here/nested/missing"))
         .is_ok());
 }
+
+#[test]
+fn directory_creation_accepts_child_changes_but_rejects_replaced_sources() {
+    let sandbox = Sandbox::new();
+    let executor = setup(&sandbox);
+    let path = executor.config.local_root.join("directory");
+    fs::create_dir(&path).unwrap();
+    let expected = executor
+        .filesystem
+        .observe(std::path::Path::new("directory"))
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    fs::write(path.join("child"), b"independently synchronized").unwrap();
+    assert!(executor.filesystem.check(&expected).is_err());
+    assert!(executor
+        .filesystem
+        .check_remote_source(OperationAction::CreateRemoteDirectory, &expected)
+        .is_ok());
+    assert!(executor
+        .filesystem
+        .check_remote_source(OperationAction::Upload, &expected)
+        .is_err());
+    fs::rename(&path, executor.config.local_root.join("moved")).unwrap();
+    assert!(executor
+        .filesystem
+        .check_remote_source(OperationAction::CreateRemoteDirectory, &expected)
+        .is_err());
+    fs::create_dir(&path).unwrap();
+    assert!(executor
+        .filesystem
+        .check_remote_source(OperationAction::CreateRemoteDirectory, &expected)
+        .is_err());
+}

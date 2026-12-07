@@ -383,6 +383,13 @@ async fn reserved_remote_identity_and_marker_locate_a_creation_without_its_recei
     r.operation.parent_id = Some(RemoteId("remote-root".into()));
     let record = executor.prepare(&r).await.unwrap();
     assert_eq!(record.reserved_remote_id, Some(RemoteId("created".into())));
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    std::fs::write(
+        executor.config.local_root.join("file/new-child"),
+        b"new content",
+    )
+    .unwrap();
+    assert!(executor.filesystem.check(&r.local).is_err());
     pending_record(&executor, &r, record, OperationState::Running);
     let executor = reopen(&s, executor);
     let result = executor.recover().await.unwrap();

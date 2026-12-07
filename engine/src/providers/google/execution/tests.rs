@@ -389,7 +389,12 @@ async fn directory_creation_checks_parent_and_records_provider_identity() {
     let s = Sandbox::new();
     let executor = setup(&s);
     std::fs::create_dir(executor.config.local_root.join("file")).unwrap();
-    let server=endpoint(|r| {
+    let local_directory = executor.config.local_root.join("file");
+    let server=endpoint(move |r| {
+        if r.starts_with("POST ") {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            std::fs::write(local_directory.join("new-child"), b"added during creation").unwrap();
+        }
         let body=if r.starts_with("POST ") {serde_json::json!({"id":"created"}).to_string()}
             else if r.contains("/files/created?") {serde_json::json!({"id":"created","name":"file","parents":["remote-root"],"mimeType":FOLDER,"version":"1","trashed":false,"appProperties":{"drivesyncExecution":"execution"}}).to_string()}
             else if r.contains("/files?") {"{\"files\":[],\"incompleteSearch\":false}".into()}else{root()};

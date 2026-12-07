@@ -370,6 +370,27 @@ impl Filesystem {
             Ok(current)
         })
     }
+    /// Directory replication binds the directory itself, not a snapshot of its children.
+    /// Adding children may change timestamps while provider creation is in flight.
+    pub fn check_remote_source(
+        &self,
+        action: OperationAction,
+        expected: &LocalState,
+    ) -> Result<LocalState, OperatorError> {
+        if action != OperationAction::CreateRemoteDirectory {
+            return self.check(expected);
+        }
+        let current = self.observe(expected.path.as_deref().ok_or_else(invalid)?)?;
+        if expected.state != FileState::Present
+            || expected.kind != Evidence::Known(FileKind::Directory)
+            || current.kind != expected.kind
+            || !matches!((&expected.identity, &current.identity),
+                (Evidence::Known(a), Evidence::Known(b)) if a == b)
+        {
+            return Err(stale());
+        }
+        Ok(current)
+    }
     pub(in crate::orchestrator::operations) fn movement_target(
         op: &Operation,
     ) -> Result<PathBuf, OperatorError> {

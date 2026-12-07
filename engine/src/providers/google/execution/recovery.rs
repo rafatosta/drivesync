@@ -375,7 +375,7 @@ impl GoogleOperator {
                     if record.command.action == OperationAction::UpdateRemoteContent {
                         fs.reconcile_source(&record.local)
                     } else {
-                        fs.check(&record.local)
+                        fs.check_remote_source(record.command.action, &record.local)
                     }
                 };
                 let local = match source() {

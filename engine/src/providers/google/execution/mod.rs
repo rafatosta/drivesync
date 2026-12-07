@@ -528,7 +528,7 @@ impl GoogleOperator {
             Vec::new()
         };
         let mut local = if r.local.state == FileState::Present {
-            Some(fs.check(&r.local)?)
+            Some(fs.check_remote_source(op.action, &r.local)?)
         } else {
             None
         };
@@ -1129,7 +1129,10 @@ impl GoogleOperator {
                     | OperationAction::Materialize
             )
         {
-            local = Some(fs.check(&r.local).map_err(OperatorError::uncertain)?);
+            local = Some(
+                fs.check_remote_source(op.action, &r.local)
+                    .map_err(OperatorError::uncertain)?,
+            );
         }
         let remote = normalize(&remote);
         let mut verification = Span::start(Phase::VerifyEffect, State::Running);
