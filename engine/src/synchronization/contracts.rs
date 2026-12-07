@@ -368,3 +368,13 @@ pub struct SynchronizationAudit {
     pub unconfirmed_operations: usize,
     pub unresolved_conflicts: usize,
 }
+
+/// A bounded recent execution failure in the current account session. It may have
+/// been resolved since execution; it is diagnostic history, not a current blocker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SynchronizationFailureDetail {
+    pub item: SynchronizationItem,
+    pub code: String,
+    /// Engine-generated context; never includes credentials or provider response bodies.
+    pub message: String,
+}

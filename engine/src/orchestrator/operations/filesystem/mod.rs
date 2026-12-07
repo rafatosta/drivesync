@@ -36,8 +36,13 @@ impl Entry {
             .join(std::ffi::OsStr::from_bytes(self.name.as_bytes()))
     }
 }
-pub(super) fn error(_: std::io::Error) -> OperatorError {
-    OperatorError::new(OperatorErrorKind::Unavailable)
+pub(super) fn error(cause: std::io::Error) -> OperatorError {
+    io_error("filesystem I/O", cause)
+}
+fn io_error(operation: &str, cause: std::io::Error) -> OperatorError {
+    let mut failure = OperatorError::new(OperatorErrorKind::Unavailable);
+    failure.detail = Some(format!("{operation}: {cause}"));
+    failure
 }
 pub(super) fn invalid() -> OperatorError {
     OperatorError::new(OperatorErrorKind::InvalidRequest)
@@ -114,11 +119,59 @@ impl Filesystem {
                     0o600,
                 )
             };
-            if fd < 0 {
-                return Err(error(std::io::Error::last_os_error()));
-            }
-            Ok(unsafe { File::from_raw_fd(fd) })
+            let opened = if fd < 0 {
+                Err(std::io::Error::last_os_error())
+            } else {
+                Ok(unsafe { File::from_raw_fd(fd) })
+            };
+            self.temporary_result(opened)
         })
+    }
+    fn temporary_result(&self, opened: std::io::Result<File>) -> Result<File, OperatorError> {
+        match opened {
+            Ok(file) => Ok(file),
+            Err(cause) => match cause.raw_os_error() {
+                Some(libc::EOPNOTSUPP | libc::EINVAL | libc::ENOSYS | libc::EISDIR) => {
+                    self.temporary_named()
+                }
+                _ => Err(io_error("openat(O_TMPFILE)", cause)),
+            },
+        }
+    }
+    /// Scratch bytes are never published directly. Unlink before writing, leaving only
+    /// the owned descriptor; durable publication still uses the journaled sibling stage.
+    fn temporary_named(&self) -> Result<File, OperatorError> {
+        let mut random = [0u8; 16];
+        File::open("/dev/urandom")
+            .and_then(|mut source| source.read_exact(&mut random))
+            .map_err(|e| io_error("scratch random name", e))?;
+        let name = CString::new(format!(
+            ".drivesync-transfer-scratch-{:032x}",
+            u128::from_ne_bytes(random)
+        ))
+        .map_err(|_| invalid())?;
+        let fd = unsafe {
+            libc::openat(
+                self.root.as_raw_fd(),
+                name.as_ptr(),
+                libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_RDWR | libc::O_CLOEXEC,
+                0o600,
+            )
+        };
+        if fd < 0 {
+            return Err(io_error(
+                "openat(exclusive scratch)",
+                std::io::Error::last_os_error(),
+            ));
+        }
+        let file = unsafe { File::from_raw_fd(fd) };
+        if unsafe { libc::unlinkat(self.root.as_raw_fd(), name.as_ptr(), 0) } != 0 {
+            return Err(io_error(
+                "unlinkat(scratch)",
+                std::io::Error::last_os_error(),
+            ));
+        }
+        Ok(file)
     }
     pub fn read(&self, path: &StdPath) -> Result<File, OperatorError> {
         activity::measured(Phase::ReadLocal, State::Waiting(Wait::LocalIo), || {
@@ -651,7 +704,7 @@ fn rename(source: &Entry, dest: &Entry, flags: u32) -> Result<(), OperatorError>
         )
     } != 0
     {
-        return Err(error(std::io::Error::last_os_error()));
+        return Err(io_error("renameat2", std::io::Error::last_os_error()));
     }
     Ok(())
 }
@@ -660,6 +713,58 @@ fn rename(source: &Entry, dest: &Entry, flags: u32) -> Result<(), OperatorError>
 mod tests {
     use super::super::tests::{request, setup, Sandbox};
     use super::*;
+    #[test]
+    fn exclusive_scratch_is_anonymous_and_independent() {
+        let sandbox = Sandbox::new();
+        let executor = setup(&sandbox);
+        let mut a = executor
+            .filesystem
+            .temporary_result(Err(std::io::Error::from_raw_os_error(libc::EOPNOTSUPP)))
+            .unwrap();
+        let mut b = executor
+            .filesystem
+            .temporary_result(Err(std::io::Error::from_raw_os_error(libc::EINVAL)))
+            .unwrap();
+        assert_eq!(a.metadata().unwrap().nlink(), 0);
+        assert_eq!(b.metadata().unwrap().nlink(), 0);
+        assert_ne!(a.metadata().unwrap().ino(), b.metadata().unwrap().ino());
+        a.write_all(b"first").unwrap();
+        b.write_all(b"second").unwrap();
+        a.rewind().unwrap();
+        let mut bytes = Vec::new();
+        a.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, b"first");
+        assert!(!std::fs::read_dir(&executor.config.local_root)
+            .unwrap()
+            .any(|e| e
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".drivesync-transfer-scratch-")));
+    }
+    #[test]
+    fn io_failure_preserves_operation_and_errno() {
+        let failure = io_error(
+            "openat(O_TMPFILE)",
+            std::io::Error::from_raw_os_error(libc::EACCES),
+        )
+        .failure();
+        assert!(failure.message.contains("openat(O_TMPFILE)"));
+        assert!(failure.message.contains("os error 13"));
+        assert!(!failure.retryable);
+        let sandbox = Sandbox::new();
+        let executor = setup(&sandbox);
+        for errno in [libc::EACCES, libc::ENOSPC, libc::EROFS, libc::EIO] {
+            let failure = executor
+                .filesystem
+                .temporary_result(Err(std::io::Error::from_raw_os_error(errno)))
+                .unwrap_err();
+            assert!(failure
+                .failure()
+                .message
+                .contains(&format!("os error {errno}")));
+        }
+    }
     #[test]
     fn replacement_preserves_old_bytes_in_isolated_trash() {
         let sandbox = Sandbox::new();

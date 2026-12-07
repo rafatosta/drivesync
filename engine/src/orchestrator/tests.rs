@@ -554,6 +554,7 @@ async fn unavailable_recovery_inventory_blocks_dispatch_before_any_analysis_plan
             Box::pin(async {
                 Err(operations::models::OperatorError {
                     code: OperatorErrorKind::Unavailable,
+                    detail: None,
                     retryable: false,
                     effect: operations::models::ExecutionEffect::NotApplied,
                 })
@@ -2308,6 +2309,7 @@ async fn metadata_occ_invalidation_preserves_conflicts_but_real_store_failures_r
             Box::pin(async move {
                 Err(operations::models::OperatorError {
                     code: self.0,
+                    detail: None,
                     retryable: false,
                     effect: crate::models::ExecutionEffect::NotApplied,
                 })

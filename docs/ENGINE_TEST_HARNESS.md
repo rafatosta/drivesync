@@ -58,6 +58,31 @@ unconfirmed effects, and does not imply an initially complete audit.
 * The Inventory is read through a read-only SQLite connection, because the production open path prepares the schema
   with a write transaction and would contend with the Engine.
 
+### Filesystem acceptance
+
+`DRIVESYNC_HARNESS_LOCAL_ROOT` places scenario-unique local roots under an explicitly
+provided writable directory while keeping Inventory, OAuth fixtures and reports in the
+normal temporary directory. Successful roots are removed; failed roots are preserved.
+Use a fresh isolated directory, grant it to the production app with `flatpak document-export
+-r -w -d -a com.rtosta.DriveSync PATH`, and pass its sandbox-visible `/run/flatpak/doc/...`
+path when executing the compiled Harness binary inside that app. Do not add direct access
+to the underlying native directory, which would bypass the filesystem under test.
+
+Run `filesystem_initial_modes_publish_and_reopen_safely`, `remote_only_files_of_every_size`, `nat01_all_native_types_and_real_html`,
+`on_demand_materialization_coalesces`, `on_demand_interrupted_materialization`, and
+`independent_effects_share_the_session_limit` both natively in the manifest SDK and
+inside the production sandbox with the portal root. These exercise downloads, empty
+files, native references, placeholders, materialization, recovery and concurrency.
+The filesystem unit tests also inject unsupported anonymous-file creation and distinguish
+it from permission, capacity, read-only and I/O failures that must remain failures.
+
+The opt-in real-account test `real_on_demand_materialization_and_runtime_policy`
+also accepts `DRIVESYNC_REAL_INITIAL_MODE=traditional` (default: `on-demand`).
+It verifies the authorized test account before creating isolated fixtures and moves
+its remote fixture to trash after success. Supply a fresh local child directory and
+isolated account metadata for each filesystem/mode; retain the production application
+identity for Secret Service access. This does not authorize using unrelated accounts.
+
 ## Deterministic execution
 
 No arbitrary sleeps. Waits (`Harness::wait_until`) wake on provider activity, published status/view changes, and a

@@ -20,6 +20,7 @@ use std::{
 /// Held for the entire source/worker lifetime, including uncertain effect recovery.
 pub(super) struct WriterLease {
     _directories: Vec<File>,
+    admitted_path: std::path::PathBuf,
     _provider: UnixListener,
     pub(super) identity: LocalIdentity,
 }
@@ -74,7 +75,7 @@ impl WriterLease {
             mount_id: None,
             birth_ns: crate::models::birth_ns(&meta),
         };
-        if identity.birth_ns.is_none() && !binding::supports_missing_birth_time(&parent) {
+        if identity.birth_ns.is_none() && !binding::supports_missing_birth_time(&parent, root) {
             return Err(unavailable());
         }
         directories.push(parent);
@@ -100,6 +101,7 @@ impl WriterLease {
         })?;
         Ok(Self {
             _directories: directories,
+            admitted_path: root.to_owned(),
             _provider: provider,
             identity,
         })
@@ -116,6 +118,7 @@ impl WriterLease {
                 .last()
                 .expect("lease keeps the root descriptor"),
             &self.identity,
+            &self.admitted_path,
             directory,
             scope,
             has_inventory,

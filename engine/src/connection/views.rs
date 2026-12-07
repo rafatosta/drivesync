@@ -173,6 +173,32 @@ impl Publications {
 }
 
 impl Engine {
+    /// Recent execution failures, scoped to the account's latest session and bounded
+    /// by the diagnostic journal. Existing status and view contracts are unchanged.
+    pub fn synchronization_failure_details(
+        &self,
+        id: &AccountId,
+    ) -> Vec<crate::SynchronizationFailureDetail> {
+        let publications = self.inner.views.0.lock().unwrap();
+        let Some(account) = publications.inputs.accounts.get(id) else {
+            return Vec::new();
+        };
+        account
+            .root
+            .results
+            .iter()
+            .filter_map(|record| {
+                let dispatch = record.dispatch.as_ref()?;
+                let failure = dispatch.failure.as_ref()?;
+                Some(crate::SynchronizationFailureDetail {
+                    item: dispatch.item.clone(),
+                    code: failure.code.clone(),
+                    message: failure.message.clone(),
+                })
+            })
+            .collect()
+    }
+
     /// Latest Engine-wide state, including accounts without a running scope.
     pub fn synchronization_view(&self) -> Arc<EngineView> {
         self.inner.views.0.lock().unwrap().global.borrow().clone()

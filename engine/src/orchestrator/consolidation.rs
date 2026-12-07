@@ -51,6 +51,7 @@ pub(crate) struct Dispatch {
     pub(crate) item: SynchronizationItem,
     pub(crate) kind: Option<crate::models::FileKind>,
     pub(crate) outcome: Option<OperationResultStatus>,
+    pub(crate) failure: Option<operations::models::OperationFailure>,
 }
 
 struct Journal {
@@ -296,13 +297,19 @@ pub(super) struct Span {
 }
 
 impl Span {
-    pub(super) fn finish_dispatch(self, confirmed: bool, status: OperationResultStatus) {
+    pub(super) fn finish_dispatch(
+        self,
+        confirmed: bool,
+        status: OperationResultStatus,
+        failure: Option<operations::models::OperationFailure>,
+    ) {
         let mut journal = self.coordinator.journal.lock().unwrap();
         if let Some(dispatch) = journal
             .current
             .get_mut(&self.identity.id.0)
             .and_then(|c| c.dispatch.as_mut())
         {
+            dispatch.failure = failure;
             dispatch.outcome = Some(
                 if !confirmed && status == OperationResultStatus::Succeeded {
                     OperationResultStatus::Unconfirmed

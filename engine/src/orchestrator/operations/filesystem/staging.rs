@@ -63,13 +63,18 @@ impl Filesystem {
             )
         } != 0
         {
-            return Err(error(std::io::Error::last_os_error()).uncertain());
+            return Err(io_error(
+                "fsetxattr(execution marker)",
+                std::io::Error::last_os_error(),
+            )
+            .uncertain());
         }
-        file.sync_all().map_err(|e| error(e).uncertain())?;
+        file.sync_all()
+            .map_err(|e| io_error("fsync(staged file)", e).uncertain())?;
         self.entry(path)?
             .parent
             .sync_all()
-            .map_err(|e| error(e).uncertain())?;
+            .map_err(|e| io_error("fsync(stage parent)", e).uncertain())?;
         journal.checkpoint(RecoveryCheckpoint::LocalStage(identity(
             &file.metadata().map_err(error)?,
         )))
@@ -93,7 +98,7 @@ impl Filesystem {
         destination
             .parent
             .sync_all()
-            .map_err(|e| error(e).uncertain())?;
+            .map_err(|e| io_error("fsync(stage parent)", e).uncertain())?;
         self.observe(path).map_err(OperatorError::uncertain)
     }
     /// The marker and persisted staged inode are both necessary; a matching name/hash is insufficient.
@@ -287,7 +292,7 @@ impl Filesystem {
             self.entry(&target)?
                 .parent
                 .sync_all()
-                .map_err(|e| error(e).uncertain())?;
+                .map_err(|e| io_error("fsync(stage parent)", e).uncertain())?;
         }
         let mut published = record.clone();
         published.command.local_path = Some(target);

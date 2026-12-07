@@ -115,7 +115,9 @@ fn final_validation_rejects_an_absent_account_without_persisting_choices() {
                 .await
                 .unwrap();
                 let target = gio::File::for_path(dir.join("completed/record.ini"));
-                let original = fixture();
+                let mut original = fixture();
+                original.local_uri = gio::File::for_path(&dir).uri().into();
+                original.local_display_path = dir.to_string_lossy().into_owned();
                 write(&target, &original).await.unwrap();
                 let mut changed = original.clone();
                 changed.remote_id = "different-folder".into();

@@ -1305,6 +1305,7 @@ fn read_error(error: GoogleApiFailure) -> OperatorError {
     };
     OperatorError {
         code,
+        detail: None,
         retryable: error.retryable,
         effect: ExecutionEffect::NotApplied,
     }

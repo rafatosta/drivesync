@@ -1804,6 +1804,7 @@ async fn public_view_publication_cost() {
                 },
                 kind: None,
                 outcome: None,
+                failure: None,
             }),
         });
         seeds.push(root);

@@ -519,6 +519,7 @@ async fn public_actions_follow_receipts_and_explicit_parents_across_modules() {
                 },
                 kind: None,
                 outcome: None,
+                failure: None,
             }),
         );
         let context = ActivityContext {
@@ -624,7 +625,7 @@ async fn public_actions_follow_receipts_and_explicit_parents_across_modules() {
                 root.finish(Outcome::Complete);
             })
             .await;
-        dispatch.finish_dispatch(true, crate::orchestrator::DispatchStatus::Succeeded);
+        dispatch.finish_dispatch(true, crate::orchestrator::DispatchStatus::Succeeded, None);
         let terminal = sample();
         assert!(terminal
             .recent

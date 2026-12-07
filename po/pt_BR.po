@@ -2514,3 +2514,6 @@ msgstr "O DriveSync está baixando o arquivo. Ele será aberto ao concluir o dow
 
 msgid "The file could not be opened"
 msgstr "Não foi possível abrir o arquivo"
+
+msgid "Recent synchronization failure: {name}"
+msgstr "Erro recente de sincronização: {name}"

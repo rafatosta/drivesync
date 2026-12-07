@@ -99,6 +99,11 @@ pub(in crate::ui::dashboard) fn show(
             descriptions.push(description);
         }
     }
+    for failure in engine.synchronization_failure_details(&account.id) {
+        let row = failure_row(&failure);
+        descriptions.push(row.subtitle().unwrap_or_default().into());
+        problems.add(&row);
+    }
     if descriptions.is_empty() && view.state.attention.has_problem() {
         problems.add(
             &adw::ActionRow::builder()
@@ -201,6 +206,21 @@ fn pending_description(pending: &drivesync_engine::SynchronizationPending) -> St
     description
 }
 
+fn failure_row(failure: &drivesync_engine::SynchronizationFailureDetail) -> adw::ActionRow {
+    let name = failure
+        .item
+        .local_path
+        .as_ref()
+        .map(|path| path.to_string_lossy().into_owned())
+        .or_else(|| failure.item.display_name.clone())
+        .unwrap_or_else(|| gettext("Unidentified item"));
+    adw::ActionRow::builder()
+        .title(gettext("Recent synchronization failure: {name}").replace("{name}", &name))
+        .subtitle(format!("{}: {}", failure.code, failure.message))
+        .use_markup(false)
+        .build()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -216,5 +236,24 @@ mod tests {
         )));
         assert!(!is_problem(SynchronizationIssueKind::PreconditionFailed));
         assert!(is_problem(SynchronizationIssueKind::OperationFailed));
+    }
+    #[test]
+    #[ignore = "Requires an isolated GTK display"]
+    fn synchronization_failure_row_exposes_errno_and_literal_item() {
+        adw::init().unwrap();
+        let row = failure_row(&drivesync_engine::SynchronizationFailureDetail {
+            item: drivesync_engine::SynchronizationItem {
+                local_path: Some("folder/<literal>&.txt".into()),
+                item_id: None,
+                remote_id: None,
+                display_name: None,
+            },
+            code: "Unavailable".into(),
+            message: "openat(O_TMPFILE): Operation not supported (os error 95)".into(),
+        });
+        assert!(row.title().contains("folder/<literal>&.txt"));
+        assert!(row.subtitle().unwrap().contains("openat(O_TMPFILE)"));
+        assert!(row.subtitle().unwrap().contains("os error 95"));
+        assert!(!row.uses_markup());
     }
 }

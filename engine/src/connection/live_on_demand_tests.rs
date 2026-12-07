@@ -15,6 +15,11 @@ async fn real_on_demand_materialization_and_runtime_policy() {
         std::env::var("DRIVESYNC_ON_DEMAND_REAL_RUN").as_deref(),
         Ok("1")
     );
+    let traditional = match std::env::var("DRIVESYNC_REAL_INITIAL_MODE").as_deref() {
+        Ok("traditional") => true,
+        Ok("on-demand") | Err(_) => false,
+        _ => panic!("initial mode must be traditional or on-demand"),
+    };
     let accounts = PathBuf::from(std::env::var_os("DRIVESYNC_REAL_ACCOUNTS_DIRECTORY").unwrap());
     let local = PathBuf::from(std::env::var_os("DRIVESYNC_ON_DEMAND_LOCAL_ROOT").unwrap());
     assert!(
@@ -161,8 +166,8 @@ async fn real_on_demand_materialization_and_runtime_policy() {
     .await;
     engine
         .start_synchronization(StartSynchronizationRequest {
-            max_concurrent_operations: std::num::NonZeroUsize::MIN,
-            on_demand: true,
+            max_concurrent_operations: std::num::NonZeroUsize::new(4).unwrap(),
+            on_demand: !traditional,
             account_id: account.clone(),
             local_root: local.clone(),
             remote_root_id: RemoteId(root.0.clone()),
@@ -179,7 +184,12 @@ async fn real_on_demand_materialization_and_runtime_policy() {
             if catalog.items.len() == 2
                 && catalog.items.iter().all(|item| {
                     item.state == ItemState::Synchronized
-                        && item.availability == ContentAvailability::RemoteOnly
+                        && item.availability
+                            == if traditional {
+                                ContentAvailability::Local
+                            } else {
+                                ContentAvailability::RemoteOnly
+                            }
                 })
             {
                 break;
@@ -191,19 +201,27 @@ async fn real_on_demand_materialization_and_runtime_policy() {
         );
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     }
-    assert!(!local.join("first.bin").exists());
-    let descriptor =
-        Placeholder::decode(&std::fs::read(local.join("first.bin.dsync")).unwrap()).unwrap();
-    assert_eq!(descriptor.identity().remote_id.0, first.0);
-    let target = tokio::time::timeout_at(
-        deadline,
-        engine.materialize_path(local.join("first.bin.dsync")),
-    )
-    .await
-    .unwrap()
-    .unwrap();
-    assert_eq!(std::fs::read(target).unwrap(), b"real on-demand fixture\n");
-    assert!(!local.join("first.bin.dsync").exists());
+    if traditional {
+        assert_eq!(
+            std::fs::read(local.join("first.bin")).unwrap(),
+            b"real on-demand fixture\n"
+        );
+        assert!(!local.join("first.bin.dsync").exists());
+    } else {
+        assert!(!local.join("first.bin").exists());
+        let descriptor =
+            Placeholder::decode(&std::fs::read(local.join("first.bin.dsync")).unwrap()).unwrap();
+        assert_eq!(descriptor.identity().remote_id.0, first.0);
+        let target = tokio::time::timeout_at(
+            deadline,
+            engine.materialize_path(local.join("first.bin.dsync")),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(std::fs::read(target).unwrap(), b"real on-demand fixture\n");
+        assert!(!local.join("first.bin.dsync").exists());
+    }
     engine.set_on_demand(account.clone(), false).await.unwrap();
     while !local.join("second.bin").exists() {
         assert!(

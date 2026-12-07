@@ -275,6 +275,7 @@ impl Orchestrator {
                     _ => None,
                 },
                 outcome: None,
+                failure: None,
             }),
         );
         dispatched += 1;
@@ -392,7 +393,7 @@ impl Orchestrator {
                         .revision
                         .is_some_and(|revision| revision > file.inventory_revision.unwrap_or(0))
             });
-        execution.finish_dispatch(confirmed, result.status);
+        execution.finish_dispatch(confirmed, result.status, result.error.clone());
         if confirmed {
             self.retries.resolved(&item);
             self.operation_counts.confirmed += 1;

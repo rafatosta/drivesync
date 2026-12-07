@@ -77,6 +77,7 @@ pub(crate) enum OperatorErrorKind {
 #[derive(Debug, Clone)]
 pub(crate) struct OperatorError {
     pub code: OperatorErrorKind,
+    pub detail: Option<String>,
     pub retryable: bool,
     pub effect: ExecutionEffect,
 }
@@ -84,6 +85,7 @@ impl OperatorError {
     pub(super) fn new(code: OperatorErrorKind) -> Self {
         Self {
             code,
+            detail: None,
             retryable: false,
             effect: ExecutionEffect::NotApplied,
         }
@@ -97,7 +99,10 @@ impl OperatorError {
         OperationFailure {
             code: format!("{:?}", self.code),
             retryable: self.retryable,
-            message: format!("Operation could not be confirmed: {:?}.", self.code),
+            message: self
+                .detail
+                .clone()
+                .unwrap_or_else(|| format!("Operation could not be confirmed: {:?}.", self.code)),
         }
     }
 }

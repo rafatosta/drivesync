@@ -365,3 +365,55 @@ async fn initial_download_refusal_releases_independent_uploads_suite_extended() 
     h.converge("a").await;
     h.finish().await;
 }
+
+/// Run unchanged against native roots and a separately granted Document Portal root.
+#[tokio::test]
+async fn filesystem_initial_modes_publish_and_reopen_safely_suite_regular() {
+    use crate::placeholder::Placeholder;
+    for mode in [Mode::Plain, Mode::OnDemand] {
+        let mut h = Scenario::new("filesystem-initial")
+            .concurrency(4)
+            .account(
+                "a",
+                Seed::new()
+                    .remote_dir("empty")
+                    .remote_file("nested/empty.bin", b"")
+                    .remote_file("nested/content.bin", &bytes(9, CHUNK + 1))
+                    .native_file("nested/document", "application/vnd.google-apps.document"),
+            )
+            .launch(mode)
+            .await;
+        h.converge("a").await;
+        assert!(h.local("a").path("empty").is_dir());
+        assert!(h
+            .engine
+            .synchronization_failure_details(&h.acct("a").account.id)
+            .is_empty());
+        eprintln!(
+            "filesystem root birth_ns={:?}",
+            crate::models::birth_ns(&std::fs::metadata(&h.local("a").root).unwrap())
+        );
+        for name in ["nested/empty.bin", "nested/content.bin"] {
+            if mode == Mode::OnDemand {
+                let placeholder =
+                    Placeholder::decode(&h.local("a").read(&format!("{name}.dsync"))).unwrap();
+                h.engine
+                    .materialize(
+                        h.acct("a").account.id.clone(),
+                        placeholder.identity().item_id.clone(),
+                    )
+                    .await
+                    .unwrap();
+            }
+        }
+        h.converge("a").await;
+        assert_eq!(h.local("a").read("nested/empty.bin"), b"");
+        assert_eq!(h.local("a").read("nested/content.bin"), bytes(9, CHUNK + 1));
+        let reference = h.local("a").read("nested/document.dsgdoc");
+        h.restart_engine().await;
+        h.converge("a").await;
+        assert_eq!(h.local("a").read("nested/document.dsgdoc"), reference);
+        assert!(h.api_mutations("a").is_empty());
+        h.finish().await;
+    }
+}

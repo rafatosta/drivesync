@@ -718,3 +718,37 @@ async fn content_availability_tracks_download_without_using_filename_suffix_suit
     assert!(h.api_mutations("a").is_empty());
     h.finish().await;
 }
+
+#[tokio::test]
+async fn execution_failure_details_are_scoped_and_cleared_with_session_suite_regular() {
+    let mut h = Scenario::new("public-failure-details")
+        .account("a", Seed::new().remote_file("file.bin", b"remote bytes"))
+        .account("b", Seed::new())
+        .prepare()
+        .await;
+    h.inject("a", Endpoint::Download, Fault::Status(403), None);
+    h.start("a", Mode::Plain).await;
+    let a = h.acct("a").account.id.clone();
+    let b = h.acct("b").account.id.clone();
+    h.wait_until("public execution failure context", |h| {
+        !h.engine.synchronization_failure_details(&a).is_empty()
+    })
+    .await;
+    let failures = h.engine.synchronization_failure_details(&a);
+    assert!(failures
+        .iter()
+        .any(|failure| failure.item.local_path.as_deref()
+            == Some(std::path::Path::new("file.bin"))
+            && failure.code == "PermissionDenied"));
+    assert!(h.engine.synchronization_failure_details(&b).is_empty());
+    assert!(h
+        .engine
+        .synchronization_failure_details(&AccountId("missing".into()))
+        .is_empty());
+    h.stop("a").await;
+    h.sim.clear_faults();
+    h.start("a", Mode::Plain).await;
+    h.converge("a").await;
+    assert!(h.engine.synchronization_failure_details(&a).is_empty());
+    h.finish().await;
+}

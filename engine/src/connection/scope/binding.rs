@@ -57,24 +57,26 @@ struct InodeLookup {
     name: [u8; 4080],
 }
 
-fn identity(root: &File, runtime: &LocalIdentity) -> EngineResult<Identity> {
-    let descriptor = PathBuf::from(format!("/proc/self/fd/{}", root.as_raw_fd()));
-    if let Some((document, subpath)) = std::fs::read_link(descriptor)
-        .ok()
-        .and_then(|path| document_portal_path(&path))
-    {
-        return Ok(Identity::DocumentPortal {
-            document,
-            subpath,
-            inode: runtime.inode,
-        });
-    }
+fn identity(root: &File, runtime: &LocalIdentity, admitted_path: &Path) -> EngineResult<Identity> {
+    // FUSE may expose a disconnected dentry as " (deleted)" via /proc/self/fd
+    // even while the admitted name still resolves to this inode. Use the path
+    // opened component-by-component by WriterLease, never the diagnostic fd link.
     let mut stat = std::mem::MaybeUninit::<libc::statfs>::uninit();
     // A successful fstatfs initializes the output buffer.
     if unsafe { libc::fstatfs(root.as_raw_fd(), stat.as_mut_ptr()) } != 0 {
         return Err(unavailable());
     }
-    if unsafe { stat.assume_init() }.f_type != libc::BTRFS_SUPER_MAGIC {
+    let filesystem = unsafe { stat.assume_init() }.f_type;
+    if filesystem == libc::FUSE_SUPER_MAGIC {
+        if let Some((document, subpath)) = document_portal_path(admitted_path) {
+            return Ok(Identity::DocumentPortal {
+                document,
+                subpath,
+                inode: runtime.inode,
+            });
+        }
+    }
+    if filesystem != libc::BTRFS_SUPER_MAGIC {
         return Ok(Identity::Native(runtime.clone()));
     }
 
@@ -133,11 +135,11 @@ fn document_portal_path(path: &Path) -> Option<(Vec<u8>, Vec<Vec<u8>>)> {
     None
 }
 
-pub(super) fn supports_missing_birth_time(root: &File) -> bool {
-    std::fs::read_link(format!("/proc/self/fd/{}", root.as_raw_fd()))
-        .ok()
-        .and_then(|path| document_portal_path(&path))
-        .is_some()
+pub(super) fn supports_missing_birth_time(root: &File, admitted_path: &Path) -> bool {
+    let mut stat = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    (unsafe { libc::fstatfs(root.as_raw_fd(), stat.as_mut_ptr()) }) == 0
+        && unsafe { stat.assume_init() }.f_type == libc::FUSE_SUPER_MAGIC
+        && document_portal_path(admitted_path).is_some()
 }
 
 fn changed() -> crate::EngineError {
@@ -234,6 +236,7 @@ fn publish(directory: &File, target: &Path, binding: &Binding) -> EngineResult<(
 pub(super) fn verify(
     root: &File,
     runtime: &LocalIdentity,
+    admitted_path: &Path,
     storage: &Path,
     scope: &SyncRootId,
     has_inventory: bool,
@@ -253,7 +256,7 @@ pub(super) fn verify(
     if saved.is_none() && has_inventory {
         return Err(unavailable());
     }
-    let identity = identity(root, runtime)?;
+    let identity = identity(root, runtime, admitted_path)?;
     if saved.as_ref().is_some_and(|binding| {
         binding.scope != scope.0 || !saved_identity_matches(&binding.identity, &identity)
     }) {

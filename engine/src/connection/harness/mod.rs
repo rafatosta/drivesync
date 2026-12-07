@@ -446,9 +446,13 @@ impl Harness {
     async fn new(name: &'static str, deadline: tokio::time::Instant, limit: Duration) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let unique = format!(
-            "{}-{}",
+            "{}-{}-{}",
             std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
+            NEXT.fetch_add(1, Ordering::Relaxed),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         );
         let directory = base().join(format!("{name}-{unique}"));
         std::fs::create_dir_all(&directory).unwrap();
@@ -667,7 +671,14 @@ impl Harness {
             .unwrap()
             .unwrap()
             .account;
-        let local = Local::new(self.directory.join(format!("local-{label}")));
+        // Keep Inventory and reports native while exercising a separately granted mount.
+        let local_root = match std::env::var_os("DRIVESYNC_HARNESS_LOCAL_ROOT") {
+            Some(base) => {
+                PathBuf::from(base).join(format!("{}-{}-local-{label}", self.name, self.unique))
+            }
+            None => self.directory.join(format!("local-{label}")),
+        };
+        let local = Local::new(local_root);
         local.mkdir("");
         for dir in &seed.local_dirs {
             local.mkdir(dir);
@@ -1465,6 +1476,9 @@ impl Drop for Harness {
             handle.abort();
         }
         if self.passed {
+            for account in &self.accounts {
+                let _ = std::fs::remove_dir_all(&account.local.root);
+            }
             let _ = std::fs::remove_dir_all(&self.directory);
         }
     }
