@@ -2,6 +2,7 @@
 mod conflicts;
 mod projections;
 mod recovery;
+mod restoration;
 mod resume;
 mod transfer;
 mod trash;
@@ -398,7 +399,11 @@ impl GoogleOperator {
         session: &'a GoogleSession,
         journal: Option<&'a dyn ExecutionJournal>,
     ) -> EffectFuture<'a> {
-        Box::pin(self.execute_request(config, r, fs, session, journal))
+        if r.operation.action == OperationAction::RestoreRemote {
+            Box::pin(self.restore_remote(config, r, fs, session, journal))
+        } else {
+            Box::pin(self.execute_request(config, r, fs, session, journal))
+        }
     }
 
     async fn execute_request(
@@ -563,6 +568,7 @@ impl GoogleOperator {
             journal.check_current()?;
         }
         let remote = match op.action {
+            OperationAction::RestoreRemote => unreachable!("restoration is dispatched separately"),
             OperationAction::RegisterIdentity
             | OperationAction::Adopt
             | OperationAction::ConfirmBaseline => {

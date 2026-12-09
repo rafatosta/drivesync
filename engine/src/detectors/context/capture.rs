@@ -670,6 +670,42 @@ impl Context {
                 }
             }
         }
+        // Provider trash can hide an entire parent chain. Its previously confirmed
+        // association remains valid for a present local replica, never a new destination.
+        if file.remote.state == FileState::Absent
+            && file.remote.trashed == Evidence::Known(true)
+            && file.local.state == FileState::Present
+            && local_complete
+            && remote_complete
+            && file.environment.destination_local_parent == Evidence::NotCollected
+        {
+            if let (Evidence::Known(parent), Evidence::Known(parents)) =
+                (&file.local.parent, &file.remote.parents)
+            {
+                if parents.len() == 1 && !parent.as_os_str().is_empty() {
+                    let candidates: Vec<_> = view
+                        .snapshots
+                        .iter()
+                        .filter(|s| {
+                            s.identity.remote_id.as_ref() == Some(&parents[0])
+                                && s.local_path.as_ref() == Some(parent)
+                        })
+                        .collect();
+                    if let [snapshot] = candidates.as_slice() {
+                        if snapshot.baseline.state == crate::inventory::models::BaselineState::Synced
+                            && snapshot.baseline.local.as_ref().is_some_and(|local| local.state == FileState::Present && local.kind == Evidence::Known(FileKind::Directory) && local.identity == snapshot.identity.local_identity)
+                            && matches!(snapshot.identity.local_identity, Evidence::Known(_))
+                            && view.local.get(parent).is_some_and(|local| local.identity == snapshot.identity.local_identity)
+                            && !snapshot.pending_operations.iter().any(|op| matches!(op.state, crate::inventory::models::OperationState::Pending | crate::inventory::models::OperationState::Running | crate::inventory::models::OperationState::AppliedUnconfirmed))
+                            && view.remote.get(&parents[0]).is_some_and(|remote| remote.state == FileState::Absent && remote.trashed == Evidence::Known(true))
+                        {
+                            file.environment.destination_local_parent = Evidence::Known(parent.clone());
+                            file.environment.destination_remote_parent_id = Evidence::Known(parents[0].clone());
+                        }
+                    }
+                }
+            }
+        }
         file.environment.trash_tree_safe = if file.local.kind
             != Evidence::Known(FileKind::Directory)
         {

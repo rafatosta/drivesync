@@ -127,6 +127,10 @@ fn build_dialog(
             count,
         ),
     };
+    let body = format!(
+        "{body}\n\n{}",
+        gettext("Keeping these items restores the deleted copies and preserves both sides.")
+    );
     let dialog = adw::MessageDialog::new(Some(parent), Some(&title), Some(&body));
     dialog.set_widget_name("deletion-confirmation");
     dialog.set_modal(true);

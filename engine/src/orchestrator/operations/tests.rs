@@ -138,6 +138,7 @@ pub(super) fn request(
     }
     ExecuteOperationRequest {
         operation: Operation {
+            deletion_refusal: None,
             conflict_id: None,
             step: 1,
             action,

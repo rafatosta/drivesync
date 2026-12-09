@@ -51,6 +51,7 @@ impl ContextConfig {
         Environment {
             on_demand: self.on_demand,
             materialize: false,
+            restore_deletion: None,
             local_root: self.local_root.clone(),
             remote_root_id: self.remote_root_id.clone(),
             local_root_available: self.local_root_available,
@@ -76,6 +77,8 @@ impl ContextConfig {
 pub(crate) struct Environment {
     pub on_demand: bool,
     pub materialize: bool,
+    /// Exact account-scoped refusal or its necessary ancestor restoration.
+    pub restore_deletion: Option<std::sync::Arc<crate::models::Id>>,
     /// Session-only authorization; a baseline never grants removal permission.
     pub trash_propagation_authorized: bool,
     /// Only fully observed empty directories may be trashed automatically.

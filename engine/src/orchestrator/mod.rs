@@ -1280,6 +1280,22 @@ impl Orchestrator {
         correlation: Option<CorrelationReference>,
     ) -> ProcessingOutcome {
         self.consent.observe(&file);
+        file.environment.restore_deletion = (file.local.state == crate::models::FileState::Absent
+            || file.remote.state == crate::models::FileState::Absent)
+            .then(|| {
+                self.consent.restores(&file).or_else(|| {
+                    file.pending_operations
+                        .iter()
+                        .filter(|p| p.state != crate::inventory::models::OperationState::Confirmed)
+                        .find_map(|p| {
+                            p.recovery
+                                .as_ref()
+                                .and_then(|r| r.command.deletion_refusal.clone())
+                        })
+                })
+            })
+            .flatten()
+            .map(Arc::new);
         let _sample = crate::performance::Sample::begin("process");
         let item = SynchronizationItem {
             item_id: file.identity.item_id.clone(),
@@ -1457,7 +1473,10 @@ impl Orchestrator {
             });
         }
         outcome.decision = decision.status;
-        if !self.config.preferences.propagate_deletions && preferences::preserves_deletion(&file) {
+        if file.environment.restore_deletion.is_none()
+            && !self.config.preferences.propagate_deletions
+            && preferences::preserves_deletion(&file)
+        {
             self.blockers
                 .retain(|_, (blocked, _)| !same_item(blocked, &item));
             self.pending
@@ -1620,7 +1639,7 @@ impl Orchestrator {
         if decision
             .operations
             .iter()
-            .any(|op| !preferences::allowed(policy, op.action))
+            .any(|op| !preferences::allowed_operation(policy, op))
         {
             self.blockers
                 .retain(|_, (blocked, _)| !same_item(blocked, &item));

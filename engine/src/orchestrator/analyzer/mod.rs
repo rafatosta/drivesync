@@ -6,6 +6,7 @@ mod models;
 mod name_collisions;
 mod on_demand;
 mod projections;
+mod restoration;
 mod trash;
 
 use crate::{
@@ -126,6 +127,9 @@ fn analyze_item(file: &File) -> Decision {
         );
     }
 
+    if file.environment.restore_deletion.is_some() {
+        return restoration::analyze(file, validation, changeset);
+    }
     if let Some(decision) = trash::analyze(file, validation.clone(), changeset.clone()) {
         return decision;
     }
@@ -996,6 +1000,7 @@ fn initial_remote_plan(
         plan.operations.clear();
     }
     let operation = Operation {
+        deletion_refusal: file.environment.restore_deletion.as_deref().cloned(),
         conflict_id: None,
         step: (plan.operations.len() + 1) as u64,
         action,
@@ -1081,6 +1086,7 @@ fn initial_local_plan(
         plan.operations.clear();
     }
     plan.operations.push(Operation {
+        deletion_refusal: file.environment.restore_deletion.as_deref().cloned(),
         conflict_id: None,
         step: (plan.operations.len() + 1) as u64,
         action,
@@ -1164,6 +1170,7 @@ fn metadata_plan(
         .with_cause(Reason::RemoteVersion);
     }
     let operation = Operation {
+        deletion_refusal: file.environment.restore_deletion.as_deref().cloned(),
         conflict_id: None,
         step: 1,
         action,
@@ -1307,6 +1314,7 @@ fn operation_for(
         _ => return None,
     };
     Some(Operation {
+        deletion_refusal: file.environment.restore_deletion.as_deref().cloned(),
         conflict_id: None,
         step: 0,
         action,

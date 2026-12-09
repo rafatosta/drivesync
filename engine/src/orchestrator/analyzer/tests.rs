@@ -52,6 +52,7 @@ pub(in crate::orchestrator) fn fixture() -> File {
         environment: Environment {
             on_demand: false,
             materialize: false,
+            restore_deletion: None,
             local_replacement: Evidence::NotCollected,
             projection_issue: None,
             trash_propagation_authorized: false,

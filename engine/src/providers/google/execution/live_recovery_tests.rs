@@ -137,6 +137,7 @@ pub(super) fn fixture_request(
     };
     ExecuteOperationRequest {
         operation: Operation {
+            deletion_refusal: None,
             conflict_id: None,
             step: 1,
             action,

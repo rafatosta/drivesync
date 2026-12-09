@@ -1,5 +1,6 @@
 //! Admission policy. Consent is bounded, session-local and tied to exact current evidence.
 use super::*;
+use crate::models::Operation;
 use sha2::{Digest, Sha256};
 use std::sync::Mutex;
 
@@ -7,6 +8,7 @@ use std::sync::Mutex;
 pub(crate) struct Consent(Mutex<BTreeMap<SynchronizationItem, Entry>>);
 struct Entry {
     proof: String,
+    refusal_proof: String,
     request: DeletionRequest,
     answer: Option<bool>,
 }
@@ -17,6 +19,33 @@ impl Consent {
                 .expect("serializable file evidence");
         format!("{:x}", Sha256::digest(value))
     }
+    fn refusal_proof(file: &File) -> String {
+        let value = serde_json::to_vec(&(&file.identity, &file.local.path, &file.baseline))
+            .expect("serializable refusal scope");
+        format!("{:x}", Sha256::digest(value))
+    }
+    /// A refusal also protects the ancestors required to restore the selected item.
+    pub(super) fn restores(&self, file: &File) -> Option<crate::models::Id> {
+        let path = file.local.path.as_ref()?;
+        let item = key(&SynchronizationItem {
+            item_id: file.identity.item_id.clone(),
+            remote_id: file.identity.remote_id.clone(),
+            local_path: file.local.path.clone(),
+            display_name: None,
+        });
+        self.0
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(owner, entry)| {
+                entry.answer == Some(false)
+                    && ((entry.request.path == *path && **owner == item)
+                        || (file.local.kind == Evidence::Known(crate::models::FileKind::Directory)
+                            && entry.request.path.starts_with(path))
+                        || (entry.request.is_directory && path.starts_with(&entry.request.path)))
+            })
+            .map(|(_, entry)| crate::models::Id(entry.request.id.clone()))
+    }
     pub(super) fn observe(&self, file: &File) {
         let item = key(&SynchronizationItem {
             item_id: file.identity.item_id.clone(),
@@ -25,10 +54,11 @@ impl Consent {
             display_name: None,
         });
         let mut entries = self.0.lock().unwrap();
-        if entries
-            .get(&item)
-            .is_some_and(|entry| entry.proof != Self::proof(file))
-        {
+        if entries.get(&item).is_some_and(|entry| {
+            entry.proof != Self::proof(file)
+                && !(entry.answer == Some(false)
+                    && entry.refusal_proof == Self::refusal_proof(file))
+        }) {
             entries.remove(&item);
         }
     }
@@ -62,6 +92,7 @@ impl Consent {
                 item.clone(),
                 Entry {
                     proof: Self::proof(file),
+                    refusal_proof: Self::refusal_proof(file),
                     request: DeletionRequest {
                         id: id.0,
                         path: file.local.path.clone().unwrap_or_default(),
@@ -130,6 +161,22 @@ impl Consent {
     }
 }
 
+/// A reviewed undo is an explicit recovery command, independent of automatic sync direction.
+pub(super) fn allowed_operation(policy: SynchronizationPreferences, operation: &Operation) -> bool {
+    if operation.deletion_refusal.is_some() {
+        return matches!(
+            operation.action,
+            OperationAction::RestoreRemote
+                | OperationAction::Download
+                | OperationAction::CreateLocalDirectory
+                | OperationAction::CreateLocalShortcut
+                | OperationAction::CreatePlaceholder
+                | OperationAction::ConfirmBaseline
+        );
+    }
+    operation.action != OperationAction::RestoreRemote && allowed(policy, operation.action)
+}
+
 pub(super) fn allowed(policy: SynchronizationPreferences, action: OperationAction) -> bool {
     use OperationAction::*;
     let direction = match action {
@@ -138,6 +185,7 @@ pub(super) fn allowed(policy: SynchronizationPreferences, action: OperationActio
         | RenameRemote
         | MoveRemote
         | TrashRemote
+        | RestoreRemote
         | CreateRemoteDirectory => SynchronizationDirection::UploadOnly,
         Download
         | UpdateLocalContent

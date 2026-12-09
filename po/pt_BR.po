@@ -2638,3 +2638,6 @@ msgid "A file removed from Google Drive will also be moved to the local trash."
 msgid_plural "These files removed from Google Drive will also be moved to the local trash."
 msgstr[0] "O arquivo removido do Google Drive também será movido para a lixeira local."
 msgstr[1] "Os arquivos removidos do Google Drive também serão movidos para a lixeira local."
+
+msgid "Keeping these items restores the deleted copies and preserves both sides."
+msgstr "Manter estes itens restaura as cópias excluídas e preserva os dois lados."

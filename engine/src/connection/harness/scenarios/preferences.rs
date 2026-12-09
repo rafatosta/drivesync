@@ -51,8 +51,7 @@ async fn configured_deletions_require_exact_account_consent_and_do_not_block_oth
 }
 
 #[tokio::test]
-async fn declining_deletion_preserves_destination_and_restart_requires_fresh_consent_suite_regular()
-{
+async fn declining_remote_deletion_restores_provider_copy_and_survives_restart_suite_regular() {
     let mut h = Scenario::new("declined-deletion")
         .account("a", Seed::new().remote_file("gone.txt", b"keep"))
         .launch(Mode::Configured)
@@ -73,15 +72,16 @@ async fn declining_deletion_preserves_destination_and_restart_requires_fresh_con
     h.observe_cycles("a", 2).await;
     assert!(proposals(&h, "a", 0).await.is_empty());
     assert_eq!(h.local("a").read("gone.txt"), b"keep");
+    h.converge("a").await;
+    assert!(!h.remote("a").is_trashed(&h.remote_id("a", "gone.txt")));
     h.restart_engine().await;
-    h.refresh("a").await;
-    let fresh = proposals(&h, "a", 1).await.remove(0);
-    assert_ne!(fresh.id, request.id);
-    assert!(!h
+    h.converge("a").await;
+    assert!(h
         .engine
-        .answer_deletions(h.acct("a").account.id.clone(), vec![request.id], true)
+        .pending_deletions(h.acct("a").account.id.clone())
         .await
-        .unwrap());
+        .unwrap()
+        .is_empty());
     assert_eq!(h.local("a").read("gone.txt"), b"keep");
     h.finish().await;
 }
@@ -277,4 +277,197 @@ async fn confirmed_scope_exit_still_requires_yes_and_respects_download_only_suit
         assert_eq!(std::fs::read(outside).unwrap(), b"outside copy");
         h.finish().await;
     }
+}
+
+#[tokio::test]
+async fn declining_local_tree_deletion_restores_ancestors_and_files_suite_regular() {
+    let h = Scenario::new("refuse-local-tree")
+        .with_timeout(std::time::Duration::from_secs(20))
+        .account(
+            "a",
+            Seed::new()
+                .remote_file("parent/nested/file.txt", b"restore me")
+                .remote_file("kept.txt", b"independent"),
+        )
+        .launch(Mode::Configured)
+        .await;
+    h.converge("a").await;
+    let outside = h.directory.join("outside-parent");
+    std::fs::rename(h.local("a").path("parent"), &outside).unwrap();
+    h.refresh("a").await;
+    let pending = proposals(&h, "a", 1).await;
+    assert!(h
+        .engine
+        .answer_deletions(
+            h.acct("a").account.id.clone(),
+            pending.into_iter().map(|e| e.id).collect(),
+            false
+        )
+        .await
+        .unwrap());
+    h.converge("a").await;
+    assert_eq!(h.local("a").read("parent/nested/file.txt"), b"restore me");
+    assert_eq!(
+        std::fs::read(outside.join("nested/file.txt")).unwrap(),
+        b"restore me"
+    );
+    assert!(h
+        .engine
+        .pending_deletions(h.acct("a").account.id.clone())
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(h
+        .api_mutations("a")
+        .iter()
+        .all(|m| !matches!(m, drive::Mutation::Trash { .. })));
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn declining_remote_tree_deletion_restores_parent_and_explicitly_trashed_child_suite_regular()
+{
+    let h = Scenario::new("refuse-remote-tree")
+        .with_timeout(std::time::Duration::from_secs(20))
+        .account(
+            "a",
+            Seed::new().remote_file("tree/nested/file.txt", b"retained local"),
+        )
+        .launch(Mode::Configured)
+        .await;
+    h.converge("a").await;
+    let id = h.remote_id("a", "tree/nested/file.txt");
+    let parent = h.remote_id("a", "tree");
+    h.remote("a").trash_marked(&id);
+    h.remote("a").trash_marked(&parent);
+    h.refresh("a").await;
+    let pending = proposals(&h, "a", 1).await;
+    assert!(h
+        .engine
+        .answer_deletions(
+            h.acct("a").account.id.clone(),
+            pending.into_iter().map(|e| e.id).collect(),
+            false
+        )
+        .await
+        .unwrap());
+    h.converge("a").await;
+    assert!(!h.remote("a").is_trashed(&id));
+    assert!(!h.remote("a").is_trashed(&parent));
+    assert_eq!(h.local("a").read("tree/nested/file.txt"), b"retained local");
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn declining_on_demand_tree_deletion_recreates_placeholders_without_downloading_suite_regular(
+) {
+    let h = Scenario::new("refuse-placeholders")
+        .with_timeout(std::time::Duration::from_secs(20))
+        .account(
+            "a",
+            Seed::new().remote_file("tree/file.bin", b"remote content"),
+        )
+        .launch(Mode::OnDemand)
+        .await;
+    h.converge("a").await;
+    let mut request = h.acct("a").request();
+    request.on_demand = true;
+    h.engine.configure_synchronization(request).await.unwrap();
+    h.converge("a").await;
+    let downloads = h.requests("a", Endpoint::Download);
+    let outside = h.directory.join("outside-placeholders");
+    std::fs::rename(h.local("a").path("tree"), &outside).unwrap();
+    h.refresh("a").await;
+    let pending = proposals(&h, "a", 1).await;
+    assert!(h
+        .engine
+        .answer_deletions(
+            h.acct("a").account.id.clone(),
+            pending.into_iter().map(|e| e.id).collect(),
+            false
+        )
+        .await
+        .unwrap());
+    h.converge("a").await;
+    assert!(h.local("a").exists("tree/file.bin.dsync"));
+    assert_eq!(h.requests("a", Endpoint::Download), downloads);
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn declining_deletion_is_explicit_undo_even_with_one_way_sync_suite_regular() {
+    for direction in [Direction::DownloadOnly, Direction::UploadOnly] {
+        let h = Scenario::new("refuse-one-way")
+            .with_timeout(std::time::Duration::from_secs(20))
+            .account("a", Seed::new().local_file("file.txt", b"restore both"))
+            .launch(Mode::Configured)
+            .await;
+        h.converge("a").await;
+        h.engine
+            .configure_synchronization_with_preferences(
+                h.acct("a").request(),
+                Policy {
+                    direction,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let id = h.remote_id("a", "file.txt");
+        if direction == Direction::DownloadOnly {
+            h.remote("a").trash_marked(&id);
+        } else {
+            std::fs::rename(
+                h.local("a").path("file.txt"),
+                h.directory.join("outside.txt"),
+            )
+            .unwrap();
+        }
+        h.refresh("a").await;
+        let pending = proposals(&h, "a", 1).await;
+        assert!(h
+            .engine
+            .answer_deletions(
+                h.acct("a").account.id.clone(),
+                pending.into_iter().map(|e| e.id).collect(),
+                false
+            )
+            .await
+            .unwrap());
+        h.converge("a").await;
+        assert!(!h.remote("a").is_trashed(&id));
+        assert_eq!(h.local("a").read("file.txt"), b"restore both");
+        h.finish().await;
+    }
+}
+
+#[tokio::test]
+async fn declining_deletion_recovers_lost_untrash_response_without_replaying_effect_suite_extended()
+{
+    let h = Scenario::new("refuse-lost-receipt")
+        .with_timeout(std::time::Duration::from_secs(20))
+        .account("a", Seed::new().remote_file("file.txt", b"retained"))
+        .launch(Mode::Configured)
+        .await;
+    h.converge("a").await;
+    let id = h.remote_id("a", "file.txt");
+    h.remote("a").trash_marked(&id);
+    h.refresh("a").await;
+    let pending = proposals(&h, "a", 1).await;
+    let before = h.requests("a", Endpoint::Update);
+    h.inject_for("a", Endpoint::Update, &id, Fault::DropAfterApply, Some(1));
+    assert!(h
+        .engine
+        .answer_deletions(
+            h.acct("a").account.id.clone(),
+            pending.into_iter().map(|e| e.id).collect(),
+            false
+        )
+        .await
+        .unwrap());
+    h.converge("a").await;
+    assert!(!h.remote("a").is_trashed(&id));
+    assert_eq!(h.requests("a", Endpoint::Update) - before, 1);
+    assert_eq!(h.local("a").read("file.txt"), b"retained");
+    h.finish().await;
 }

@@ -687,6 +687,7 @@ fn recent_activity(
         Action::RenameLocal | Action::RenameRemote => Kind::Rename,
         Action::MoveLocal | Action::MoveRemote => Kind::Move,
         Action::RemoveLocal | Action::TrashRemote => Kind::Trash,
+        Action::RestoreRemote => Kind::Update,
         Action::CreateLocalDirectory | Action::CreateRemoteDirectory => Kind::CreateFolder,
         Action::CreateLocalShortcut
         | Action::CreatePlaceholder

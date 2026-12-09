@@ -178,7 +178,8 @@ impl PersistingOperator {
         }
         if !matches!(
             record.command.action,
-            OperationAction::TrashRemote
+            OperationAction::RestoreRemote
+                | OperationAction::TrashRemote
                 | OperationAction::RemoveLocal
                 | OperationAction::CreateLocalDirectory
                 | OperationAction::Download
@@ -364,9 +365,9 @@ impl PersistingOperator {
                 RecoveryAssessment::unknown(RecoveryIssue::ScopeMismatch)
             }
             Some(record)
-                if !super::super::preferences::allowed(
+                if !super::super::preferences::allowed_operation(
                     self.config.preferences,
-                    record.command.action,
+                    &record.command,
                 ) =>
             {
                 RecoveryAssessment::unknown(RecoveryIssue::ScopeMismatch)
@@ -429,7 +430,9 @@ impl PersistingOperator {
         );
         let metadata_resume = assessment.issue == Some(RecoveryIssue::ConditionalWritePending);
         if (upload_resume || metadata_resume)
-            && super::super::preferences::allowed(self.config.preferences, pending.action)
+            && pending.recovery.as_ref().is_some_and(|r| {
+                super::super::preferences::allowed_operation(self.config.preferences, &r.command)
+            })
             && (pending.state == OperationState::Running
                 || (pending.state == OperationState::AppliedUnconfirmed
                     && !pending
@@ -445,6 +448,7 @@ impl PersistingOperator {
                             OperationAction::RenameRemote
                                 | OperationAction::MoveRemote
                                 | OperationAction::TrashRemote
+                                | OperationAction::RestoreRemote
                         ))
             }) {
                 let parent_valid = if upload_resume {

@@ -14,6 +14,7 @@ pub(super) fn operation(action: OperationAction) -> (ActionKind, Option<Directio
         RenameLocal => (A::Rename, Some(ToLocal)),
         MoveRemote => (A::Move, Some(ToRemote)),
         MoveLocal => (A::Move, Some(ToLocal)),
+        RestoreRemote => (A::UpdateInformation, Some(ToRemote)),
         TrashRemote => (A::Trash, Some(ToRemote)),
         RemoveLocal => (A::Trash, Some(ToLocal)),
         CreateLocalDirectory => (A::CreateFolder, Some(ToLocal)),

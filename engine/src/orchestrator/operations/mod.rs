@@ -11,6 +11,7 @@ pub(super) use interfaces::RecoveryObserver;
 mod journal;
 pub(super) mod models;
 mod recovery;
+mod restoration;
 mod trash;
 use crate::{
     accounts::{Accounts, GetAccountRequest},
@@ -463,7 +464,7 @@ impl PersistingOperator {
         context: Option<&ActivityContext>,
     ) -> Result<(), OperatorError> {
         let op = &r.operation;
-        if !super::preferences::allowed(self.config.preferences, op.action) {
+        if !super::preferences::allowed_operation(self.config.preferences, op) {
             return Err(OperatorError::new(OperatorErrorKind::UnsupportedOperation));
         }
         if matches!(
@@ -671,6 +672,9 @@ impl PersistingOperator {
                     }
                     self.filesystem
                         .check_absent(&Filesystem::migration_target(op)?)?;
+                }
+                if op.deletion_refusal.is_some() || op.action == OperationAction::RestoreRemote {
+                    self.validate_restoration(r, &snapshot, context)?;
                 }
                 self.validate_consent(r, &snapshot)?;
                 if r.local.state == FileState::Present && snapshot.local_path != r.local.path {

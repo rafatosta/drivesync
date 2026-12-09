@@ -190,11 +190,31 @@ async fn real_account_policy_consent_and_one_way_directions() {
         .answer_deletions(account.clone(), vec![first.id.clone()], false)
         .await
         .unwrap());
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    settled(&engine, &account).await;
     assert!(local.join("consent.txt").exists());
     engine.stop_synchronization(account.clone()).await.unwrap();
     engine
         .configure_synchronization(request.clone())
+        .await
+        .unwrap();
+    settled(&engine, &account).await;
+    assert!(engine
+        .pending_deletions(account.clone())
+        .await
+        .unwrap()
+        .is_empty());
+    engine
+        .inner
+        .client
+        .files_update(
+            session,
+            &file,
+            GoogleFileWrite {
+                trashed: GooglePatch::Set(true),
+                ..Default::default()
+            },
+            FileUpdateOptions::default(),
+        )
         .await
         .unwrap();
     let next = proposal(&engine, &account).await;
@@ -320,9 +340,7 @@ async fn real_account_policy_consent_and_one_way_directions() {
 }
 
 /// External fixture actions are supplied by the host driver; this sandbox can see only the grant.
-#[tokio::test]
-#[ignore = "requires explicit isolated portal grant, host fixture driver and authorized test account"]
-async fn real_portal_scope_absence_propagates_without_system_trash() {
+async fn portal_scope_absence(restore: bool) {
     use std::collections::BTreeMap;
     assert_eq!(
         std::env::var("DRIVESYNC_SCOPE_ABSENCE_REAL_RUN").as_deref(),
@@ -461,7 +479,7 @@ async fn real_portal_scope_absence_propagates_without_system_trash() {
     ids.insert("tree/nested".into(), nested);
     ids.insert("tree/nested/child.txt".into(), child);
     for phase in ["trash.txt", "outside.txt", "tree"] {
-        std::fs::write(&state, format!("ready:{phase}")).unwrap();
+        std::fs::write(&state, format!("ready:{}", phase)).unwrap();
         let mut approved = 0;
         tokio::time::timeout(Duration::from_secs(120), async {
             loop {
@@ -492,7 +510,7 @@ async fn real_portal_scope_absence_propagates_without_system_trash() {
                         .collect::<Vec<_>>();
                     approved += displayed.len();
                     assert!(engine
-                        .answer_deletions(account.clone(), displayed, true)
+                        .answer_deletions(account.clone(), displayed, !restore)
                         .await
                         .unwrap());
                 }
@@ -526,10 +544,103 @@ async fn real_portal_scope_absence_propagates_without_system_trash() {
                     )
                     .await
                     .unwrap();
-                assert_eq!(remote.trashed, Some(true));
+                assert_eq!(remote.trashed, Some(!restore));
+                if restore {
+                    assert!(local.join(path).exists());
+                }
             }
         }
-        println!("PORTAL SCOPE: {phase} confirmed absent and provider-trashed after explicit Yes");
+        println!(
+            "PORTAL SCOPE: {phase} completed after {}",
+            if restore {
+                "No: replicas restored without downloading placeholder content"
+            } else {
+                "Yes: provider trash confirmed"
+            }
+        );
+    }
+    if restore {
+        engine
+            .inner
+            .client
+            .files_update(
+                session,
+                &tree,
+                GoogleFileWrite {
+                    trashed: GooglePatch::Set(true),
+                    ..Default::default()
+                },
+                FileUpdateOptions::default(),
+            )
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(120), async {
+            loop {
+                let pending = engine.pending_deletions(account.clone()).await.unwrap();
+                if !pending.is_empty() {
+                    assert!(pending
+                        .iter()
+                        .all(|e| e.target == crate::DeletionTarget::Computer
+                            && e.path.starts_with("tree")));
+                    engine
+                        .answer_deletions(
+                            account.clone(),
+                            pending.into_iter().map(|e| e.id).collect(),
+                            false,
+                        )
+                        .await
+                        .unwrap();
+                }
+                let restored = engine
+                    .inner
+                    .client
+                    .files_get(
+                        session,
+                        &tree,
+                        FileGetOptions {
+                            fields: Some(FieldMask("id,trashed".into())),
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .unwrap()
+                    .trashed
+                    == Some(false);
+                if restored
+                    && engine
+                        .account_synchronization_view(&account)
+                        .and_then(|v| v.root.clone())
+                        .is_some_and(|r| {
+                            r.state.convergence == crate::sync_view::Convergence::Confirmed
+                        })
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        })
+        .await
+        .expect("provider tree refusal to restore original identities");
+        for (path, id) in &ids {
+            let remote = engine
+                .inner
+                .client
+                .files_get(
+                    session,
+                    id,
+                    FileGetOptions {
+                        fields: Some(FieldMask("id,trashed".into())),
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(remote.trashed, Some(false));
+            assert!(local.join(path).exists());
+        }
+        println!(
+            "PORTAL NO: provider tree and placeholders restored with original remote identities"
+        );
     }
     engine.stop_synchronization(account).await.unwrap();
     engine
@@ -548,4 +659,16 @@ async fn real_portal_scope_absence_propagates_without_system_trash() {
         .unwrap();
     std::fs::write(&state, "done").unwrap();
     println!("PORTAL SCOPE: isolated remote folder moved to recoverable provider trash");
+}
+
+#[tokio::test]
+#[ignore = "requires isolated portal grant, host fixture driver and authorized test account"]
+async fn real_portal_scope_absence_propagates_without_system_trash() {
+    portal_scope_absence(false).await;
+}
+
+#[tokio::test]
+#[ignore = "requires isolated portal grant, host fixture driver and authorized test account"]
+async fn real_portal_refused_deletions_restore_both_replicas() {
+    portal_scope_absence(true).await;
 }

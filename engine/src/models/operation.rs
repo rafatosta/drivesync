@@ -27,6 +27,8 @@ pub(crate) enum OperationAction {
     MoveLocal,
     /// Send a remote item to the provider's trash.
     TrashRemote,
+    /// Restore a provider item after the user rejects its deletion.
+    RestoreRemote,
     /// Remove a local replica according to the configured safe policy.
     RemoveLocal,
     /// Create a remote directory.
@@ -46,6 +48,8 @@ pub(crate) enum OperationAction {
 /// One ordered operation in a proposed plan.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Operation {
+    /// Account-scoped refusal that explicitly authorizes undoing this deletion.
+    pub deletion_refusal: Option<Id>,
     /// Exact persisted conflict authorization; a resolved boolean grants no permission.
     pub conflict_id: Option<Id>,
     /// One-based order within the plan.

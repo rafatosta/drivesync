@@ -68,6 +68,9 @@ impl GoogleOperator {
             };
         }
         match record.command.action {
+            OperationAction::RestoreRemote => {
+                return Box::pin(self.recover_restoration(config, record, fs, session)).await;
+            }
             OperationAction::RenameLocal
             | OperationAction::MoveLocal
             | OperationAction::RenameRemote
