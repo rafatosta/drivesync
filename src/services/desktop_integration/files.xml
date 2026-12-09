@@ -4,6 +4,18 @@
       <arg name="revision" type="t" direction="out"/>
       <arg name="roots" type="as" direction="out"/>
     </method>
+    <method name="GetRootStates">
+      <arg name="revision" type="t" direction="out"/>
+      <arg name="states" type="a{ss}" direction="out"/>
+    </method>
+    <method name="OpenRoot">
+      <arg name="path" type="s" direction="in"/>
+      <arg name="action" type="s" direction="in"/>
+    </method>
+    <signal name="RootStatesChanged">
+      <arg name="revision" type="t"/>
+      <arg name="states" type="a{ss}"/>
+    </signal>
     <method name="GetFileStates">
       <arg name="paths" type="as" direction="in"/>
       <arg name="states" type="a(sssd)" direction="out"/>

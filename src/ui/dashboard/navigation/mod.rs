@@ -235,6 +235,58 @@ fn build_with_accounts(
             }
         }
     });
+    if let Some(app) = gtk::gio::Application::default() {
+        let action = gtk::gio::SimpleAction::new(
+            "files-root",
+            Some(&<(String, String)>::static_variant_type()),
+        );
+        let engine = context.engine.clone();
+        let show_account = show_account.clone();
+        let navigation = navigation.downgrade();
+        action.connect_activate(move |_, parameters| {
+            let Some((id, action)) = parameters.and_then(|value| value.get::<(String, String)>())
+            else {
+                return;
+            };
+            let engine = engine.borrow().clone();
+            let show_account = show_account.clone();
+            let navigation = navigation.clone();
+            gtk::glib::spawn_future_local(async move {
+                let Some(engine) = engine else {
+                    return;
+                };
+                let Ok(accounts) = engine
+                    .list_accounts(ListAccountsRequest { provider: None })
+                    .await
+                else {
+                    return;
+                };
+                let Some(account) = accounts
+                    .accounts
+                    .into_iter()
+                    .find(|account| account.id.0 == id)
+                else {
+                    return;
+                };
+                show_account(Some(&account));
+                if action == "problems" {
+                    let status = engine.synchronization_status(account.id.clone()).await.ok();
+                    if let (Some(navigation), Some(view)) = (
+                        navigation.upgrade(),
+                        engine.account_synchronization_view(&account.id),
+                    ) {
+                        super::pages::diagnostic::show(
+                            &navigation,
+                            &engine,
+                            &account,
+                            (&view, status.as_ref()),
+                        );
+                    }
+                }
+            });
+        });
+        app.add_action(&action);
+    }
     let pending = Rc::new(RefCell::new(None::<Account>));
     let start_opacity = Rc::new(Cell::new(1.0));
     let animation = adw::TimedAnimation::new(

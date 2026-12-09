@@ -229,3 +229,20 @@ fn missing_optional_policy_uses_safe_defaults_without_changing_roots() {
         drivesync_engine::SynchronizationPreferences::default()
     );
 }
+
+#[test]
+fn restored_portal_configuration_keeps_engine_path_separate_from_native_display() {
+    let mut value = fixture();
+    value.local_uri = "file:///run/flatpak/doc/grant/Drive".into();
+    value.local_display_path = "/home/user/Drive".into();
+    let restored = Configuration::decode(&value.account_id, &value.encode()).unwrap();
+    assert_eq!(
+        synchronization::request(&restored).unwrap().local_root,
+        std::path::Path::new("/run/flatpak/doc/grant/Drive")
+    );
+    value.local_display_path = "/untrusted/presentation".into();
+    assert_eq!(
+        synchronization::request(&value).unwrap().local_root,
+        std::path::Path::new("/run/flatpak/doc/grant/Drive")
+    );
+}

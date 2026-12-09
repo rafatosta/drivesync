@@ -820,3 +820,184 @@ fn serves_properties_and_publishes_changes_on_an_isolated_bus() {
     drain(&context);
     bus.down();
 }
+
+#[test]
+fn files_snapshots_share_native_paths_across_configuration_and_privacy_changes() {
+    use crate::services::desktop_integration::files;
+    let id = AccountId("files-snapshot-test".into());
+    let view = view_with_accounts(1, &[&id.0], Summary::NotStarted, Convergence::Pending);
+    let shared = std::rc::Rc::new(std::cell::RefCell::new(shared_with(
+        view,
+        BTreeMap::new(),
+        true,
+    )));
+    files::attach(&shared);
+    files::configured(&id, Some(std::path::Path::new("/home/user/Drive")));
+    {
+        let shared = shared.borrow();
+        let roots = shared.roots.borrow();
+        assert_eq!(roots.paths.1, vec!["/home/user/Drive"]);
+        assert_eq!(
+            roots.states.1.keys().cloned().collect::<Vec<_>>(),
+            roots.paths.1
+        );
+    }
+    let revision = shared.borrow().roots.borrow().paths.0;
+    files::configured(&id, Some(std::path::Path::new("/home/user/Drive")));
+    assert_eq!(shared.borrow().roots.borrow().paths.0, revision);
+    files::configured(&id, Some(std::path::Path::new("/home/user/Other")));
+    assert_eq!(
+        shared.borrow().roots.borrow().paths.1,
+        vec!["/home/user/Other"]
+    );
+    assert!(!shared
+        .borrow()
+        .roots
+        .borrow()
+        .states
+        .1
+        .contains_key("/home/user/Drive"));
+    shared.borrow_mut().details_shared = false;
+    shared.borrow_mut().reproject();
+    assert!(shared.borrow().roots.borrow().paths.1.is_empty());
+    assert!(shared.borrow().roots.borrow().states.1.is_empty());
+    shared.borrow_mut().details_shared = true;
+    shared.borrow_mut().reproject();
+    assert_eq!(
+        shared.borrow().roots.borrow().paths.1,
+        vec!["/home/user/Other"]
+    );
+    files::configured(&id, None);
+    assert!(shared.borrow().roots.borrow().states.1.is_empty());
+}
+
+#[test]
+#[ignore = "requires an isolated session bus"]
+fn files_methods_and_signals_use_the_same_native_namespace() {
+    use crate::services::desktop_integration::files;
+    let bus = gio::TestDBus::new(gio::TestDBusFlags::NONE);
+    bus.up();
+    let context = glib::MainContext::default();
+    let _guard = context.acquire().unwrap();
+    let client = isolated_connection(&bus.bus_address().unwrap());
+    let id = AccountId("files-bus-test".into());
+    let shared = std::rc::Rc::new(std::cell::RefCell::new(shared_with(
+        view_with_accounts(1, &[&id.0], Summary::NotStarted, Convergence::Pending),
+        BTreeMap::new(),
+        true,
+    )));
+    files::attach(&shared);
+    files::configured(&id, Some(std::path::Path::new("/home/user/Drive")));
+    let roots = shared.borrow().roots.clone();
+    let service = context
+        .block_on(dbus::DbusService::connect_with_roots(
+            shared.borrow().store.handle(),
+            roots.clone(),
+            "com.rtosta.DriveSync.Test.Files.Desktop".into(),
+            || {},
+        ))
+        .unwrap();
+    let name = service.unique_name().unwrap();
+    let call = |method: &str, parameters: Option<&glib::Variant>| {
+        context.block_on(client.call_future(
+            Some(&name),
+            files::PATH,
+            files::INTERFACE,
+            method,
+            parameters,
+            None,
+            gio::DBusCallFlags::NONE,
+            2000,
+        ))
+    };
+    assert_eq!(
+        call("GetSyncRoots", None)
+            .unwrap()
+            .get::<(u64, Vec<String>)>()
+            .unwrap()
+            .1,
+        vec!["/home/user/Drive"]
+    );
+    assert_eq!(
+        call("GetRootStates", None)
+            .unwrap()
+            .get::<(u64, BTreeMap<String, String>)>()
+            .unwrap()
+            .1
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>(),
+        vec!["/home/user/Drive"]
+    );
+    assert!(call(
+        "OpenRoot",
+        Some(
+            &(
+                String::from("/run/flatpak/doc/grant/Drive"),
+                String::from("open")
+            )
+                .to_variant()
+        )
+    )
+    .is_err());
+    assert!(call(
+        "OpenRoot",
+        Some(&(String::from("/home/user/Drive"), String::from("invalid")).to_variant())
+    )
+    .is_err());
+    let signals = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let observed = signals.clone();
+    let subscription = client.subscribe_to_signal(
+        Some(&name),
+        Some(files::INTERFACE),
+        None,
+        Some(files::PATH),
+        None,
+        gio::DBusSignalFlags::NONE,
+        move |signal| {
+            observed
+                .borrow_mut()
+                .push((signal.signal_name.to_string(), signal.parameters.clone()))
+        },
+    );
+    shared.borrow_mut().dbus = Some(service);
+    files::configured(&id, Some(std::path::Path::new("/home/user/Other")));
+    assert!(pump_until(&context, || signals.borrow().len() == 2));
+    for (signal, parameters) in signals.borrow().iter() {
+        if signal == "SyncRootsChanged" {
+            assert_eq!(
+                parameters.get::<(u64, Vec<String>)>().unwrap().1,
+                vec!["/home/user/Other"]
+            );
+        } else {
+            assert_eq!(signal, "RootStatesChanged");
+            assert_eq!(
+                parameters
+                    .get::<(u64, BTreeMap<String, String>)>()
+                    .unwrap()
+                    .1
+                    .keys()
+                    .cloned()
+                    .collect::<Vec<_>>(),
+                vec!["/home/user/Other"]
+            );
+        }
+    }
+    shared.borrow_mut().details_shared = false;
+    shared.borrow_mut().reproject();
+    assert!(call(
+        "GetFileStates",
+        Some(&(vec![String::from("/home/user/Other/file")],).to_variant())
+    )
+    .unwrap()
+    .get::<(Vec<(String, String, String, f64)>,)>()
+    .unwrap()
+    .0
+    .is_empty());
+    drop(subscription);
+    files::configured(&id, None);
+    shared.borrow_mut().dbus.take();
+    drop(client);
+    drain(&context);
+    bus.down();
+}

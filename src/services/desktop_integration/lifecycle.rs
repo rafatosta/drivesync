@@ -91,7 +91,8 @@ pub(super) async fn initialize(
         shared.dbus = Some(service);
         if let Some(dbus) = &shared.dbus {
             use adw::prelude::*;
-            dbus.emit_roots(&shared.roots.borrow().to_variant());
+            dbus.emit_roots(&shared.roots.borrow().paths.to_variant());
+            dbus.emit_root_states(&shared.roots.borrow().states.to_variant());
         }
         needs_metadata
     };

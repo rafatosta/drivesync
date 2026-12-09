@@ -146,7 +146,11 @@ impl DbusService {
                 .method_call(
                     move |_bus, _sender, _path, _interface, method, parameters, invocation| {
                         if method == "GetSyncRoots" {
-                            invocation.return_value(Some(&roots.borrow().to_variant()));
+                            invocation.return_value(Some(&roots.borrow().paths.to_variant()));
+                        } else if method == "GetRootStates" {
+                            invocation.return_value(Some(&roots.borrow().states.to_variant()));
+                        } else if method == "OpenRoot" {
+                            super::files::open_root(&parameters, &roots, invocation);
                         } else if method == "GetFileStates" {
                             super::files::file_states(&parameters, invocation);
                         } else {
@@ -297,6 +301,18 @@ impl DbusService {
                 .is_err()
         {
             glib::g_debug!("DriveSync", "Could not publish synchronization roots");
+        }
+    }
+
+    pub(super) fn emit_root_states(&self, parameters: &glib::Variant) {
+        if self.is_available() {
+            let _ = self.bus.emit_signal(
+                None,
+                super::files::PATH,
+                super::files::INTERFACE,
+                "RootStatesChanged",
+                Some(parameters),
+            );
         }
     }
 

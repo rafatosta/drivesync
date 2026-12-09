@@ -45,6 +45,57 @@ fn decode_path(value: &str) -> Option<PathBuf> {
             .any(|c| matches!(c, std::path::Component::ParentDir)))
     .then_some(path)
 }
+/// Resolves the host namespace independently of presentation text and Engine access.
+/// Portal metadata is authoritative; unavailable metadata must never expose a mount path.
+pub(crate) fn native_path(uri: &str) -> Option<PathBuf> {
+    let path = gio::File::for_uri(uri).path()?;
+    resolve_native_path(&path, |ancestor| {
+        gio::File::for_path(ancestor)
+            .query_info(
+                HOST_PATH,
+                gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
+                None::<&gio::Cancellable>,
+            )
+            .ok()
+            .and_then(|info| info.attribute_string(HOST_PATH))
+            .and_then(|value| decode_path(&value))
+    })
+}
+
+fn resolve_native_path(
+    path: &Path,
+    mut host_path: impl FnMut(&Path) -> Option<PathBuf>,
+) -> Option<PathBuf> {
+    if !is_portal(path) {
+        return validated_native_path(path);
+    }
+    for ancestor in path.ancestors() {
+        if !is_portal(ancestor) {
+            break;
+        }
+        let host = host_path(ancestor);
+        if let Some(host) = host {
+            return validated_native_path(&host.join(path.strip_prefix(ancestor).ok()?));
+        }
+    }
+    None
+}
+
+pub(crate) fn validated_native_path(path: &Path) -> Option<PathBuf> {
+    let value = path.to_str()?;
+    (path.is_absolute()
+        && !value.contains('\0')
+        && !value.split('/').any(|part| matches!(part, "." | ".."))
+        && !is_portal(path)
+        && !path.components().any(|part| {
+            matches!(
+                part,
+                std::path::Component::ParentDir | std::path::Component::CurDir
+            )
+        }))
+    .then(|| path.components().collect())
+}
+
 /// Presentation only; this does not grant access or select a watcher root.
 pub(crate) fn display(uri: &str) -> String {
     let file = gio::File::for_uri(uri);
@@ -144,6 +195,60 @@ pub(crate) async fn activation_path(file: &gio::File) -> Result<PathBuf, glib::E
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn portal_roots_resolve_from_authoritative_ancestor_metadata() {
+        for mount in [
+            glib::user_runtime_dir().join("doc"),
+            PathBuf::from("/run/flatpak/doc"),
+        ] {
+            let granted = mount.join("grant/Folder");
+            let selected = granted.join("nested folder");
+            let native = resolve_native_path(&selected, |path| {
+                (path == granted).then(|| PathBuf::from("/home/user/Drive"))
+            });
+            assert_eq!(
+                native,
+                Some(PathBuf::from("/home/user/Drive/nested folder"))
+            );
+            assert!(resolve_native_path(&selected, |_| None).is_none());
+            for invalid in [
+                "relative",
+                "/tmp/../other",
+                "/run/flatpak/doc/other",
+                "/tmp/./other",
+            ] {
+                assert!(resolve_native_path(&selected, |_| Some(PathBuf::from(invalid))).is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn native_publication_never_uses_presentation_or_portal_paths() {
+        assert_eq!(
+            validated_native_path(Path::new("/home/user/Drive/")),
+            Some(PathBuf::from("/home/user/Drive"))
+        );
+        let portal = Path::new("/run/flatpak/doc/grant/Drive");
+        let root = resolve_native_path(portal, |path| {
+            (path == portal).then(|| PathBuf::from("/home/user/Drive"))
+        })
+        .unwrap();
+        assert_eq!(root.to_str(), Some("/home/user/Drive"));
+
+        assert_eq!(
+            native_path("file:///home/user/Drive%20folder"),
+            Some(PathBuf::from("/home/user/Drive folder"))
+        );
+        for invalid in [
+            "relative",
+            "/tmp/../other",
+            "/tmp/./other",
+            "/run/flatpak/doc/grant/Drive",
+        ] {
+            assert!(validated_native_path(Path::new(invalid)).is_none());
+        }
+    }
+
     #[test]
     fn runtime_document_symlink_uses_the_direct_flatpak_mount_path() {
         let runtime = Path::new("/run/user/1001");

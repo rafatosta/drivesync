@@ -49,10 +49,14 @@ pub(super) async fn apply_synchronization(engine: &Engine, config: &Configuratio
             .await
             .is_ok()
         {
+            let native = crate::services::local_folder::native_path(&config.local_uri);
             crate::services::desktop_integration::configured_root(
                 &config.account_id,
-                Some(&request.local_root),
+                native.as_deref(),
             );
+            if native.is_none() {
+                retry_restoration(engine.clone(), config.account_id.clone());
+            }
         } else {
             retry_restoration(engine.clone(), config.account_id.clone());
         }
@@ -81,11 +85,14 @@ fn retry_restoration(engine: Engine, account_id: drivesync_engine::AccountId) {
                     .await
                     .is_ok()
                 {
+                    let native = crate::services::local_folder::native_path(&config.local_uri);
                     crate::services::desktop_integration::configured_root(
                         &account_id,
-                        Some(&request.local_root),
+                        native.as_deref(),
                     );
-                    break;
+                    if native.is_some() {
+                        break;
+                    }
                 }
             } else {
                 break;
