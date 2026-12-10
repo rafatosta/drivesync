@@ -20,6 +20,7 @@ struct State {
     generation: Cell<u64>,
     query: RefCell<Option<gtk::glib::JoinHandle<()>>>,
     store: gtk::gio::ListStore,
+    #[cfg(test)]
     selection: gtk::glib::WeakRef<gtk::SingleSelection>,
     breadcrumbs: gtk::glib::WeakRef<gtk::Box>,
     status: gtk::glib::WeakRef<gtk::Label>,
@@ -98,6 +99,7 @@ impl Browser {
             generation: Cell::new(0),
             query: RefCell::new(None),
             store,
+            #[cfg(test)]
             selection: selection.downgrade(),
             breadcrumbs: breadcrumbs.downgrade(),
             status: status.downgrade(),

@@ -34,13 +34,6 @@ impl SyncHealth {
                 "warning",
                 true,
             ),
-            Self::InitialSync => (
-                "First synchronization",
-                "Preparing and synchronizing your files for the first time.",
-                "view-refresh-symbolic",
-                "",
-                false,
-            ),
         }
     }
 }

@@ -22,7 +22,6 @@ fn sync_health_card_visual_fixture() {
             (SyncHealth::Healthy, false),
             (SyncHealth::Pending, true),
             (SyncHealth::NeedsAttention, true),
-            (SyncHealth::InitialSync, false),
             (SyncHealth::Checking, false),
             (SyncHealth::Healthy, false),
         ] {

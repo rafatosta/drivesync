@@ -292,6 +292,6 @@ pub(crate) fn health_key(health: SyncHealth) -> &'static str {
         SyncHealth::Healthy => "healthy",
         SyncHealth::Checking => "checking",
         SyncHealth::Pending => "pending",
-        SyncHealth::NeedsAttention | SyncHealth::InitialSync => "needs-attention",
+        SyncHealth::NeedsAttention => "needs-attention",
     }
 }
