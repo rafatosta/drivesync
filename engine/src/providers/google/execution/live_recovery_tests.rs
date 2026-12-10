@@ -302,6 +302,7 @@ async fn real_receipt_loss_and_new_engine_recovery() {
             .starts_with("DriveSync-stage3-validation-"));
         assert_eq!(root.mime_type, Some(MimeType(FOLDER.into())));
         let config = OperatorConfig {
+            verified_portal_root: false,
             preferences: crate::SynchronizationPreferences {
                 confirm_deletions: false,
                 ..Default::default()

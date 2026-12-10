@@ -119,6 +119,11 @@ fn round(
     }
 }
 fn seed(context: &Context, local: LocalObservation, remote: RemoteObservation) {
+    let projection = if crate::projections::workspace(&remote_state(remote.clone())) {
+        ProjectionKind::GoogleWorkspaceShortcut
+    } else {
+        ProjectionKind::Native
+    };
     let item = ItemId(remote.remote_id.as_ref().unwrap().0.clone());
     let identity = FileIdentity {
         account_id: context.config.account_id.clone(),
@@ -132,7 +137,7 @@ fn seed(context: &Context, local: LocalObservation, remote: RemoteObservation) {
         local: Some(local_state(local)),
         remote: Some(remote_state(remote)),
         confirmed_at: Some(crate::models::DateTime { unix_millis: 1 }),
-        projection: Some(ProjectionKind::Native),
+        projection: Some(projection),
     };
     let pending = PendingOperation {
         id: Id(item.0.clone()),
@@ -184,60 +189,104 @@ fn seed(context: &Context, local: LocalObservation, remote: RemoteObservation) {
 }
 
 #[test]
-fn portal_remount_tree_identity_loss_reproduces_unknown_associated_directories() {
-    let (context, _directory) = context();
-    let locals = vec![
-        local("folder", 1, true),
-        local("folder/nested", 2, true),
-        local("folder/nested/file", 3, false),
-    ];
-    let remotes = vec![
-        remote("folder-id", "folder", "drive-root", true),
-        remote("nested-id", "nested", "folder-id", true),
-        remote("file-id", "file", "nested-id", false),
-    ];
-    for (local, remote) in locals.iter().cloned().zip(remotes.iter().cloned()) {
-        seed(&context, local, remote);
-    }
-    context
-        .build_capture(round(
-            &context,
-            1,
-            ObservationCoverage::Complete,
-            CaptureEntries::Remote(remotes),
-        ))
-        .unwrap();
-    let remounted = locals
-        .into_iter()
-        .map(|mut entry| {
-            if let Evidence::Known(identity) = &mut entry.identity {
-                identity.device_id = 200;
-                identity.inode += 1000;
-                identity.mount_id = Some(300);
+fn portal_remount_tree_refresh_requires_verified_admission_and_preserves_inventory() {
+    for verified in [false, true] {
+        for changed_fields in 1..=4 {
+            let (mut context, _directory) = context();
+            context.config.verified_portal_root = verified;
+            let mut locals = vec![
+                local("folder", 1, true),
+                local("folder/nested", 2, true),
+                local("folder/nested/file", 3, false),
+            ];
+            let mut remotes = vec![
+                remote("folder-id", "folder", "drive-root", true),
+                remote("nested-id", "nested", "folder-id", true),
+                remote("file-id", "file", "nested-id", false),
+            ];
+            let mut reference = local("folder/nested/Document.dsgdoc", 4, false);
+            let mut document = remote("reference-id", "Document", "nested-id", false);
+            document.mime_type = Evidence::Known("application/vnd.google-apps.document".into());
+            document.checksum = Evidence::NotApplicable;
+            document.size = Evidence::NotApplicable;
+            let identity = FileIdentity {
+                account_id: context.config.account_id.clone(),
+                sync_root_id: context.config.sync_root_id.clone(),
+                item_id: Some(ItemId("reference-id".into())),
+                remote_id: document.remote_id.clone(),
+                local_identity: reference.identity.clone(),
+            };
+            let descriptor = crate::providers::google::workspace::reference(
+                &identity,
+                "application/vnd.google-apps.document",
+            )
+            .unwrap();
+            let bytes = descriptor.encode().unwrap();
+            let mut digest = crate::providers::google::semantics::ContentDigest::start();
+            digest.update(&bytes);
+            reference.size = Evidence::Known(bytes.len() as u64);
+            reference.checksum = Evidence::Known(digest.finish());
+            reference.representation = Evidence::Known(
+                crate::placeholder::LocalRepresentation::NativeReference(Box::new(descriptor)),
+            );
+            locals.push(reference);
+            remotes.push(document);
+            for (local, remote) in locals.iter().cloned().zip(remotes.iter().cloned()) {
+                seed(&context, local, remote);
             }
-            entry
-        })
-        .collect();
-    let files = context
-        .build_capture(round(
-            &context,
-            1,
-            ObservationCoverage::Complete,
-            CaptureEntries::Local(remounted),
-        ))
-        .unwrap();
-    let directories: Vec<_> = files
-        .iter()
-        .filter(|file| {
-            file.identity.item_id.is_some()
-                && file.baseline.local.as_ref().is_some_and(|old| {
-                    old.kind == Evidence::Known(crate::models::FileKind::Directory)
+            let before = context.snapshots().unwrap();
+            context
+                .build_capture(round(
+                    &context,
+                    1,
+                    ObservationCoverage::Complete,
+                    CaptureEntries::Remote(remotes),
+                ))
+                .unwrap();
+            let remounted = locals
+                .into_iter()
+                .map(|mut entry| {
+                    if let Evidence::Known(identity) = &mut entry.identity {
+                        if changed_fields == 1 || changed_fields == 4 {
+                            identity.device_id = 200;
+                        }
+                        if changed_fields == 2 || changed_fields == 4 {
+                            identity.inode += 1000;
+                        }
+                        if changed_fields == 3 || changed_fields == 4 {
+                            identity.mount_id = Some(300);
+                        }
+                    }
+                    entry
                 })
-        })
-        .collect();
-    assert_eq!(directories.len(), 2);
-    for file in directories {
-        assert_eq!(file.local.state, FileState::Unknown);
+                .collect();
+            let files = context
+                .build_capture(round(
+                    &context,
+                    1,
+                    ObservationCoverage::Complete,
+                    CaptureEntries::Local(remounted),
+                ))
+                .unwrap();
+            let associated: Vec<_> = files
+                .iter()
+                .filter(|file| file.identity.item_id.is_some())
+                .collect();
+            assert_eq!(associated.len(), 4);
+            for file in associated {
+                if verified {
+                    assert_eq!(file.local.state, FileState::Present);
+                    assert_eq!(file.environment.local_replacement, Evidence::Known(true));
+                    assert_ne!(file.identity.local_identity, file.local.identity);
+                } else if file.baseline.local.as_ref().unwrap().kind
+                    == Evidence::Known(crate::models::FileKind::Directory)
+                {
+                    assert_eq!(file.local.state, FileState::Unknown);
+                }
+            }
+            // Context proposes metadata verification; it cannot rewrite saved identities or baselines.
+            assert_eq!(context.snapshots().unwrap(), before);
+        }
     }
 }
 #[test]
@@ -386,6 +435,7 @@ fn reopened_records_are_revisited_and_remote_omission_is_unknown() {
     );
     let before = context.snapshots().unwrap();
     let config = ContextConfig {
+        verified_portal_root: false,
         on_demand: false,
         inventory_directory: directory.clone(),
         inventory_activity: None,

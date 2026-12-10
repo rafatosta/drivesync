@@ -120,6 +120,7 @@ async fn assert_initial_download(
     use_backend(&s, &mut executor, server.client.clone(), false);
     let inventory = executor.inventory.clone();
     let context_config = || ContextConfig {
+        verified_portal_root: false,
         on_demand: false,
         inventory_directory: s.0.join("inventory"),
         inventory_activity: None,
@@ -134,6 +135,7 @@ async fn assert_initial_download(
         initial_association_authorized: false,
     };
     let worker_config = OrchestratorConfig {
+        verified_portal_root: false,
         preferences: crate::SynchronizationPreferences {
             confirm_deletions: false,
             ..Default::default()

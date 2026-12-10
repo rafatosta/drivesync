@@ -874,6 +874,39 @@ fn workspace_creation_baseline_refresh_and_remote_rename_never_plan_uploads() {
         projection: Some(crate::inventory::models::ProjectionKind::GoogleWorkspaceShortcut),
     };
     assert_eq!(analyze(&f).status, DecisionStatus::NoOp);
+    let mut remounted = f.clone();
+    if let Evidence::Known(identity) = &mut remounted.local.identity {
+        identity.device_id += 200;
+        identity.inode += 1000;
+        identity.mount_id = Some(300);
+    }
+    assert!(analyze(&remounted).operations.is_empty());
+    assert!(crate::evidence::portal_reference_slot(
+        &remounted.local,
+        f.baseline.local.as_ref().unwrap(),
+        &remounted.remote,
+        f.baseline.remote.as_ref().unwrap(),
+        &remounted.identity
+    ));
+    let mut unrelated = remounted.identity.clone();
+    unrelated.account_id = crate::models::AccountId("another-account".into());
+    assert!(!crate::evidence::portal_reference_slot(
+        &remounted.local,
+        f.baseline.local.as_ref().unwrap(),
+        &remounted.remote,
+        f.baseline.remote.as_ref().unwrap(),
+        &unrelated
+    ));
+    remounted.environment.local_replacement = Evidence::Known(true);
+    let refreshed = analyze(&remounted);
+    assert_eq!(refreshed.status, DecisionStatus::Ready);
+    assert_eq!(refreshed.operations.len(), 1);
+    assert_eq!(
+        refreshed.operations[0].action,
+        OperationAction::ConfirmBaseline
+    );
+    remounted.local.checksum = checksum("edited");
+    assert!(analyze(&remounted).operations.is_empty());
     f.remote.version = Evidence::Known(11);
     let p = analyze(&f);
     assert_eq!(p.operations[0].action, OperationAction::ConfirmBaseline);

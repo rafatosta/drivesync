@@ -350,7 +350,8 @@ impl PersistingOperator {
         result.completed_at = Some(now());
         result
     }
-    /// Refresh only an already synchronized regular-file slot after a complete, unambiguous rescan.
+    /// Revalidate a synchronized slot after a complete, unambiguous rescan.
+    /// Directory and native-reference identity refresh requires verified Portal admission.
     fn validate_replacement(
         &self,
         r: &ExecuteOperationRequest,
@@ -358,6 +359,23 @@ impl PersistingOperator {
     ) -> Result<(), OperatorError> {
         use crate::detectors::{verify_local_scope, LocalVerification};
         use std::os::unix::fs::MetadataExt;
+        let portal_revalidation = self.config.verified_portal_root
+            && r.operation.action == OperationAction::ConfirmBaseline
+            && stored
+                .baseline
+                .local
+                .as_ref()
+                .zip(stored.baseline.remote.as_ref())
+                .is_some_and(|(local, remote)| {
+                    crate::evidence::portal_directory_slot(&r.local, local, &r.remote, remote)
+                        || crate::evidence::portal_reference_slot(
+                            &r.local,
+                            local,
+                            &r.remote,
+                            remote,
+                            &stored.identity,
+                        )
+                });
         if (!matches!(
             r.operation.action,
             OperationAction::UpdateRemoteContent | OperationAction::ConfirmBaseline
@@ -365,24 +383,27 @@ impl PersistingOperator {
             || stored.baseline.state != BaselineState::Synced
             || stored.local_path != r.local.path
             || !stored.baseline.local.as_ref().is_some_and(|old| {
-                old.path == r.local.path && old.kind == Evidence::Known(FileKind::Regular)
+                old.path == r.local.path
+                    && (old.kind == Evidence::Known(FileKind::Regular) || portal_revalidation)
             })
             || !stored.baseline.remote.as_ref().is_some_and(|old| {
                 crate::evidence::unchanged_binary(&r.remote, old)
                     || r.operation.conflict_id.is_some()
+                    || portal_revalidation
             })
-            || r.local.kind != Evidence::Known(FileKind::Regular)
+            || (r.local.kind != Evidence::Known(FileKind::Regular) && !portal_revalidation)
         {
             return Err(filesystem::stale());
         }
         let path = r.local.path.as_deref().ok_or_else(filesystem::stale)?;
-        if self
-            .filesystem
-            .read(path)?
-            .metadata()
-            .map_err(filesystem::error)?
-            .nlink()
-            != 1
+        if r.local.kind != Evidence::Known(FileKind::Directory)
+            && self
+                .filesystem
+                .read(path)?
+                .metadata()
+                .map_err(filesystem::error)?
+                .nlink()
+                != 1
         {
             return Err(filesystem::stale());
         }

@@ -336,6 +336,7 @@ pub(crate) fn open(
     };
     let operator = operations::DefaultOperatorFactory::new(accounts, inventory, client)
         .create(OperatorConfig {
+            verified_portal_root: config.verified_portal_root,
             preferences: config.preferences,
             expected_root_identity: config.expected_root_identity.clone(),
             trash_propagation_authorized: config.trash_propagation_authorized,

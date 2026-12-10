@@ -11,6 +11,8 @@ pub(crate) use crate::models::{ExecutionEffect, Operation, OperationPrecondition
 /// Fixed account and root boundaries for an executor.
 #[derive(Debug, Clone)]
 pub(crate) struct OperatorConfig {
+    /// Set only after persistent root admission; never inferred from a pathname.
+    pub verified_portal_root: bool,
     pub preferences: crate::SynchronizationPreferences,
     /// Explicit initial-association authorization for this session only.
     pub initial_association_authorized: bool,

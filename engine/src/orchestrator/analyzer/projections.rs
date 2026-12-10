@@ -132,7 +132,10 @@ pub(super) fn analyze(
             checks,
         ));
     }
-    if file.local.identity != old_local.identity || !projections::content_matches(&file.local, id) {
+    if (file.local.identity != old_local.identity
+        && file.environment.local_replacement != Evidence::Known(true))
+        || !projections::content_matches(&file.local, id)
+    {
         return Some(blocked(
             "Edited, replaced or absent local projections are preserved and never uploaded.",
             Reason::Other,
@@ -242,7 +245,10 @@ pub(super) fn analyze(
         operations.push(op);
     }
     if operations.is_empty() {
-        if file.remote.version != old_remote.version || file.local.path != old_local.path {
+        if file.remote.version != old_remote.version
+            || file.local.path != old_local.path
+            || file.environment.local_replacement == Evidence::Known(true)
+        {
             return Some(metadata_plan(
                 file,
                 &file.local,

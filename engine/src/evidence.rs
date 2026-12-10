@@ -4,6 +4,52 @@ use crate::{
     models::*,
 };
 
+/// A managed directory slot can be revalidated after verified Portal admission.
+/// This proves logical directory structure, never child content or native inode continuity.
+pub(crate) fn portal_directory_slot(
+    local: &LocalState,
+    previous: &LocalState,
+    remote: &RemoteState,
+    old_remote: &RemoteState,
+) -> bool {
+    local.state == FileState::Present
+        && previous.state == FileState::Present
+        && local.kind == Evidence::Known(FileKind::Directory)
+        && previous.kind == local.kind
+        && local.path.is_some()
+        && local.path == previous.path
+        && matches!((&local.name, &previous.name), (Evidence::Known(a), Evidence::Known(b)) if a == b)
+        && matches!((&local.parent, &previous.parent), (Evidence::Known(a), Evidence::Known(b)) if a == b)
+        && remote.state == FileState::Present
+        && crate::conflicts::remote_matches(remote, old_remote)
+        && equivalent(local, remote)
+}
+
+/// Native references carry the account, root, item and remote IDs in canonical bytes.
+/// A transient inode change must not discard this stronger, independently verified binding.
+pub(crate) fn portal_reference_slot(
+    local: &LocalState,
+    previous: &LocalState,
+    remote: &RemoteState,
+    old_remote: &RemoteState,
+    identity: &FileIdentity,
+) -> bool {
+    previous.state == FileState::Present
+        && previous.kind == Evidence::Known(FileKind::Regular)
+        && local.path.is_some()
+        && local.path == previous.path
+        && local.name == previous.name
+        && local.parent == previous.parent
+        && local.representation == previous.representation
+        && local.checksum == previous.checksum
+        && local.size == previous.size
+        && crate::projections::same_representation(remote, old_remote)
+        && crate::projections::equivalent(local, remote)
+        && matches!((&local.representation, &remote.mime_type),
+            (Evidence::Known(crate::placeholder::LocalRepresentation::NativeReference(actual)), Evidence::Known(mime))
+            if crate::providers::google::workspace::reference(identity, mime).as_ref() == Some(actual.as_ref()))
+}
+
 pub(crate) fn equivalent(local: &LocalState, remote: &RemoteState) -> bool {
     if local.state == FileState::Absent
         && remote.state == FileState::Absent

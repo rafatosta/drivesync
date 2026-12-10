@@ -134,6 +134,7 @@ impl Operator for MockOperator {
 fn config() -> OrchestratorConfig {
     let f = fixture();
     OrchestratorConfig {
+        verified_portal_root: false,
         preferences: crate::SynchronizationPreferences {
             confirm_deletions: false,
             ..Default::default()

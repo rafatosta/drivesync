@@ -23,6 +23,7 @@ pub(super) fn context() -> (Context, PathBuf) {
     ));
     let _ = fs::remove_dir_all(&directory);
     let context = Context::open(ContextConfig {
+        verified_portal_root: false,
         on_demand: false,
         inventory_directory: directory.clone(),
         inventory_activity: None,

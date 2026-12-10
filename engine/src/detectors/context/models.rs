@@ -21,6 +21,8 @@ pub(crate) struct PathRoot(pub PathBuf);
 
 /// Static synchronization scope and environment information used while consolidating items.
 pub(crate) struct ContextConfig {
+    /// WriterLease verified the persistent Document Portal root binding for this session.
+    pub verified_portal_root: bool,
     pub on_demand: bool,
     /// Private directory that contains per-account Inventory data.
     pub inventory_directory: PathBuf,
@@ -85,7 +87,8 @@ pub(crate) struct Environment {
     pub trash_tree_safe: Evidence<bool>,
     /// Proven per-item policy refusal, independent of scope completeness.
     pub projection_issue: Option<crate::SynchronizationProjectionIssue>,
-    /// A new regular inode occupies the already synchronized path; the prior inode is absent.
+    /// A revalidated replacement occupies a synchronized slot; the prior identity is absent.
+    /// Directories and native references additionally require verified Portal admission.
     pub local_replacement: Evidence<bool>,
     /// Configured absolute local synchronization root.
     pub local_root: PathRoot,

@@ -7,6 +7,7 @@ use std::future::pending;
 
 fn config(account: &str, root: &str) -> OperatorConfig {
     OperatorConfig {
+        verified_portal_root: false,
         preferences: crate::SynchronizationPreferences {
             confirm_deletions: false,
             ..Default::default()
@@ -428,6 +429,7 @@ async fn public_actions_follow_receipts_and_explicit_parents_across_modules() {
         root: config.sync_root_id.clone(),
     };
     let coordinator = c::Coordinator::new(&OrchestratorConfig {
+        verified_portal_root: false,
         preferences: crate::SynchronizationPreferences {
             confirm_deletions: false,
             ..Default::default()

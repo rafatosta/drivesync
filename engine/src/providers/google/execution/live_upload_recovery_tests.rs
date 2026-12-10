@@ -178,6 +178,7 @@ async fn real_partial_upload_recovers_the_same_session_in_a_new_engine() {
         let executor = PersistingOperator {
             filesystem: Filesystem::open(&local).unwrap(),
             config: OperatorConfig {
+                verified_portal_root: false,
                 preferences: crate::SynchronizationPreferences {
                     confirm_deletions: false,
                     ..Default::default()

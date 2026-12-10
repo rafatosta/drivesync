@@ -424,6 +424,7 @@ impl Engine {
                                 )
                             })?;
                         let config = OrchestratorConfig {
+                            verified_portal_root: writer.has_document_portal_identity(),
                             preferences,
                             expected_root_identity: Some(writer.identity.clone()),
                             initial_association_authorized,
@@ -433,6 +434,7 @@ impl Engine {
                             provider_id: account.provider,
                         };
                         let detectors = Detectors::open(ContextConfig {
+                            verified_portal_root: config.verified_portal_root,
                             on_demand: config.roots.on_demand,
                             inventory_directory: directory.clone(),
                             inventory_activity: Some(inventory_activities.clone()),

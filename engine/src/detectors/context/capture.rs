@@ -440,6 +440,24 @@ impl Context {
                             // The historical incarnation is still absent even
                             // though another incarnation now occupies its path.
                             file.local = file.baseline.local.clone().unwrap();
+                        } else if self.config.verified_portal_root
+                            && local_complete && remote_complete
+                            && file.baseline.state == crate::inventory::models::BaselineState::Synced
+                            && file.baseline.local.as_ref().zip(file.baseline.remote.as_ref())
+                                .is_some_and(|(old_local, old_remote)| {
+                                    let current = local_state((*entry).clone());
+                                    crate::evidence::portal_directory_slot(&current, old_local, &file.remote, old_remote)
+                                        || crate::evidence::portal_reference_slot(&current, old_local, &file.remote, old_remote, &file.identity)
+                                })
+                            && view.owners.get(&path) == Some(&1)
+                            && !file.pending_operations.iter().any(|operation| matches!(operation.state,
+                                crate::inventory::models::OperationState::Pending | crate::inventory::models::OperationState::Running | crate::inventory::models::OperationState::AppliedUnconfirmed))
+                            && !local.values().any(|current| current.identity == file.identity.local_identity)
+                            && matches!(&entry.identity, Evidence::Known(_))
+                            && local.values().filter(|current| current.identity == entry.identity).count() == 1
+                        {
+                            file.local = local_state((*entry).clone());
+                            file.environment.local_replacement = Evidence::Known(true);
                         } else if local_complete
                             && remote_complete
                             && file.baseline.state

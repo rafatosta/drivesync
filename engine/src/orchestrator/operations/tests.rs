@@ -85,6 +85,7 @@ pub(super) fn setup(s: &Sandbox) -> PersistingOperator {
     fs::create_dir(&root).unwrap();
     PersistingOperator {
         config: OperatorConfig {
+            verified_portal_root: false,
             preferences: crate::SynchronizationPreferences {
                 confirm_deletions: false,
                 ..Default::default()
@@ -581,6 +582,46 @@ async fn confirmed_replacement_refreshes_persisted_local_identity() {
     let actual = result.effect.unwrap().local.unwrap().identity;
     assert_ne!(actual, old_identity);
     assert_eq!(snapshot(&executor).identity.local_identity, actual);
+}
+
+#[test]
+fn directory_identity_refresh_rechecks_the_slot_and_requires_portal_admission() {
+    let s = Sandbox::new();
+    let mut executor = setup(&s);
+    let path = executor.config.local_root.join("file");
+    fs::create_dir(&path).unwrap();
+    let mut r = request(&executor, OperationAction::ConfirmBaseline);
+    r.local = executor
+        .filesystem
+        .observe(std::path::Path::new("file"))
+        .unwrap();
+    r.identity.local_identity = r.local.identity.clone();
+    let stored = InventorySnapshot {
+        identity: r.identity.clone(),
+        baseline: Baseline {
+            state: BaselineState::Synced,
+            local: Some(r.local.clone()),
+            remote: Some(r.remote.clone()),
+            confirmed_at: Some(now()),
+            projection: Some(crate::inventory::models::ProjectionKind::Native),
+        },
+        local_path: r.local.path.clone(),
+        pending_operations: vec![],
+        prior_conflict: None,
+        revision: 1,
+    };
+    fs::rename(&path, s.0.join("previous-directory")).unwrap();
+    fs::create_dir(&path).unwrap();
+    r.local = executor
+        .filesystem
+        .observe(std::path::Path::new("file"))
+        .unwrap();
+    assert_ne!(r.local.identity, stored.identity.local_identity);
+    assert!(executor.validate_replacement(&r, &stored).is_err());
+    executor.config.verified_portal_root = true;
+    executor.validate_replacement(&r, &stored).unwrap();
+    r.remote.name = Evidence::Known("different".into());
+    assert!(executor.validate_replacement(&r, &stored).is_err());
 }
 
 fn association_request(
