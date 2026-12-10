@@ -416,7 +416,28 @@ impl Orchestrator {
             registered_remote |= registers_remote_download;
             registered_local |= registers_local_upload;
             completed.push(step);
-            if expected_action != OperationAction::RegisterIdentity {
+            let identity_only_confirmation = expected_action == OperationAction::ConfirmBaseline
+                && file.environment.local_replacement == Evidence::Known(true)
+                && file.baseline.local.as_ref().is_some_and(|old| {
+                    old.path == file.local.path
+                        && old.name == file.local.name
+                        && old.parent == file.local.parent
+                        && old.kind == file.local.kind
+                        && old.size == file.local.size
+                        && old.checksum == file.local.checksum
+                })
+                && file
+                    .baseline
+                    .remote
+                    .as_ref()
+                    .is_some_and(|old| crate::conflicts::remote_matches(old, &file.remote));
+            if identity_only_confirmation {
+                // Confirmation changes Inventory, not either replica. Rebuild Context
+                // from the current captures without invalidating independent plans or
+                // probing every remote item after each refreshed Portal identity.
+                self.invalidate_transient(&resources);
+                self.local_refresh.notify_one();
+            } else if expected_action != OperationAction::RegisterIdentity {
                 self.invalidate_transient(&resources);
                 let epoch = self
                     .capture_epoch

@@ -3,13 +3,14 @@ use super::analyzer::tests::fixture;
 use super::*;
 use crate::{
     inventory::models::InventoryWriteResult,
-    models::{Checksum, ProviderId, SyncRootId},
+    models::{Checksum, ProviderId, RemoteId, SyncRootId},
 };
 use operations::{
     models::{AppliedEffect, OperationFailure, OperationResult},
     OperationFuture,
 };
 use std::sync::Mutex;
+use std::time::Duration;
 use tokio::sync::Notify;
 #[derive(Default)]
 pub(super) struct Calls {
@@ -60,8 +61,10 @@ impl Operator for MockOperator {
             }
             let mut remote = r.remote.clone();
             let mut local = r.local.clone();
-            if let Evidence::Known(version) = &mut remote.version {
-                *version += 1;
+            if r.operation.action != OperationAction::ConfirmBaseline {
+                if let Evidence::Known(version) = &mut remote.version {
+                    *version += 1;
+                }
             }
             if r.operation.action == OperationAction::Upload {
                 remote.state = crate::models::FileState::Present;
@@ -250,6 +253,42 @@ async fn executes_in_order_and_refreshes_verified_versions_and_revisions() {
     );
     assert_ne!(calls[0].execution_id, calls[1].execution_id);
     assert_eq!(worker.status.borrow().state, SynchronizationState::Idle);
+}
+
+#[tokio::test]
+async fn baseline_confirmation_does_not_advance_replica_epoch_or_refresh_remote() {
+    let (operator, calls) = mock(OperationResultStatus::Succeeded);
+    let (mut worker, _stop) = direct(operator);
+    let mut file = fixture();
+    file.environment.local_replacement = Evidence::Known(true);
+    file.environment.destination_local_parent = file.local.parent.clone();
+    file.environment.destination_remote_parent_id = Evidence::Known(RemoteId("parent-a".into()));
+    file.observations.local_epoch = Some(0);
+    file.observations.remote_epoch = Some(0);
+    let result = worker.process(file).await;
+    assert_eq!(result.decision, DecisionStatus::Ready);
+    assert_eq!(calls.requests.lock().unwrap().len(), 1);
+    assert_eq!(
+        calls.requests.lock().unwrap()[0].operation.action,
+        OperationAction::ConfirmBaseline
+    );
+    assert_eq!(
+        worker
+            .capture_epoch
+            .load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
+    assert!(worker.refresh_after.is_none());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(1), worker.remote_refresh.notified())
+            .await
+            .is_err()
+    );
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), worker.local_refresh.notified())
+            .await
+            .is_ok()
+    );
 }
 #[tokio::test]
 async fn blocked_decisions_do_not_execute_or_create_baselines() {
