@@ -54,7 +54,7 @@ fn account_health_list_visual_fixture() {
         let third = account("c", SyncHealth::NeedsAttention, None);
         let fourth = account(
             "d",
-            SyncHealth::InitialSync,
+            SyncHealth::Checking,
             Some(StorageUsageData {
                 used_bytes: 0,
                 total_bytes: Some(0),

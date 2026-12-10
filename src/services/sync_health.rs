@@ -8,11 +8,6 @@ pub(crate) enum SyncHealth {
     Checking,
     Pending,
     NeedsAttention,
-    #[allow(
-        dead_code,
-        reason = "The public Engine view has no historical first-sync evidence"
-    )]
-    InitialSync,
 }
 
 /// Interpret an account without treating routine work or verification as a problem.
@@ -72,7 +67,7 @@ pub(crate) fn global(view: &EngineView) -> SyncHealth {
             SyncHealth::NeedsAttention => return SyncHealth::NeedsAttention,
             SyncHealth::Pending => health = SyncHealth::Pending,
             SyncHealth::Checking if health == SyncHealth::Healthy => health = SyncHealth::Checking,
-            SyncHealth::Checking | SyncHealth::Healthy | SyncHealth::InitialSync => {}
+            SyncHealth::Checking | SyncHealth::Healthy => {}
         }
     }
     health
