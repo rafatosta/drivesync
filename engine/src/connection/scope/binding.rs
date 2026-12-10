@@ -16,7 +16,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum Identity {
     Btrfs {
         filesystem: [u8; 16],
@@ -24,12 +24,13 @@ enum Identity {
         inode: u64,
         birth_ns: u128,
     },
-    /// The portal's persistent document identifier anchors a FUSE inode across restarts.
-    /// FUSE does not provide birth time, so device/inode alone is not persisted as proof.
+    /// Durable authorization identity. `transient_inode` is used only for the
+    /// one-time native-to-portal migration and is never written to the marker.
     DocumentPortal {
         document: Vec<u8>,
         subpath: Vec<Vec<u8>>,
-        inode: u64,
+        #[serde(default, rename = "inode", skip_serializing)]
+        transient_inode: u64,
     },
     Native(LocalIdentity),
 }
@@ -72,7 +73,7 @@ fn identity(root: &File, runtime: &LocalIdentity, admitted_path: &Path) -> Engin
             return Ok(Identity::DocumentPortal {
                 document,
                 subpath,
-                inode: runtime.inode,
+                transient_inode: runtime.inode,
             });
         }
     }
@@ -142,6 +143,13 @@ pub(super) fn supports_missing_birth_time(root: &File, admitted_path: &Path) -> 
         && document_portal_path(admitted_path).is_some()
 }
 
+pub(super) fn is_document_portal_identity(root: &File, admitted_path: &Path) -> bool {
+    let mut stat = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    (unsafe { libc::fstatfs(root.as_raw_fd(), stat.as_mut_ptr()) }) == 0
+        && unsafe { stat.assume_init() }.f_type == libc::FUSE_SUPER_MAGIC
+        && document_portal_path(admitted_path).is_some()
+}
+
 fn changed() -> crate::EngineError {
     synchronization::error(SynchronizationErrorKind::LocalRootIdentityChanged)
 }
@@ -152,8 +160,15 @@ fn saved_identity_matches(saved: &Identity, current: &Identity) -> bool {
             (saved, current),
             (
                 Identity::Native(native),
-                Identity::DocumentPortal { inode, .. }
-            ) if native.inode == *inode
+                Identity::DocumentPortal { transient_inode, .. }
+            ) if native.inode == *transient_inode
+        )
+        || matches!(
+            (saved, current),
+            (
+                Identity::DocumentPortal { document: old_document, subpath: old_subpath, .. },
+                Identity::DocumentPortal { document, subpath, .. }
+            ) if old_document == document && old_subpath == subpath
         )
 }
 
@@ -332,14 +347,59 @@ mod tests {
         let portal = Identity::DocumentPortal {
             document: b"ab12".to_vec(),
             subpath: Vec::new(),
-            inode: 42,
+            transient_inode: 42,
         };
         assert!(saved_identity_matches(&native, &portal));
         let replacement = Identity::DocumentPortal {
             document: b"ab12".to_vec(),
             subpath: Vec::new(),
-            inode: 43,
+            transient_inode: 43,
         };
         assert!(!saved_identity_matches(&native, &replacement));
+    }
+
+    #[test]
+    fn portal_reference_survives_transient_inode_changes_but_not_reference_changes() {
+        let portal = Identity::DocumentPortal {
+            document: b"persistent-document".to_vec(),
+            subpath: vec![b"selected".to_vec(), b"folder".to_vec()],
+            transient_inode: 501,
+        };
+        let remounted = Identity::DocumentPortal {
+            document: b"persistent-document".to_vec(),
+            subpath: vec![b"selected".to_vec(), b"folder".to_vec()],
+            transient_inode: 9001,
+        };
+        // Reproduces the old exact-equality rejection at binding::verify.
+        assert_ne!(portal, remounted);
+        assert!(saved_identity_matches(&portal, &remounted));
+
+        let replaced_document = Identity::DocumentPortal {
+            document: b"different-document".to_vec(),
+            subpath: vec![b"selected".to_vec(), b"folder".to_vec()],
+            transient_inode: 9001,
+        };
+        let replaced_subpath = Identity::DocumentPortal {
+            document: b"persistent-document".to_vec(),
+            subpath: vec![b"selected".to_vec(), b"other".to_vec()],
+            transient_inode: 9001,
+        };
+        assert!(!saved_identity_matches(&portal, &replaced_document));
+        assert!(!saved_identity_matches(&portal, &replaced_subpath));
+
+        let serialized = serde_json::to_value(&portal).unwrap();
+        assert!(serialized["DocumentPortal"].get("inode").is_none());
+        assert!(serialized["DocumentPortal"]
+            .get("transient_inode")
+            .is_none());
+        let legacy = serde_json::json!({
+            "DocumentPortal": {
+                "document": [112, 101, 114, 115, 105, 115, 116, 101, 110, 116, 45, 100, 111, 99, 117, 109, 101, 110, 116],
+                "subpath": [[115, 101, 108, 101, 99, 116, 101, 100], [102, 111, 108, 100, 101, 114]],
+                "inode": 501
+            }
+        });
+        let decoded: Identity = serde_json::from_value(legacy).unwrap();
+        assert!(saved_identity_matches(&portal, &decoded));
     }
 }

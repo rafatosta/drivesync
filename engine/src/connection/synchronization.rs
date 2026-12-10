@@ -407,7 +407,11 @@ impl Engine {
                             })?;
                         // Persistent admission, not device numbering across boots, proves the root.
                         inventory
-                            .rebind_admitted_scope(&scope, &writer.identity)
+                            .rebind_admitted_scope(
+                                &scope,
+                                &writer.identity,
+                                writer.has_document_portal_identity(),
+                            )
                             .map_err(|_| {
                                 initialization_error(
                                     "Refresh admitted Inventory scope identity",

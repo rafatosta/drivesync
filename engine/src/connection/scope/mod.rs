@@ -24,6 +24,7 @@ pub(super) struct WriterLease {
     _provider: UnixListener,
     pub(super) identity: LocalIdentity,
 }
+
 fn unavailable() -> EngineError {
     synchronization::error(SynchronizationErrorKind::LocalRootUnavailable)
 }
@@ -128,6 +129,15 @@ impl WriterLease {
             has_inventory,
         )
     }
+
+    pub(super) fn has_document_portal_identity(&self) -> bool {
+        binding::is_document_portal_identity(
+            self._directories
+                .last()
+                .expect("lease keeps the root descriptor"),
+            &self.admitted_path,
+        )
+    }
 }
 fn directory_handle(path: &Path) -> EngineResult<File> {
     let mut parent = directory(Path::new("/"))?;
@@ -200,7 +210,14 @@ mod tests {
         .unwrap();
         writer.bind(&storage, &scope, phase == "resume").unwrap();
         inventory
-            .rebind_admitted_scope(&scope, &writer.identity)
+            .rebind_admitted_scope(
+                &scope,
+                &writer.identity,
+                binding::is_document_portal_identity(
+                    writer._directories.last().expect("writer retains root"),
+                    &root,
+                ),
+            )
             .unwrap();
         if phase == "prepare" {
             inventory

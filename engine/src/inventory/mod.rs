@@ -129,10 +129,11 @@ impl Inventory {
         &self,
         root: &crate::models::SyncRootId,
         identity: &crate::models::LocalIdentity,
+        portal_binding_verified: bool,
     ) -> Result<(), InventoryError> {
         self.database()
             .map_err(|_| InventoryError::Unavailable)?
-            .rebind_admitted_scope(root, identity)
+            .rebind_admitted_scope(root, identity, portal_binding_verified)
     }
 
     /// Holds an exclusive OS lease on this account database during effects/recovery.
@@ -475,13 +476,51 @@ mod access_tests {
             ..current.clone()
         };
         assert!(inventory
-            .rebind_admitted_scope(&root, &replacement)
+            .rebind_admitted_scope(&root, &replacement, false)
             .is_err());
         assert!(inventory.initial_scope(&root, &old, false).unwrap());
-        inventory.rebind_admitted_scope(&root, &current).unwrap();
+        inventory
+            .rebind_admitted_scope(&root, &current, false)
+            .unwrap();
         assert!(inventory.initial_scope(&root, &current, false).unwrap());
         assert!(!inventory.initial_scope(&other, &old, false).unwrap());
         assert!(inventory.initial_scope(&other, &current, false).is_err());
+    }
+
+    #[test]
+    fn verified_portal_binding_allows_transient_identity_refresh_without_touching_inventory() {
+        let (inventory, _, _) = observed_inventory();
+        let root = SyncRootId("portal-root".into());
+        let admitted = crate::models::LocalIdentity {
+            device_id: 164,
+            inode: 42,
+            mount_id: Some(9),
+            birth_ns: Some(700),
+        };
+        let remounted = crate::models::LocalIdentity {
+            device_id: 901,
+            inode: 8801,
+            mount_id: Some(44),
+            birth_ns: Some(9900),
+        };
+        assert!(inventory.initial_scope(&root, &admitted, true).unwrap());
+        assert!(inventory.initial_scope(&root, &remounted, false).is_err());
+        inventory
+            .rebind_admitted_scope(&root, &remounted, true)
+            .unwrap();
+        assert!(inventory.initial_scope(&root, &remounted, false).unwrap());
+        let connection = inventory.database().unwrap();
+        let (identity, complete): (String, bool) = connection
+            .connection
+            .query_row(
+                "SELECT root_identity, remote_pass_completed FROM inventory_scopes WHERE sync_root_id=?1",
+                [root.0.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        let saved: crate::models::LocalIdentity = serde_json::from_str(&identity).unwrap();
+        assert_eq!(saved, remounted);
+        assert!(complete);
     }
 
     #[test]
