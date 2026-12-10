@@ -49,9 +49,8 @@ pub(crate) enum ScanIssueKind {
     LimitReached,
 }
 #[derive(Debug, Clone)]
-/// One path whose capture could not be trusted.
+/// One bounded category of incomplete capture evidence.
 pub(crate) struct ScanIssue {
-    pub path: Path,
     pub kind: ScanIssueKind,
 }
 /// A scoped read result. Only Complete permits comparison for missing local paths.
@@ -378,13 +377,13 @@ impl Scanner {
             let directory = match self.directory(&parent) {
                 Ok(directory) => directory,
                 Err(_) => {
-                    issue(&mut result, parent, ScanIssueKind::Unreadable);
+                    issue(&mut result, ScanIssueKind::Unreadable);
                     continue;
                 }
             };
             let actual = directory.metadata().map_err(io_error)?;
             if (actual.dev(), actual.ino()) != identity {
-                issue(&mut result, parent, ScanIssueKind::Unstable);
+                issue(&mut result, ScanIssueKind::Unstable);
                 continue;
             }
             if actual.dev() != expected.dev()
@@ -401,7 +400,7 @@ impl Scanner {
             let listing = match std::fs::read_dir(descriptor(&directory)) {
                 Ok(listing) => listing,
                 Err(_) => {
-                    issue(&mut result, parent, ScanIssueKind::Unreadable);
+                    issue(&mut result, ScanIssueKind::Unreadable);
                     continue;
                 }
             };
@@ -413,7 +412,7 @@ impl Scanner {
                 let entry = match entry {
                     Ok(entry) => entry,
                     Err(_) => {
-                        issue(&mut result, parent.clone(), ScanIssueKind::Unreadable);
+                        issue(&mut result, ScanIssueKind::Unreadable);
                         continue;
                     }
                 };
@@ -423,7 +422,7 @@ impl Scanner {
                 }
                 let path = parent.join(&name);
                 if result.entries.len() >= self.max_items {
-                    issue(&mut result, path, ScanIssueKind::LimitReached);
+                    issue(&mut result, ScanIssueKind::LimitReached);
                     pending.clear();
                     break;
                 }
@@ -431,7 +430,7 @@ impl Scanner {
                 let meta = match std::fs::symlink_metadata(&anchored) {
                     Ok(meta) => meta,
                     Err(_) => {
-                        issue(&mut result, path, ScanIssueKind::Unreadable);
+                        issue(&mut result, ScanIssueKind::Unreadable);
                         continue;
                     }
                 };
@@ -451,13 +450,13 @@ impl Scanner {
                     hashes.insert(path.clone(), verified);
                 }
                 if let Some(problem) = problem {
-                    issue(&mut result, path.clone(), problem);
+                    issue(&mut result, problem);
                 }
                 result.entries.insert(path.clone(), entry);
                 self.count(|counts| counts.snapshot = result.entries.len() as u64);
                 if is_directory {
                     if depth >= MAX_DEPTH {
-                        issue(&mut result, path, ScanIssueKind::LimitReached);
+                        issue(&mut result, ScanIssueKind::LimitReached);
                     } else {
                         // Queue names and observed identities, not open directory descriptors.
                         // Wide trees therefore cannot exhaust the process descriptor limit.
@@ -468,7 +467,7 @@ impl Scanner {
             self.count(|counts| counts.directories += 1);
             let after = directory.metadata().map_err(io_error)?;
             if stamp(&before) != stamp(&after) {
-                issue(&mut result, parent, ScanIssueKind::Unstable);
+                issue(&mut result, ScanIssueKind::Unstable);
             }
         }
         self.check_root()?;
@@ -605,10 +604,10 @@ pub(crate) fn ignored(name: &std::ffi::OsStr) -> bool {
         || crate::projections::private_trash_name(name)
         || crate::projections::libreoffice_lock_name(name)
 }
-fn issue(result: &mut ScanResult, path: Path, kind: ScanIssueKind) {
+fn issue(result: &mut ScanResult, kind: ScanIssueKind) {
     result.coverage = ObservationCoverage::Partial;
     if result.issues.len() < 256 {
-        result.issues.push(ScanIssue { path, kind });
+        result.issues.push(ScanIssue { kind });
     }
 }
 fn local_identity(meta: &std::fs::Metadata) -> LocalIdentity {

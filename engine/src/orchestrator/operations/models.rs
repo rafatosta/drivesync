@@ -89,8 +89,6 @@ pub(crate) enum OperatorErrorKind {
     PermissionDenied,
     Unavailable,
     PreconditionFailed,
-    Cancelled,
-    Internal,
 }
 /// Technical failure preserves whether repeating a command is safe.
 #[derive(Debug, Clone)]
@@ -145,7 +143,6 @@ impl RecoveryAssessment {
 #[derive(Debug, Clone)]
 pub(crate) struct RecoveryResult {
     pub action: OperationAction,
-    pub operation_id: Id,
     pub item: crate::synchronization::SynchronizationItem,
     pub assessment: RecoveryAssessment,
     pub inventory_write: Option<InventoryWriteResult>,

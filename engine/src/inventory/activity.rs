@@ -228,12 +228,9 @@ struct Channel {
 pub(crate) struct ActivitySnapshot {
     pub(crate) session: u64,
     pub(crate) revision: u64,
-    pub(crate) closed: bool,
     pub(crate) current: Vec<Activity>,
     pub(crate) recent: Vec<Activity>,
     pub(crate) lookups: LookupSummary,
-    pub(crate) omitted: u64,
-    pub(crate) overwritten: u64,
 }
 
 #[derive(Clone)]
@@ -264,7 +261,6 @@ impl ActivityInbox {
         Some(ActivitySnapshot {
             session: self.0.label,
             revision,
-            closed: latest.closed,
             current: latest.active.clone(),
             recent: latest
                 .updates
@@ -273,8 +269,6 @@ impl ActivityInbox {
                 .filter(|record| !matches!(record.state, State::Running | State::WaitingForMutex))
                 .collect(),
             lookups: latest.lookups,
-            omitted: latest.omitted,
-            overwritten: latest.overwritten,
         })
     }
 

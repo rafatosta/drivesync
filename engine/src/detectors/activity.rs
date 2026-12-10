@@ -332,8 +332,6 @@ pub(crate) struct Snapshot {
     pub(crate) current: Vec<Activity>,
     pub(crate) recent: Vec<Activity>,
     pub(crate) scans: [Option<SynchronizationScan>; 2],
-    pub(crate) generations: [Option<ActivityId>; 2],
-    pub(crate) overwritten: u64,
     pub(crate) omitted: u64,
 }
 
@@ -361,8 +359,6 @@ impl ActivityInbox {
                 .map(|entry| entry.activity.clone())
                 .collect(),
             recent: latest.recent.snapshot(),
-            generations: std::array::from_fn(|index| latest.sources[index].generation),
-            overwritten: latest.overwritten,
             scans: std::array::from_fn(|index| latest.sources[index].scan.clone()),
             omitted: latest.omitted,
         })

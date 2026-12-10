@@ -95,7 +95,6 @@ pub(super) fn op_progress(phase: o::Phase, progress: Option<o::Progress>) -> Pro
         }) => vec![quantity(
             match unit {
                 o::Unit::Requests => Unit::Requests,
-                o::Unit::Pages => Unit::Pages,
                 o::Unit::Items => Unit::Items,
                 o::Unit::Ancestors => Unit::Ancestors,
                 o::Unit::RecoveryRecords => Unit::RecoveryRecords,

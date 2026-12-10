@@ -1,8 +1,7 @@
 //! Account/root-scoped aggregates for synchronous analysis.
 
 use super::{
-    analyze, AttributeName, ChangeStatus, Decision, DecisionStatus, ExecutionStatus,
-    ValidationCheckStatus,
+    analyze, AttributeName, ChangeStatus, Decision, DecisionStatus, ValidationCheckStatus,
 };
 use crate::{
     activity::{
@@ -272,10 +271,7 @@ pub(crate) struct Completion {
     pub(crate) analysis: Arc<Analysis>,
     pub(crate) at: Instant,
     pub(crate) status: DecisionStatus,
-    pub(crate) execution: ExecutionStatus,
-    pub(crate) reason: Option<Reason>,
     pub(crate) completed_count: u64,
-    pub(crate) duration: Duration,
 }
 
 impl Completion {
@@ -574,10 +570,7 @@ impl Guard<'_> {
             analysis,
             at: Instant::now(),
             status: decision.status,
-            execution: decision.execution.status,
-            reason,
             completed_count: snapshot.totals.completed,
-            duration,
         };
         snapshot.last = Some(completion.clone());
         self.inbox.update(&mut latest, false);
