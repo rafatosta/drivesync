@@ -6,6 +6,73 @@ fn kind(observation: &Observation) -> ObservationKind {
         _ => unreachable!(),
     }
 }
+
+#[test]
+fn completed_scan_counts_remain_available_after_traversal_children_retire() {
+    use crate::detectors::activity as telemetry;
+    let s = Sandbox::new();
+    std::fs::write(s.0.join("file"), b"content").unwrap();
+    let mut observer = LocalObserver::new(
+        Scanner::open(
+            s.0.clone(),
+            SyncRootId("scope".into()),
+            &crate::ProviderId("google".into()),
+        )
+        .unwrap(),
+    );
+    let channel = telemetry::ActivityChannel::with_diagnostics(
+        telemetry::Scope {
+            account: crate::AccountId("account".into()),
+            root: SyncRootId("scope".into()),
+        },
+        false,
+    );
+    let session = channel.open(telemetry::Source::Local);
+    let root = session.publisher().begin(
+        telemetry::Origin::Local,
+        None,
+        telemetry::Phase::Prepare,
+        telemetry::State::Running,
+        telemetry::Details::default(),
+    );
+    let observing = root.child(
+        telemetry::Phase::Observe,
+        telemetry::State::Running,
+        telemetry::Details::default(),
+    );
+    observer
+        .poll(&CancellationToken::new(), Some(&observing))
+        .unwrap();
+    let progress = observer.progress();
+    observing.finish(telemetry::State::Complete);
+    root.transition(telemetry::State::Running, || progress);
+    let _idle = root.child(
+        telemetry::Phase::Idle,
+        telemetry::State::Waiting(telemetry::Wait::Refresh),
+        telemetry::Details::default(),
+    );
+    let snapshot = channel.inbox().snapshot();
+    assert!(snapshot
+        .current
+        .iter()
+        .all(|a| a.phase != telemetry::Phase::Traverse));
+    let retained = snapshot
+        .current
+        .iter()
+        .find(|a| a.id == root.reference().unwrap().id)
+        .unwrap();
+    assert_eq!(
+        retained
+            .details
+            .progress
+            .iter()
+            .flatten()
+            .find(|p| p.unit == telemetry::Unit::EntriesVisited)
+            .unwrap()
+            .completed,
+        1
+    );
+}
 #[test]
 fn initial_snapshot_and_continuous_edits_removals_and_renames_are_facts_only() {
     let s = Sandbox::new();

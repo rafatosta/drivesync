@@ -31,6 +31,11 @@ impl LocalObserver {
         self.scanner.event_fd()
     }
 
+    /// Completed traversal counters outlive the short-lived traversal child activity.
+    pub(crate) fn progress(&self) -> crate::detectors::activity::Details {
+        activity::counts(self.scanner.traversal())
+    }
+
     /// Full latest read, including unchanged entries; coverage is supplied by poll.
     pub(crate) fn snapshot(&self, activity: &ActivityGuard) -> Vec<LocalObservation> {
         let mut batch = Batch::new(Some(activity), Step::Materialize, self.latest.len());

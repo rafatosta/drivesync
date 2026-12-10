@@ -125,6 +125,10 @@ impl Scanner {
         self.progress = progress;
     }
 
+    pub(super) fn traversal(&self) -> activity::Traversal {
+        self.traversal.get()
+    }
+
     fn emit(&self, event: activity::Event<'_>) {
         if let Some(report) = &self.progress {
             report(event);

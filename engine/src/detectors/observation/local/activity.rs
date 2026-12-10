@@ -114,7 +114,7 @@ fn bytes(path: &std::path::Path, completed: u64, total: u64) -> Details {
     }
 }
 
-fn counts(metrics: Traversal) -> Details {
+pub(super) fn counts(metrics: Traversal) -> Details {
     let count = |unit, completed| {
         Some(Progress {
             unit,
