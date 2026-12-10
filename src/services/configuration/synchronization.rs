@@ -55,7 +55,7 @@ pub(super) async fn apply_synchronization(engine: &Engine, config: &Configuratio
                 native.as_deref(),
             );
             if native.is_none() {
-                retry_restoration(engine.clone(), config.account_id.clone());
+                retry_native_publication(config.account_id.clone());
             }
         } else {
             retry_restoration(engine.clone(), config.account_id.clone());
@@ -95,6 +95,30 @@ fn retry_restoration(engine: Engine, account_id: drivesync_engine::AccountId) {
                     }
                 }
             } else {
+                break;
+            }
+        }
+    });
+}
+
+/// Retries only host-path metadata publication; an operational Engine session
+/// must not be reconfigured because the desktop namespace is temporarily hidden.
+fn retry_native_publication(account_id: drivesync_engine::AccountId) {
+    adw::gtk::glib::spawn_future_local(async move {
+        loop {
+            adw::gtk::glib::timeout_future(std::time::Duration::from_secs(15)).await;
+            let config = match load(&account_id).await {
+                Ok(Some(config)) => config,
+                Ok(None) => break,
+                Err(error) if error.matches(gio::IOErrorEnum::InvalidData) => break,
+                Err(_) => continue,
+            };
+            let native = crate::services::local_folder::native_path(&config.local_uri);
+            crate::services::desktop_integration::configured_root(
+                &account_id,
+                native.as_deref(),
+            );
+            if native.is_some() {
                 break;
             }
         }
