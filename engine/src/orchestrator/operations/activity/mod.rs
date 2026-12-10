@@ -32,11 +32,8 @@ const UPDATE_LIMIT: usize = 256;
 pub(crate) struct ActivitySnapshot {
     pub(crate) session: u64,
     pub(crate) revision: u64,
-    pub(crate) closed: bool,
     pub(crate) current: Vec<Activity>,
     pub(crate) recent: Vec<Activity>,
-    pub(crate) omitted: u64,
-    pub(crate) overwritten: u64,
 }
 
 struct Latest {
@@ -263,11 +260,8 @@ impl ActivityInbox {
             Some(ActivitySnapshot {
                 session: channel.label,
                 revision: latest.revision,
-                closed: latest.closed,
                 current: latest.active.clone(),
                 recent: latest.recent.snapshot(),
-                omitted: latest.activities_omitted,
-                overwritten: latest.results_overwritten,
             })
         })
     }

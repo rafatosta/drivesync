@@ -321,7 +321,6 @@ impl PersistingOperator {
                 }
                 results.push(RecoveryResult {
                     action: pending.action,
-                    operation_id: pending.id,
                     item,
                     assessment: if changed {
                         assessment

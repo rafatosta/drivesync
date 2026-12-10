@@ -172,7 +172,6 @@ pub(crate) enum Algorithm {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Unit {
     Requests,
-    Pages,
     Items,
     Ancestors,
     RecoveryRecords,

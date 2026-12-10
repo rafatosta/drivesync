@@ -81,17 +81,6 @@ impl Detectors {
         .await
         .map_err(|_| ContextError::InventoryUnavailable)?
     }
-    pub(crate) fn audit(
-        &self,
-        epoch: u64,
-        expected: &crate::models::LocalIdentity,
-    ) -> Result<crate::synchronization::SynchronizationAudit, ContextError> {
-        self.audit_with_preferences(
-            epoch,
-            expected,
-            crate::SynchronizationPreferences::default(),
-        )
-    }
     pub(crate) fn audit_with_preferences(
         &self,
         epoch: u64,

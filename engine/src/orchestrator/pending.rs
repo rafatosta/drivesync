@@ -129,10 +129,6 @@ struct Failure {
 #[derive(Default)]
 pub(super) struct Retries(BTreeMap<SynchronizationItem, Failure>);
 impl Retries {
-    pub(super) fn contains(&self, item: &SynchronizationItem) -> bool {
-        self.0.contains_key(&key(item))
-    }
-
     pub(super) fn ready(&mut self, item: &SynchronizationItem, input: &File, now: Instant) -> bool {
         let k = key(item);
         let Some(previous) = self.0.get(&k) else {
