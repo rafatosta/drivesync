@@ -273,6 +273,13 @@ fn portal_remount_tree_refresh_requires_verified_admission_and_preserves_invento
                 .filter(|file| file.identity.item_id.is_some())
                 .collect();
             assert_eq!(associated.len(), 4);
+            if verified {
+                assert_eq!(
+                    files.len(),
+                    4,
+                    "each revalidated slot has exactly one candidate"
+                );
+            }
             for file in associated {
                 if verified {
                     assert_eq!(file.local.state, FileState::Present);

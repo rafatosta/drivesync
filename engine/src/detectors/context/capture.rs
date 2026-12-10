@@ -322,6 +322,49 @@ impl Context {
             files.push(file);
         }
         revisiting.finish();
+        if self.config.verified_portal_root {
+            // A revalidated bound slot already represents this exact local incarnation.
+            // Its provisional local-only lookup is not a second conflicting item.
+            let revalidated: BTreeMap<_, _> = files
+                .iter()
+                .filter(|file| {
+                    file.identity.item_id.is_some()
+                        && file.inventory_lookup == InventoryLookupStatus::Found
+                        && file.environment.local_replacement == Evidence::Known(true)
+                        && file.local.state == FileState::Present
+                        && file
+                            .local
+                            .path
+                            .as_ref()
+                            .is_some_and(|path| view.owners.get(path) == Some(&1))
+                })
+                .filter_map(|file| {
+                    file.local
+                        .path
+                        .clone()
+                        .map(|path| (path, file.local.identity.clone()))
+                })
+                .collect();
+            files.retain(|file| {
+                if file.identity.item_id.is_some()
+                    || file.identity.remote_id.is_some()
+                    || file.inventory_lookup != InventoryLookupStatus::Ambiguous
+                {
+                    return true;
+                }
+                // Before both captures complete, the persisted records remain the
+                // authoritative deferred candidates; a remount is not yet a conflict.
+                if !view.local_complete || !view.remote_complete {
+                    return false;
+                }
+                !file
+                    .local
+                    .path
+                    .as_ref()
+                    .and_then(|path| revalidated.get(path))
+                    .is_some_and(|identity| identity == &file.local.identity)
+            });
+        }
         // A newly relocated parent's durable path must be confirmed before its descendants.
         // Otherwise a child's unmet parent precondition can repeatedly invalidate the whole batch.
         files.sort_by_key(|file| {
