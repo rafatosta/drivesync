@@ -94,6 +94,7 @@ def main():
                                        "org.freedesktop.DBus.Properties.Get", "com.rtosta.DriveSync.Desktop1", "Snapshot")})
             time.sleep(max(0, 1 - (time.monotonic() - start)))
         write({"kind": "session", "blame": command(["systemd-analyze", "--user", "blame"]),
+               "indicator": command(["gnome-extensions", "info", "drivesync@drivesync-org.github.io"]),
                "journal": command(["journalctl", "--user", "-b", "--no-pager", "-o", "short-monotonic",
                                    "_COMM=gnome-shell", "+", "_COMM=drivesync", "+", "_COMM=xdg-document-po"])})
 
