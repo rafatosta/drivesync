@@ -2,6 +2,20 @@
 use std::sync::OnceLock;
 use std::time::Instant;
 
+pub(crate) fn enabled() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::env::var_os("DRIVESYNC_MEASURE_SYNC").is_some_and(|value| value == "1")
+    })
+}
+
+/// Opt-in bounded diagnostic fields; callers must not include paths or credentials.
+pub(crate) fn event(phase: &'static str, detail: impl std::fmt::Debug) {
+    if enabled() {
+        eprintln!("drivesync-event {phase} {detail:?}");
+    }
+}
+
 pub(crate) struct Sample {
     phase: &'static str,
     start: Option<Instant>,
@@ -9,13 +23,9 @@ pub(crate) struct Sample {
 
 impl Sample {
     pub(crate) fn begin(phase: &'static str) -> Self {
-        static ENABLED: OnceLock<bool> = OnceLock::new();
-        let enabled = *ENABLED.get_or_init(|| {
-            std::env::var_os("DRIVESYNC_MEASURE_SYNC").is_some_and(|value| value == "1")
-        });
         Self {
             phase,
-            start: enabled.then(Instant::now),
+            start: enabled().then(Instant::now),
         }
     }
 }

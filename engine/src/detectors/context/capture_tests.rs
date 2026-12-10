@@ -182,6 +182,64 @@ fn seed(context: &Context, local: LocalObservation, remote: RemoteObservation) {
         );
     }
 }
+
+#[test]
+fn portal_remount_tree_identity_loss_reproduces_unknown_associated_directories() {
+    let (context, _directory) = context();
+    let locals = vec![
+        local("folder", 1, true),
+        local("folder/nested", 2, true),
+        local("folder/nested/file", 3, false),
+    ];
+    let remotes = vec![
+        remote("folder-id", "folder", "drive-root", true),
+        remote("nested-id", "nested", "folder-id", true),
+        remote("file-id", "file", "nested-id", false),
+    ];
+    for (local, remote) in locals.iter().cloned().zip(remotes.iter().cloned()) {
+        seed(&context, local, remote);
+    }
+    context
+        .build_capture(round(
+            &context,
+            1,
+            ObservationCoverage::Complete,
+            CaptureEntries::Remote(remotes),
+        ))
+        .unwrap();
+    let remounted = locals
+        .into_iter()
+        .map(|mut entry| {
+            if let Evidence::Known(identity) = &mut entry.identity {
+                identity.device_id = 200;
+                identity.inode += 1000;
+                identity.mount_id = Some(300);
+            }
+            entry
+        })
+        .collect();
+    let files = context
+        .build_capture(round(
+            &context,
+            1,
+            ObservationCoverage::Complete,
+            CaptureEntries::Local(remounted),
+        ))
+        .unwrap();
+    let directories: Vec<_> = files
+        .iter()
+        .filter(|file| {
+            file.identity.item_id.is_some()
+                && file.baseline.local.as_ref().is_some_and(|old| {
+                    old.kind == Evidence::Known(crate::models::FileKind::Directory)
+                })
+        })
+        .collect();
+    assert_eq!(directories.len(), 2);
+    for file in directories {
+        assert_eq!(file.local.state, FileState::Unknown);
+    }
+}
 #[test]
 fn empty_captures_resolve_unilateral_destinations_without_assigning_identity() {
     let (context, directory) = context();

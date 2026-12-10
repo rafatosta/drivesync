@@ -192,6 +192,15 @@ impl Scanner {
                 .map(|scan| scan.coverage)
                 .map_err(|error| *error),
         ));
+        crate::performance::event(
+            "local_scan",
+            (
+                self.traversal.get(),
+                result
+                    .as_ref()
+                    .map(|scan| (scan.coverage, scan.entries.len(), scan.issues.len())),
+            ),
+        );
         result
     }
 

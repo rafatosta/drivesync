@@ -89,6 +89,19 @@ impl Context {
         capture: ScopeCapture,
         trace: Trace<'_>,
     ) -> Result<Vec<File>, ContextError> {
+        let _timing = crate::performance::Sample::begin("context_capture");
+        crate::performance::event(
+            "capture",
+            (
+                capture.generation,
+                capture.collect_epoch,
+                capture.coverage,
+                match &capture.entries {
+                    CaptureEntries::Local(entries) => ("local", entries.len()),
+                    CaptureEntries::Remote(entries) => ("remote", entries.len()),
+                },
+            ),
+        );
         let _round = trace
             .wait(Resource::Context, || self.rounds.lock())
             .map_err(|_| ContextError::InvalidCapture)?;

@@ -1,9 +1,28 @@
-//! Explicit Devel-only installed-package observation. Normal launches have no diagnostic side effects.
+//! Opt-in timing diagnostics and Devel-only installed-package observation.
+//! Normal launches have no diagnostic side effects.
 use super::Context;
 use adw::{
     gtk::{self, glib},
     prelude::*,
 };
+
+/// Records main-context stalls only during an explicitly instrumented production run.
+pub(super) fn measure_main_context() {
+    if !std::env::var_os("DRIVESYNC_MEASURE_SYNC").is_some_and(|value| value == "1") {
+        return;
+    }
+    let period = std::time::Duration::from_millis(100);
+    let mut previous = std::time::Instant::now();
+    glib::timeout_add_local(period, move || {
+        let now = std::time::Instant::now();
+        let elapsed = now.duration_since(previous);
+        if elapsed > period * 2 {
+            eprintln!("drivesync-main-context-delay {}", elapsed.as_nanos());
+        }
+        previous = now;
+        glib::ControlFlow::Continue
+    });
+}
 fn labels(widget: &gtk::Widget, out: &mut Vec<serde_json::Value>) {
     if let Some(label) = widget.downcast_ref::<gtk::Label>() {
         out.push(serde_json::json!({"widget":widget.widget_name().to_string(),"text":label.text().to_string(),"visible":widget.is_mapped()}));

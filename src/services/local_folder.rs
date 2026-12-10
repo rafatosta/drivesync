@@ -7,6 +7,32 @@ use std::{
 };
 const HOST_PATH: &str = "xattr::document-portal.host-path";
 
+struct PortalTiming(&'static str, Option<std::time::Instant>);
+
+impl PortalTiming {
+    fn begin(phase: &'static str) -> Self {
+        Self(
+            phase,
+            std::env::var_os("DRIVESYNC_MEASURE_SYNC")
+                .is_some_and(|value| value == "1")
+                .then(std::time::Instant::now),
+        )
+    }
+}
+
+impl Drop for PortalTiming {
+    fn drop(&mut self) {
+        if let Some(start) = self.1 {
+            eprintln!(
+                "drivesync-portal {} {} main_context_owner={}",
+                self.0,
+                start.elapsed().as_nanos(),
+                glib::MainContext::default().is_owner()
+            );
+        }
+    }
+}
+
 fn is_portal(path: &Path) -> bool {
     path.starts_with(glib::user_runtime_dir().join("doc")) || path.starts_with("/run/flatpak/doc")
 }
@@ -105,6 +131,7 @@ fn decode_path(value: &str) -> Option<PathBuf> {
 /// Resolves the host namespace independently of presentation text and Engine access.
 /// Portal metadata is authoritative; unavailable metadata must never expose a mount path.
 pub(crate) fn native_path(uri: &str) -> Option<PathBuf> {
+    let _timing = PortalTiming::begin("native_path");
     let path = gio::File::for_uri(uri).path()?;
     resolve_native_path(&path, |ancestor| {
         gio::File::for_path(ancestor)
@@ -180,6 +207,7 @@ pub(crate) fn validated_native_path(path: &Path) -> Option<PathBuf> {
 
 /// Presentation only; this does not grant access or select a watcher root.
 pub(crate) fn display(uri: &str) -> String {
+    let _timing = PortalTiming::begin("display");
     let file = gio::File::for_uri(uri);
     let Some(path) = file.path() else {
         return uri.into();
@@ -209,6 +237,7 @@ pub(crate) fn display(uri: &str) -> String {
 /// Native host paths are matched only against document-portal entries explicitly
 /// granted to this application; the returned path is the portal mount path.
 pub(crate) async fn operational_path(file: &gio::File) -> Result<PathBuf, glib::Error> {
+    let _timing = PortalTiming::begin("operational_path");
     let path = file.path().ok_or_else(|| {
         glib::Error::new(
             gio::IOErrorEnum::InvalidArgument,

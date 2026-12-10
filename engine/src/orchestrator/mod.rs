@@ -1473,6 +1473,22 @@ impl Orchestrator {
             });
         }
         outcome.decision = decision.status;
+        if crate::performance::enabled() {
+            crate::performance::event(
+                "decision",
+                (
+                    decision.status,
+                    file.local.state,
+                    file.remote.state,
+                    decision
+                        .validation
+                        .checks
+                        .iter()
+                        .map(|check| (&check.code, check.status))
+                        .collect::<Vec<_>>(),
+                ),
+            );
+        }
         if file.environment.restore_deletion.is_none()
             && !self.config.preferences.propagate_deletions
             && preferences::preserves_deletion(&file)
@@ -1536,6 +1552,10 @@ impl Orchestrator {
             drop(coordination);
             if let Err(error) = result {
                 if error.code == OperatorErrorKind::ObservationInvalidated {
+                    crate::performance::event(
+                        "conflict_record_invalidated",
+                        (file.local.state, file.remote.state),
+                    );
                     // OCC rejected a metadata intent, not the known conflict.
                     // Derive a fresh record from current evidence without losing attention.
                     self.local_refresh.notify_one();

@@ -38,6 +38,7 @@ pub(crate) fn run() -> adw::gtk::glib::ExitCode {
     let app = adw::Application::builder().application_id(APP_ID).build();
     background::configure_application(&app);
     app.connect_startup(|app| {
+        super::diagnostics::measure_main_context();
         let navigation = adw::NavigationView::new();
         let toasts = adw::ToastOverlay::new();
         toasts.set_child(Some(&navigation));

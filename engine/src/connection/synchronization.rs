@@ -355,6 +355,7 @@ impl Engine {
                     let sources_enabled = true;
                     let views = inner.views.clone();
                     let mut session = tokio::task::spawn_blocking(move || {
+                        let _timing = crate::performance::Sample::begin("session_restore");
                         let account = accounts
                             .get(GetAccountRequest {
                                 account_id: request.account_id.clone(),
@@ -405,6 +406,10 @@ impl Engine {
                             .map_err(|error| {
                                 initialization_error("Verify persistent root binding", error)
                             })?;
+                        crate::performance::event(
+                            "persistent_root_admitted",
+                            writer.has_document_portal_identity(),
+                        );
                         // Persistent admission, not device numbering across boots, proves the root.
                         inventory
                             .rebind_admitted_scope(

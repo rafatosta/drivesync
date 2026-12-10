@@ -3,7 +3,7 @@
 use super::{ObservationCoverage, ScanError};
 use std::path::Path;
 
-#[derive(Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default)]
 pub(in crate::detectors::observation) struct Traversal {
     pub visited: u64,
     pub selected: u64,
