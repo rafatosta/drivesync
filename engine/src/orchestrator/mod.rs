@@ -1552,6 +1552,8 @@ impl Orchestrator {
             drop(coordination);
             if let Err(error) = result {
                 if error.code == OperatorErrorKind::ObservationInvalidated {
+                    self.retries
+                        .failed(&item, &file, true, std::time::Instant::now());
                     crate::performance::event(
                         "conflict_record_invalidated",
                         (file.local.state, file.remote.state),

@@ -2346,8 +2346,11 @@ async fn metadata_occ_invalidation_preserves_conflicts_but_real_store_failures_r
             algorithm: "sha256".into(),
             value: "independent-content".into(),
         });
-        let outcome = worker.process(file).await;
+        let outcome = worker.process(file.clone()).await;
         assert_eq!(outcome.decision, DecisionStatus::Conflict);
         assert_eq!(worker.pending.values().next().unwrap().issue.kind, expected);
+        if error == OperatorErrorKind::ObservationInvalidated {
+            assert_eq!(worker.process(file).await.decision, DecisionStatus::Defer);
+        }
     }
 }
