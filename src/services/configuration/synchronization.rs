@@ -173,6 +173,18 @@ pub(super) async fn apply_synchronization(engine: &Engine, config: &Configuratio
     }
 }
 
+fn recoverable_start_error(error: &drivesync_engine::EngineError) -> bool {
+    error.retryable
+        || matches!(
+            error.kind,
+            drivesync_engine::EngineErrorKind::Synchronization(
+                drivesync_engine::SynchronizationErrorKind::LocalRootUnavailable
+                    | drivesync_engine::SynchronizationErrorKind::InventoryUnavailable
+                    | drivesync_engine::SynchronizationErrorKind::RootInUse
+            )
+        )
+}
+
 fn retry_restoration(engine: Engine, account_id: drivesync_engine::AccountId) {
     RECOVERY_TASKS.with(|coordinator| {
         coordinator.spawn(
@@ -183,11 +195,12 @@ fn retry_restoration(engine: Engine, account_id: drivesync_engine::AccountId) {
                     account_id: account_id.clone(),
                     ticket,
                 };
-                loop {
+                for attempt in 0..12 {
                     if !task_coordinator.is_current(&account_id, ticket) {
                         break;
                     }
-                    adw::gtk::glib::timeout_future(std::time::Duration::from_secs(15)).await;
+                    let delay = std::time::Duration::from_secs((2_u64 << attempt).min(30));
+                    adw::gtk::glib::timeout_future(delay).await;
                     if !task_coordinator.is_current(&account_id, ticket) {
                         break;
                     }
@@ -197,22 +210,29 @@ fn retry_restoration(engine: Engine, account_id: drivesync_engine::AccountId) {
                         Err(error) if error.matches(gio::IOErrorEnum::InvalidData) => break,
                         Err(_) => continue,
                     };
-                    let Ok(uri) =
-                        crate::services::local_folder::operational_uri(&config.local_uri).await
-                    else {
-                        continue;
-                    };
+                    let uri =
+                        match crate::services::local_folder::operational_uri(&config.local_uri)
+                            .await
+                        {
+                            Ok(uri) => uri,
+                            Err(error) if error.matches(gio::IOErrorEnum::Failed) => continue,
+                            // Revoked grants and missing directories require user repair;
+                            // identity mismatches are rejected by Engine admission below.
+                            Err(_) => break,
+                        };
                     config.local_uri = uri;
                     let _ = super::write(&super::storage::file(&account_id), &config).await;
                     let Some(request) = request(&config) else {
                         break;
                     };
-                    if engine
+                    if let Err(error) = engine
                         .configure_synchronization_with_preferences(request, config.preferences)
                         .await
-                        .is_err()
                     {
-                        continue;
+                        if recoverable_start_error(&error) {
+                            continue;
+                        }
+                        break;
                     }
                     let native = crate::services::local_folder::native_path(&config.local_uri);
                     crate::services::desktop_integration::configured_root(
@@ -243,11 +263,12 @@ fn retry_native_publication(account_id: drivesync_engine::AccountId) {
                     account_id: account_id.clone(),
                     ticket,
                 };
-                loop {
+                for attempt in 0..12 {
                     if !task_coordinator.is_current(&account_id, ticket) {
                         break;
                     }
-                    adw::gtk::glib::timeout_future(std::time::Duration::from_secs(15)).await;
+                    let delay = std::time::Duration::from_secs((2_u64 << attempt).min(30));
+                    adw::gtk::glib::timeout_future(delay).await;
                     if !task_coordinator.is_current(&account_id, ticket) {
                         break;
                     }
@@ -323,8 +344,10 @@ mod recovery_tests {
             let coordinator = RecoveryCoordinator::default();
             let account = account("replace");
             let old_ran = Rc::new(Cell::new(false));
+            let old_cancelled = Rc::new(Cell::new(false));
             let new_ran = Rc::new(Cell::new(false));
             let old_task_ran = old_ran.clone();
+            let old_task_cancelled = old_cancelled.clone();
             let old_account = account.clone();
             let old_ticket =
                 coordinator.spawn(account.clone(), move |ticket, coordinator| async move {
@@ -334,8 +357,18 @@ mod recovery_tests {
                         ticket,
                     };
                     old_task_ran.set(true);
+                    struct OnDrop(Rc<Cell<bool>>);
+                    impl Drop for OnDrop {
+                        fn drop(&mut self) {
+                            self.0.set(true);
+                        }
+                    }
+                    let _cancelled = OnDrop(old_task_cancelled);
                     glib::timeout_future(std::time::Duration::from_secs(60)).await;
                 });
+            // Poll the old task until it is suspended in its GLib timeout.
+            context.block_on(glib::timeout_future(std::time::Duration::from_millis(2)));
+            assert!(old_ran.get());
             let new_task_ran = new_ran.clone();
             let new_account = account.clone();
             let new_ticket =
@@ -351,8 +384,8 @@ mod recovery_tests {
             assert!(coordinator.is_current(&account, new_ticket));
             drain(context);
             assert!(
-                !old_ran.get(),
-                "the replaced future must be cancelled before polling"
+                old_cancelled.get(),
+                "replacement aborts the suspended old future"
             );
             assert!(new_ran.get(), "the replacement must execute");
             assert!(!coordinator.is_current(&account, new_ticket));

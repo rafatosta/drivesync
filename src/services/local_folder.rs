@@ -21,6 +21,63 @@ fn flatpak_document_path(path: &Path, runtime: &Path) -> Option<PathBuf> {
         .ok()
         .map(|relative| mount.join(relative))
 }
+
+/// Distinguishes session startup, revocation, and a missing path under a live grant.
+/// An empty portal mount is treated as not-yet-ready because autostart may race the
+/// first portal enumeration after login.
+fn validate_portal_target(path: &Path) -> Result<(), glib::Error> {
+    validate_portal_target_at(path, Path::new("/run/flatpak/doc"))
+}
+
+fn validate_portal_target_at(path: &Path, mount: &Path) -> Result<(), glib::Error> {
+    match std::fs::metadata(path) {
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            Err(glib::Error::new(
+                gio::IOErrorEnum::PermissionDenied,
+                "The Document Portal authorization was denied or revoked",
+            ))
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let document_id = path
+                .strip_prefix(mount)
+                .ok()
+                .and_then(|p| p.components().next());
+            let Ok(entries) = std::fs::read_dir(mount) else {
+                return Err(glib::Error::new(
+                    gio::IOErrorEnum::Failed,
+                    "The Document Portal mount is temporarily unavailable",
+                ));
+            };
+            let visible: Vec<_> = entries.flatten().collect();
+            if visible.is_empty() {
+                return Err(glib::Error::new(
+                    gio::IOErrorEnum::Failed,
+                    "The Document Portal is still initializing for this session",
+                ));
+            }
+            let granted = document_id.is_some_and(|id| {
+                visible
+                    .iter()
+                    .any(|entry| entry.file_name() == id.as_os_str())
+            });
+            if !granted {
+                return Err(glib::Error::new(
+                    gio::IOErrorEnum::PermissionDenied,
+                    "The saved Document Portal authorization is no longer available",
+                ));
+            }
+            Err(glib::Error::new(
+                gio::IOErrorEnum::NotFound,
+                "The selected directory no longer exists inside its Document Portal grant",
+            ))
+        }
+        Err(_) => Err(glib::Error::new(
+            gio::IOErrorEnum::Failed,
+            "The Document Portal directory could not be checked",
+        )),
+    }
+}
 // GIO exposes xattr byte values using \xNN escaping, including literal backslashes.
 fn decode_path(value: &str) -> Option<PathBuf> {
     let mut bytes = Vec::new();
@@ -81,6 +138,31 @@ fn resolve_native_path(
     None
 }
 
+fn granted_portal_path(
+    path: &Path,
+    roots: &[PathBuf],
+    mut host_path: impl FnMut(&Path) -> Option<PathBuf>,
+    mut visible: impl FnMut(&Path) -> bool,
+) -> Option<PathBuf> {
+    for root in roots {
+        let Ok(entries) = std::fs::read_dir(root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let candidate = entry.path();
+            if let Some(host) = host_path(&candidate) {
+                if let Ok(relative) = path.strip_prefix(host) {
+                    let resolved = candidate.join(relative);
+                    if visible(&resolved) {
+                        return Some(resolved);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 pub(crate) fn validated_native_path(path: &Path) -> Option<PathBuf> {
     let value = path.to_str()?;
     (path.is_absolute()
@@ -134,49 +216,63 @@ pub(crate) async fn operational_path(file: &gio::File) -> Result<PathBuf, glib::
         )
     })?;
     if let Some(portal_path) = flatpak_document_path(&path, &glib::user_runtime_dir()) {
+        validate_portal_target(&portal_path)?;
         return Ok(portal_path);
     }
-    if std::fs::metadata(&path).is_ok() {
-        return Ok(path);
-    }
+    let direct_error = std::fs::metadata(&path).err();
     let mut roots = vec![
         glib::user_runtime_dir().join("doc"),
         PathBuf::from("/run/flatpak/doc"),
     ];
     roots.dedup();
-    for root in roots {
-        let Ok(entries) = std::fs::read_dir(root) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let candidate = entry.path();
-            let portal_file = gio::File::for_path(&candidate);
-            let host = portal_file
+    let mut portal_enumeration_ready = false;
+    let mut portal_has_documents = false;
+    if let Some(resolved) = granted_portal_path(
+        &path,
+        &roots,
+        |candidate| {
+            gio::File::for_path(candidate)
                 .query_info(
                     HOST_PATH,
                     gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS,
                     None::<&gio::Cancellable>,
                 )
                 .ok()
-                .and_then(|info| {
-                    info.attribute_string(HOST_PATH)
-                        .and_then(|s| decode_path(&s))
-                });
-            if let Some(host) = host {
-                if let Ok(relative) = path.strip_prefix(host) {
-                    let resolved = candidate.join(relative);
-                    if std::fs::metadata(&resolved).is_ok() {
-                        return Ok(flatpak_document_path(&resolved, &glib::user_runtime_dir())
-                            .unwrap_or(resolved));
-                    }
-                }
-            }
+                .and_then(|info| info.attribute_string(HOST_PATH))
+                .and_then(|value| decode_path(&value))
+        },
+        |candidate| std::fs::metadata(candidate).is_ok(),
+    ) {
+        return Ok(flatpak_document_path(&resolved, &glib::user_runtime_dir()).unwrap_or(resolved));
+    }
+    for root in &roots {
+        if let Ok(entries) = std::fs::read_dir(root) {
+            portal_enumeration_ready = true;
+            portal_has_documents |= entries.flatten().next().is_some();
         }
     }
-    Err(glib::Error::new(
-        gio::IOErrorEnum::PermissionDenied,
-        "The selected folder is not available through the document portal",
-    ))
+    // Prefer an existing portal grant for native saved paths. In production
+    // Flatpak this keeps the operational reference authorized by the portal,
+    // even when extra filesystem permissions happen to expose the host path.
+    if std::fs::metadata(&path).is_ok() {
+        return Ok(path);
+    }
+    if !portal_enumeration_ready || !portal_has_documents {
+        Err(glib::Error::new(
+            gio::IOErrorEnum::Failed,
+            "The Document Portal is temporarily unavailable or still initializing",
+        ))
+    } else if direct_error.is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound) {
+        Err(glib::Error::new(
+            gio::IOErrorEnum::NotFound,
+            "The selected directory no longer exists",
+        ))
+    } else {
+        Err(glib::Error::new(
+            gio::IOErrorEnum::PermissionDenied,
+            "The selected folder is not available through the Document Portal",
+        ))
+    }
 }
 
 /// Resolves a saved URI without converting a portal path back to a host path.
@@ -264,6 +360,64 @@ mod tests {
             flatpak_document_path(Path::new("/home/user/folder"), runtime),
             None
         );
+    }
+
+    #[test]
+    fn existing_portal_grant_precedes_direct_native_access_for_legacy_uri() {
+        let base = std::env::temp_dir().join(format!(
+            "drivesync-portal-resolution-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let root = base.join("doc");
+        let document = root.join("persistent-document");
+        std::fs::create_dir_all(&document).unwrap();
+        let legacy_native = Path::new("/home/user/Drive/child");
+        let resolved = granted_portal_path(
+            legacy_native,
+            &[root],
+            |candidate| (candidate == document).then(|| PathBuf::from("/home/user/Drive")),
+            |candidate| candidate == document.join("child"),
+        );
+        assert_eq!(resolved, Some(document.join("child")));
+        assert!(granted_portal_path(legacy_native, &[], |_| None, |_| true).is_none());
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn portal_resolution_distinguishes_startup_revocation_and_missing_subpath() {
+        let base = std::env::temp_dir().join(format!(
+            "drivesync-portal-state-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let empty_mount = base.join("empty");
+        std::fs::create_dir_all(&empty_mount).unwrap();
+        let absent = empty_mount.join("document/folder");
+        assert!(validate_portal_target_at(&absent, &empty_mount)
+            .unwrap_err()
+            .matches(gio::IOErrorEnum::Failed));
+
+        let active_mount = base.join("active");
+        std::fs::create_dir_all(active_mount.join("another-document")).unwrap();
+        let revoked = active_mount.join("revoked-document/folder");
+        assert!(validate_portal_target_at(&revoked, &active_mount)
+            .unwrap_err()
+            .matches(gio::IOErrorEnum::PermissionDenied));
+
+        let granted = active_mount.join("persistent-document");
+        std::fs::create_dir_all(&granted).unwrap();
+        let missing = granted.join("deleted-subfolder");
+        assert!(validate_portal_target_at(&missing, &active_mount)
+            .unwrap_err()
+            .matches(gio::IOErrorEnum::NotFound));
+        std::fs::remove_dir_all(base).unwrap();
     }
     #[test]
     fn host_path_decoding_preserves_bytes_and_rejects_invalid_paths() {
