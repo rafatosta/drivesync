@@ -67,6 +67,12 @@ pub(crate) fn exercise(
     state.select_provider(providers[0].clone());
     state.step = Step::Connection;
     view.render(&state);
+    if crate::application::APP_ID == "com.rtosta.DriveSync" {
+        assert!(!find(dialog.upcast_ref(), "setup-connect").is_visible());
+        assert!(crate::application::config().google_oauth_file.is_none());
+    }
+    assert!(find(dialog.upcast_ref(), "setup-create-credentials").is_visible());
+    assert!(find(dialog.upcast_ref(), "setup-import-credentials").is_visible());
     capture(dialog.upcast_ref(), "setup-connection");
     let header_position = header_positions(dialog.upcast_ref(), "connection");
     assert!(!find(dialog.upcast_ref(), "setup-continue").is_visible());
@@ -85,6 +91,8 @@ pub(crate) fn exercise(
             .as_str(),
         gettextrs::gettext("Cancel sign-in").as_str()
     );
+    assert!(!find(dialog.upcast_ref(), "setup-create-credentials").is_sensitive());
+    assert!(!find(dialog.upcast_ref(), "setup-import-credentials").is_sensitive());
     capture(dialog.upcast_ref(), "setup-connection-waiting");
     state.signing_in = false;
     state.busy = false;
@@ -876,4 +884,50 @@ fn header_positions(window: &gtk::Window, step: &str) -> (f32, f32) {
         artwork.compute_bounds(window).unwrap().y(),
         title.compute_bounds(window).unwrap().y(),
     )
+}
+
+#[test]
+#[ignore = "requires an isolated GTK display and production application profile"]
+fn personal_credentials_presentation() {
+    assert_eq!(crate::application::APP_ID, "com.rtosta.DriveSync");
+    assert!(crate::application::config().google_oauth_file.is_none());
+    adw::init().unwrap();
+    gtk::Settings::default()
+        .unwrap()
+        .set_gtk_enable_animations(false);
+    let window = adw::Window::new();
+    let providers = crate::services::setup::list_providers();
+    let view = SetupDialog::new(window.upcast_ref(), &providers);
+    window.set_content(Some(view.widget()));
+    window.present();
+    let mut state = SetupState::default();
+    state.select_provider(providers[0].clone());
+    state.step = Step::Connection;
+    view.render(&state);
+    let create = find(window.upcast_ref(), "setup-create-credentials")
+        .downcast::<gtk::Button>()
+        .unwrap();
+    let import = find(window.upcast_ref(), "setup-import-credentials")
+        .downcast::<gtk::Button>()
+        .unwrap();
+    assert!(create.is_visible() && import.is_visible());
+    assert!(!find(window.upcast_ref(), "setup-connect").is_visible());
+    let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let observed = events.clone();
+    view.on_event(std::rc::Rc::new(move |event| {
+        observed.borrow_mut().push(match event {
+            super::dialog::Event::CreateCredentials => "create",
+            super::dialog::Event::ImportCredentials => "import",
+            _ => "other",
+        });
+    }));
+    create.emit_clicked();
+    import.emit_clicked();
+    assert_eq!(*events.borrow(), ["create", "import"]);
+    state.busy = true;
+    state.signing_in = true;
+    view.render(&state);
+    assert!(!create.is_sensitive() && !import.is_sensitive());
+    assert!(find(window.upcast_ref(), "setup-connect").is_visible());
+    window.destroy();
 }

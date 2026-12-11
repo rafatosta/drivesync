@@ -123,7 +123,72 @@ impl Controller {
         }
         self.hold.borrow_mut().take();
     }
+    pub(super) fn create_credentials(self: &Rc<Self>) {
+        let owner = self.clone();
+        gtk::glib::spawn_future_local(async move {
+            if accounts::open_personal_credentials().await.is_err() {
+                owner.state.borrow_mut().feedback = gettext("Could not open the browser. Visit console.cloud.google.com/auth/overview/personal, create a Desktop client and enable Google Drive API. Download its JSON and import it here.");
+            } else {
+                owner.state.borrow_mut().feedback = gettext("Create credentials with the Google account you want to sync. Download the Desktop JSON before closing Google's dialog, then import it here. If the page is unavailable, open Google Auth Platform, create a Personal project and Desktop client, and enable Google Drive API.");
+            }
+            if !owner.state.borrow().closed {
+                owner.render();
+            }
+        });
+    }
+    pub(super) fn import_credentials(self: &Rc<Self>) {
+        let Some(window) = self.view.window() else {
+            return;
+        };
+        let picker = gtk::FileDialog::builder()
+            .title(gettext("Import personal Google credentials"))
+            .modal(true)
+            .build();
+        let filter = gtk::FileFilter::new();
+        filter.set_name(Some(&gettext("JSON credentials")));
+        filter.add_pattern("*.json");
+        let filters = gtk::gio::ListStore::new::<gtk::FileFilter>();
+        filters.append(&filter);
+        picker.set_filters(Some(&filters));
+        self.state.borrow_mut().busy = true;
+        let generation = self.state.borrow().generation;
+        self.render();
+        let owner = self.clone();
+        gtk::glib::spawn_future_local(async move {
+            let selected = picker.open_future(Some(&window)).await;
+            if owner.state.borrow().closed
+                || owner.state.borrow().closing
+                || owner.state.borrow().generation != generation
+            {
+                return;
+            }
+            owner.state.borrow_mut().busy = false;
+            match selected {
+                Ok(file) => match file.path() {
+                    Some(path) => {
+                        owner.connect_with_file(Some(path));
+                        return;
+                    }
+                    None => {
+                        owner.state.borrow_mut().feedback =
+                            gettext("Select a local Desktop OAuth JSON file.")
+                    }
+                },
+                Err(error)
+                    if error.matches(gtk::DialogError::Dismissed)
+                        || error.matches(gtk::DialogError::Cancelled) => {}
+                Err(_) => {
+                    owner.state.borrow_mut().feedback =
+                        gettext("The credentials file could not be opened. Try again.")
+                }
+            }
+            owner.render();
+        });
+    }
     pub(super) fn connect(self: &Rc<Self>) {
+        self.connect_with_file(None);
+    }
+    fn connect_with_file(self: &Rc<Self>, file: Option<std::path::PathBuf>) {
         let Some(engine) = self.engine() else {
             return;
         };
@@ -153,7 +218,11 @@ impl Controller {
             .as_ref()
             .map(|account| account.id.clone());
         gtk::glib::spawn_future_local(async move {
-            let result = match accounts::begin(&engine, account_id).await {
+            let begin = match file {
+                Some(path) => accounts::begin_personal(&engine, account_id, path).await,
+                None => accounts::begin(&engine, account_id).await,
+            };
+            let result = match begin {
                 Ok(begin) => {
                     let id = begin.connection_id;
                     let cancelled = {

@@ -9,6 +9,16 @@ pub(crate) async fn begin(
         .begin_google_sign_in(BeginGoogleSignInRequest { account_id })
         .await
 }
+/// Imports a user-selected desktop file and prepares its OAuth attempt.
+pub(crate) async fn begin_personal(
+    engine: &Engine,
+    account_id: Option<AccountId>,
+    path: std::path::PathBuf,
+) -> EngineResult<BeginGoogleSignInResult> {
+    engine
+        .begin_personal_google_sign_in(BeginGoogleSignInRequest { account_id }, path)
+        .await
+}
 /// Waits for authorization and secure account persistence.
 pub(crate) async fn finish(
     engine: &Engine,
@@ -39,6 +49,10 @@ pub(crate) async fn open_authorization_url(url: &str) -> Result<(), adw::gtk::gl
         None::<&adw::gtk::gio::AppLaunchContext>,
     )
     .await
+}
+/// Opens Google's personal provisioning page; consent and download remain manual.
+pub(crate) async fn open_personal_credentials() -> Result<(), adw::gtk::glib::Error> {
+    open_authorization_url("https://console.cloud.google.com/auth/overview/personal?clientType=desktop&apis=drive.googleapis.com&projectName=DriveSync&clientName=DriveSync&isAgent=false").await
 }
 /// Changes only the local display name and returns the authoritative saved record.
 pub(crate) async fn rename(

@@ -6,6 +6,9 @@ use gettextrs::gettext;
 pub(super) struct ConnectionView {
     window: adw::Window,
     connect: gtk::Button,
+    personal: gtk::Box,
+    create: gtk::Button,
+    import: gtk::Button,
     copy: gtk::Button,
     subtitle: gtk::Label,
     spinner: gtk::Spinner,
@@ -15,6 +18,36 @@ pub(super) struct ConnectionView {
 impl ConnectionView {
     pub(super) fn window(&self) -> &adw::Window {
         &self.window
+    }
+    pub(super) fn on_create(&self, callback: impl Fn() + 'static) {
+        self.create.connect_clicked(move |_| callback());
+    }
+    pub(super) fn on_import(&self, callback: impl Fn(std::path::PathBuf) + 'static) {
+        let parent = self.window.downgrade();
+        let callback = std::rc::Rc::new(callback);
+        self.import.connect_clicked(move |_| {
+            let Some(parent) = parent.upgrade() else {
+                return;
+            };
+            let picker = gtk::FileDialog::builder()
+                .title(gettext("Import personal Google credentials"))
+                .modal(true)
+                .build();
+            let filter = gtk::FileFilter::new();
+            filter.set_name(Some(&gettext("JSON credentials")));
+            filter.add_pattern("*.json");
+            let filters = gtk::gio::ListStore::new::<gtk::FileFilter>();
+            filters.append(&filter);
+            picker.set_filters(Some(&filters));
+            let callback = callback.clone();
+            gtk::glib::spawn_future_local(async move {
+                if let Ok(file) = picker.open_future(Some(&parent)).await {
+                    if let Some(path) = file.path() {
+                        callback(path);
+                    }
+                }
+            });
+        });
     }
     pub(super) fn on_connect(&self, callback: impl Fn() + 'static) {
         self.connect.connect_clicked(move |_| callback());
@@ -32,6 +65,7 @@ impl ConnectionView {
         ConnectionHandle {
             window: self.window.downgrade(),
             connect: self.connect.downgrade(),
+            personal: self.personal.downgrade(),
             copy: self.copy.downgrade(),
             subtitle: self.subtitle.downgrade(),
             spinner: self.spinner.downgrade(),
@@ -40,6 +74,7 @@ impl ConnectionView {
     }
     /// Changes presentation only; the controller owns authorization/cancellation.
     pub(super) fn set_waiting(&self, waiting: bool) {
+        self.personal.set_sensitive(!waiting);
         set_waiting(
             &self.connect,
             &self.subtitle,
@@ -56,6 +91,7 @@ impl ConnectionView {
 pub(super) struct ConnectionHandle {
     window: gtk::glib::WeakRef<adw::Window>,
     connect: gtk::glib::WeakRef<gtk::Button>,
+    personal: gtk::glib::WeakRef<gtk::Box>,
     copy: gtk::glib::WeakRef<gtk::Button>,
     subtitle: gtk::glib::WeakRef<gtk::Label>,
     spinner: gtk::glib::WeakRef<gtk::Spinner>,
@@ -63,6 +99,9 @@ pub(super) struct ConnectionHandle {
 }
 impl ConnectionHandle {
     pub(crate) fn set_waiting(&self, waiting: bool) {
+        if let Some(personal) = self.personal.upgrade() {
+            personal.set_sensitive(!waiting);
+        }
         if let (Some(connect), Some(subtitle), Some(spinner), Some(feedback)) = (
             self.connect.upgrade(),
             self.subtitle.upgrade(),
@@ -178,6 +217,15 @@ pub(super) fn build(parent: Option<&gtk::Window>) -> ConnectionView {
     connect.add_css_class("suggested-action");
     connect.add_css_class("pill");
     content.append(&connect);
+    let personal = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let instructions = gtk::Label::builder().label(gettext("Create credentials using the same Google account you want to sync. Each account needs its own personal credentials.\nAlready have credentials? Import your Desktop JSON."))
+        .wrap(true).justify(gtk::Justification::Center).build();
+    personal.append(&instructions);
+    let create = gtk::Button::with_label(&gettext("Create personal credentials"));
+    let import = gtk::Button::with_label(&gettext("Import credentials"));
+    personal.append(&create);
+    personal.append(&import);
+    content.append(&personal);
     let copy = gtk::Button::builder()
         .label(gettext("Copy Link"))
         .sensitive(false)
@@ -206,6 +254,9 @@ pub(super) fn build(parent: Option<&gtk::Window>) -> ConnectionView {
     let view = ConnectionView {
         window,
         connect,
+        personal,
+        create,
+        import,
         copy,
         subtitle,
         spinner,

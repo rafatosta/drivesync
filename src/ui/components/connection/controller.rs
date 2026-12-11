@@ -47,7 +47,22 @@ pub(super) fn bind(
     let presentation = view.handle();
     let weak_nav = nav.downgrade();
     let weak_toasts = toasts.downgrade();
-    view.on_connect(move || {
+    let creating = view.handle();
+    view.on_create(move || {
+        let presentation = creating.clone();
+        gtk::glib::spawn_future_local(async move {
+            let failed = accounts::open_personal_credentials().await.is_err();
+            presentation.show_feedback(&gettextrs::gettext(if failed {
+                "Could not open the browser. Visit console.cloud.google.com/auth/overview/personal, create a Desktop client and enable Google Drive API. Download its JSON and import it here."
+            } else {
+                "Download your personal Desktop OAuth JSON, then import it here to authorize the same Google account."
+            }));
+        });
+    });
+    let start = Rc::new(move |file: Option<std::path::PathBuf>| {
+        if state.closed.get() {
+            return;
+        }
         let Some(engine) = context.engine.borrow().clone() else {
             return;
         };
@@ -75,7 +90,11 @@ pub(super) fn bind(
         let context = context.clone();
         let account_id = account_id.clone();
         gtk::glib::spawn_future_local(async move {
-            let result = match accounts::begin(&engine, account_id).await {
+            let begin = match file {
+                Some(path) => accounts::begin_personal(&engine, account_id, path).await,
+                None => accounts::begin(&engine, account_id).await,
+            };
+            let result = match begin {
                 Ok(begin) => {
                     let id = begin.connection_id;
                     *state.id.borrow_mut() = Some(id.clone());
@@ -131,4 +150,7 @@ pub(super) fn bind(
             state.cancelled.set(false);
         });
     });
+    let connect = start.clone();
+    view.on_connect(move || connect(None));
+    view.on_import(move |path| start(Some(path)));
 }

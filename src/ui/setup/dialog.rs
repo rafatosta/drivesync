@@ -16,6 +16,8 @@ pub(super) enum Event {
     Finish,
     Nickname(String),
     Connect,
+    CreateCredentials,
+    ImportCredentials,
     Copy,
     ChooseLocal,
     ChooseRemote,
@@ -167,6 +169,12 @@ impl SetupDialog {
         self.connection.on_connect(move || cb(Event::Connect));
         let cb = callback.clone();
         self.connection.on_copy(move || cb(Event::Copy));
+        let cb = callback.clone();
+        self.connection
+            .on_create(move || cb(Event::CreateCredentials));
+        let cb = callback.clone();
+        self.connection
+            .on_import(move || cb(Event::ImportCredentials));
         let cb = callback.clone();
         self.folders.on_choose(move || cb(Event::ChooseLocal));
         let cb = callback.clone();

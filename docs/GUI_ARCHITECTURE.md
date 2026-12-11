@@ -17,6 +17,12 @@ Rust, GTK4, Libadwaita and GLib. Follow the GNOME Human Interface Guidelines, ac
 - Shared presentation adapters translate public contracts into visual models without implementing synchronization policy.
 - Keep reusable components independent of their consumers. Keep page-specific elements private to their owner and avoid speculative abstractions.
 
+## Google account authorization
+
+Production accounts use user-provided Desktop OAuth credentials created through Google Personal Mode. Shared bootstrap credentials are available only in the development application profile and are never included in release artifacts. The GUI opens the system browser and selects the JSON through the file portal; it does not interpret credentials or handle tokens. Import automatically starts authorization.
+
+The GUI presents only progress, safe errors and opaque authorization handles. Account identity and credential replacement remain in account management; the GUI does not infer identity from the JSON or inspect Google browser pages.
+
 ## Synchronization presentation
 
 Home represents all accounts; account pages represent the selected account. Functional synchronization health is distinct from ongoing activities. Idle workers do not establish convergence. Present confirmed results, pending problems and uncertainty according to public Engine evidence.

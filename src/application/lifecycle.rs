@@ -10,20 +10,24 @@ pub(crate) const APP_ID: &str = match option_env!("DRIVESYNC_APP_ID") {
     Some(id) => id,
     None => "com.rtosta.DriveSync.Devel",
 };
-pub(super) fn config() -> EngineConfig {
+pub(crate) fn config() -> EngineConfig {
     let bundled = PathBuf::from("/app/share/drivesync/oauth.json");
     let development = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("data/oauth/development.json");
-    let google_oauth_file = std::env::var_os("DRIVESYNC_GOOGLE_OAUTH_FILE")
-        .map(PathBuf::from)
-        .or_else(|| {
-            if bundled.is_file() {
-                Some(bundled)
-            } else if APP_ID.ends_with(".Devel") && development.is_file() {
-                Some(development)
-            } else {
-                None
-            }
-        });
+    let google_oauth_file = if APP_ID.ends_with(".Devel") {
+        std::env::var_os("DRIVESYNC_GOOGLE_OAUTH_FILE")
+            .map(PathBuf::from)
+            .or_else(|| {
+                if bundled.is_file() {
+                    Some(bundled)
+                } else if APP_ID.ends_with(".Devel") && development.is_file() {
+                    Some(development)
+                } else {
+                    None
+                }
+            })
+    } else {
+        None
+    };
     EngineConfig {
         data_directory: adw::gtk::glib::user_data_dir()
             .join("drivesync")

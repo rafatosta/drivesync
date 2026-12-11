@@ -208,6 +208,14 @@ impl Controller {
                 self.finish_setup();
                 return;
             }
+            Event::CreateCredentials => {
+                self.create_credentials();
+                return;
+            }
+            Event::ImportCredentials => {
+                self.import_credentials();
+                return;
+            }
             Event::Connect => {
                 self.connect();
                 return;

@@ -11,6 +11,10 @@ pub(in crate::ui::setup) struct ConnectionPage {
     connect_label: gtk::Label,
     sign_in_icon: gtk::Image,
     copy: gtk::Button,
+    create: gtk::Button,
+    import: gtk::Button,
+    instructions: gtk::Label,
+    local_credentials: bool,
     spinner: gtk::Spinner,
 }
 impl ConnectionPage {
@@ -55,18 +59,32 @@ impl ConnectionPage {
         shield.add_css_class("dim-label");
         security.append(&shield);
         security.append(&gtk::Label::builder()
-            .label(gettext("You will be redirected to Google to authorize access.\nDriveSync does not store your password."))
+            .label(gettext("You will be redirected to Google to authorize access.\nDriveSync does not have access to your Google password. Credentials and tokens are stored on your device."))
             .wrap(true).xalign(0.0).max_width_chars(48).css_classes(["caption"]).build());
         root.append(&identity);
         root.append(&spinner);
         let actions = gtk::Box::new(gtk::Orientation::Vertical, 6);
         actions.set_margin_top(12);
         actions.set_margin_bottom(12);
+        let create = gtk::Button::with_label(&gettext("Create personal credentials"));
+        create.set_widget_name("setup-create-credentials");
+        let import = gtk::Button::with_label(&gettext("Import credentials"));
+        import.set_widget_name("setup-import-credentials");
+        import.add_css_class("suggested-action");
+        let instructions = gtk::Label::builder().label(gettext("Create credentials using the same Google account you want to sync. Each account needs its own personal credentials.\nAlready have credentials? Import your Desktop JSON."))
+            .wrap(true).justify(gtk::Justification::Center).max_width_chars(52).build();
+        actions.append(&instructions);
+        actions.append(&create);
+        actions.append(&import);
         actions.append(&connect);
         actions.append(&copy);
         root.append(&actions);
         root.append(&security);
         Self {
+            create,
+            import,
+            instructions,
+            local_credentials: crate::application::config().google_oauth_file.is_some(),
             root,
             icon,
             provider,
@@ -102,7 +120,15 @@ impl ConnectionPage {
         }
         self.identity.set_label(identity.unwrap_or(""));
         self.identity.set_visible(identity.is_some());
-        self.connect.set_visible(identity.is_none() || reauthorize);
+        let needs_authorization = identity.is_none() || reauthorize;
+        self.create.set_visible(needs_authorization);
+        self.import.set_visible(needs_authorization);
+        self.instructions.set_visible(needs_authorization);
+        self.create.set_sensitive(!busy);
+        self.import.set_sensitive(!busy);
+        self.connect.set_visible(
+            needs_authorization && (self.local_credentials || reauthorize || signing_in),
+        );
         self.connect.set_sensitive(!busy || signing_in);
         let label = if signing_in {
             gettext("Cancel sign-in")
@@ -120,6 +146,12 @@ impl ConnectionPage {
         self.copy.set_sensitive(has_url);
         self.spinner.set_spinning(busy);
         self.spinner.set_visible(busy);
+    }
+    pub(crate) fn on_create(&self, callback: impl Fn() + 'static) {
+        self.create.connect_clicked(move |_| callback());
+    }
+    pub(crate) fn on_import(&self, callback: impl Fn() + 'static) {
+        self.import.connect_clicked(move |_| callback());
     }
     pub(crate) fn on_connect(&self, callback: impl Fn() + 'static) {
         self.connect.connect_clicked(move |_| callback());

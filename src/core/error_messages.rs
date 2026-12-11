@@ -3,15 +3,20 @@ use drivesync_engine::{AccountsError, EngineError, EngineErrorKind};
 pub(crate) fn engine_error(error: &EngineError) -> String {
     gettextrs::gettext(match error.kind {
         EngineErrorKind::AuthorizationUnavailable | EngineErrorKind::InvalidConfiguration => {
-            "Google sign-in is not configured for this installation."
+            "Create personal Google credentials or import your Desktop OAuth JSON to continue."
         }
+        EngineErrorKind::InvalidOAuthCredentials => "Select a valid Google Desktop OAuth JSON containing a client ID and client secret.",
+        EngineErrorKind::OAuthAccountMismatch => "These personal credentials belong to another Google account. Create credentials with the account you want to add, import another JSON, or choose the correct account.",
         EngineErrorKind::Cancelled => "Sign-in was cancelled.",
         EngineErrorKind::TimedOut => "Sign-in expired. Please try again.",
         EngineErrorKind::AuthorizationDenied => {
-            "Google authorization was not completed. Please try again."
+            "Google authorization was not completed. Use the account that created these personal credentials, or import another JSON."
         }
         EngineErrorKind::ProviderUnavailable => {
             "Google could not be reached. Check your connection and try again."
+        }
+        EngineErrorKind::Accounts(AccountsError::AuthorizationFailed | AccountsError::CredentialMissing) => {
+            "Import personal Google credentials and authorize this account again. Your files and synchronization settings have been kept."
         }
         EngineErrorKind::Accounts(AccountsError::AccountInUse) => {
             "Finish or cancel the pending sign-in before disconnecting."

@@ -2641,3 +2641,68 @@ msgstr[1] "Os arquivos removidos do Google Drive também serão movidos para a l
 
 msgid "Keeping these items restores the deleted copies and preserves both sides."
 msgstr "Manter estes itens restaura as cópias excluídas e preserva os dois lados."
+
+msgid "Create personal credentials"
+msgstr "Criar credenciais pessoais"
+
+msgid "Import credentials"
+msgstr "Importar credenciais"
+
+msgid "Import personal Google credentials"
+msgstr "Importar credenciais pessoais do Google"
+
+msgid "JSON credentials"
+msgstr "Credenciais JSON"
+
+msgid "Create credentials using the same Google account you want to sync. Each account needs its own personal credentials.\nAlready have credentials? Import your Desktop JSON."
+msgstr "Crie as credenciais usando a mesma conta Google que deseja sincronizar. Cada conta precisa de suas próprias credenciais pessoais.\nJá possui credenciais? Importe seu JSON de aplicativo para computador."
+
+msgid "You will be redirected to Google to authorize access.\nDriveSync does not have access to your Google password. Credentials and tokens are stored on your device."
+msgstr "Você será redirecionado ao Google para autorizar o acesso.\nO DriveSync não tem acesso à sua senha Google. As credenciais e os tokens são armazenados no seu dispositivo."
+
+msgid "Select a valid Google Desktop OAuth JSON containing a client ID and client secret."
+msgstr "Selecione um JSON OAuth válido do Google para aplicativo de computador, contendo o ID e a chave secreta do cliente."
+
+msgid "These personal credentials belong to another Google account. Create credentials with the account you want to add, import another JSON, or choose the correct account."
+msgstr "Estas credenciais pessoais pertencem a outra conta Google. Crie credenciais usando a conta que deseja adicionar, importe outro JSON ou escolha a conta correta."
+
+msgid "Create personal Google credentials or import your Desktop OAuth JSON to continue."
+msgstr "Crie credenciais pessoais do Google ou importe seu JSON OAuth de aplicativo para computador para continuar."
+
+msgid "Google authorization was not completed. Use the account that created these personal credentials, or import another JSON."
+msgstr "A autorização do Google não foi concluída. Use a conta que criou estas credenciais pessoais ou importe outro JSON."
+
+msgid "Could not open the browser. Visit console.cloud.google.com/auth/overview/personal, create a Desktop client and enable Google Drive API. Download its JSON and import it here."
+msgstr "Não foi possível abrir o navegador. Acesse console.cloud.google.com/auth/overview/personal, crie um cliente para computador e ative a API do Google Drive. Baixe o JSON e importe-o aqui."
+
+msgid "Create credentials with the Google account you want to sync. Download the Desktop JSON before closing Google's dialog, then import it here. If the page is unavailable, open Google Auth Platform, create a Personal project and Desktop client, and enable Google Drive API."
+msgstr "Crie as credenciais com a conta Google que deseja sincronizar. Baixe o JSON para computador antes de fechar o diálogo do Google e importe-o aqui. Se a página estiver indisponível, abra a Google Auth Platform, crie um projeto pessoal e um cliente para computador e ative a API do Google Drive."
+
+msgid "Select a local Desktop OAuth JSON file."
+msgstr "Selecione um arquivo JSON OAuth local de aplicativo para computador."
+
+msgid "The credentials file could not be opened. Try again."
+msgstr "Não foi possível abrir o arquivo de credenciais. Tente novamente."
+
+msgid "Download your personal Desktop OAuth JSON, then import it here to authorize the same Google account."
+msgstr "Baixe seu JSON OAuth pessoal de aplicativo para computador e importe-o aqui para autorizar a mesma conta Google."
+
+msgid "Allow session-bus applications to see file names, account labels and synchronization folder paths"
+msgstr "Permitir que aplicativos do barramento da sessão vejam nomes de arquivos, rótulos de contas e caminhos das pastas de sincronização"
+
+msgid "Checking account configuration…"
+msgstr "Verificando a configuração da conta…"
+
+msgid "Connect your cloud storage accounts and choose folders to access from DriveSync."
+msgstr "Conecte suas contas de armazenamento na nuvem e escolha as pastas para acessar pelo DriveSync."
+msgid "Google Drive"
+msgstr "Google Drive"
+
+msgid "Continue"
+msgstr "Continuar"
+
+msgid "Keep Files"
+msgstr "Manter arquivos"
+
+msgid "Import personal Google credentials and authorize this account again. Your files and synchronization settings have been kept."
+msgstr "Importe credenciais pessoais do Google e autorize esta conta novamente. Seus arquivos e configurações de sincronização foram preservados."
