@@ -313,13 +313,86 @@ pub(crate) async fn operational_uri(uri: &str) -> Result<String, glib::Error> {
 }
 
 /// Resolves an activated item to the same sandbox-visible path used by the Engine.
-pub(crate) async fn activation_path(file: &gio::File) -> Result<PathBuf, glib::Error> {
+pub(crate) async fn activation_path(
+    file: &gio::File,
+    configured_roots: &[String],
+) -> Result<PathBuf, glib::Error> {
+    let native = native_path(file.uri().as_str());
+    if let Some(native) = native {
+        for uri in configured_roots {
+            let Some(host_root) = native_path(uri) else {
+                continue;
+            };
+            let Some(root) = gio::File::for_uri(uri).path() else {
+                continue;
+            };
+            if let Some(path) = activation_in_root(&native, &host_root, &root) {
+                return Ok(path);
+            }
+        }
+    }
     operational_path(file).await
+}
+
+// A per-file desktop grant selects the item, never a new synchronization scope.
+// Engine association and descriptor verification still authorize the requested action.
+fn activation_in_root(native: &Path, host_root: &Path, root: &Path) -> Option<PathBuf> {
+    let native = validated_native_path(native)?;
+    let host_root = validated_native_path(host_root)?;
+    let relative = native.strip_prefix(host_root).ok()?;
+    Some(root.join(relative))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[ignore = "requires isolated directory and file grants in the production Flatpak"]
+    fn installed_portal_file_activation_uses_directory_grant() {
+        let root = std::env::var("DRIVESYNC_ACTIVATION_ROOT").unwrap();
+        assert!(root.starts_with("/run/flatpak/doc/"));
+        let paths = std::env::var("DRIVESYNC_ACTIVATION_FILES").unwrap();
+        let context = glib::MainContext::new();
+        context
+            .with_thread_default(|| {
+                context.block_on(async {
+                    for path in paths.split(':') {
+                        assert!(path.starts_with("/run/flatpak/doc/"));
+                        assert!(!Path::new(path).starts_with(&root));
+                        let file = gio::File::for_path(path);
+                        let resolved =
+                            activation_path(&file, &[gio::File::for_path(&root).uri().to_string()])
+                                .await
+                                .unwrap();
+                        assert_eq!(resolved, Path::new(&root).join(file.basename().unwrap()));
+                        assert_eq!(
+                            std::fs::read(path).unwrap(),
+                            std::fs::read(resolved).unwrap()
+                        );
+                    }
+                });
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn desktop_file_grants_resolve_inside_the_configured_scope() {
+        let root = Path::new("/run/flatpak/doc/account-grant/Drive");
+        let host = Path::new("/home/user/Drive");
+        for name in ["Fotos/photo.png.dsync", "Docs/document.gdoc"] {
+            assert_eq!(
+                activation_in_root(&host.join(name), host, root),
+                Some(root.join(name))
+            );
+        }
+        for path in [
+            "/home/user/Drive-other/file.dsync",
+            "/home/user/Drive/../other/file.dsync",
+        ] {
+            assert!(activation_in_root(Path::new(path), host, root).is_none());
+        }
+    }
+
     #[test]
     fn portal_roots_resolve_from_authoritative_ancestor_metadata() {
         for mount in [

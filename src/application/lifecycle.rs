@@ -122,6 +122,7 @@ pub(crate) async fn restore_engine(
     context.initializing.set(true);
     let _initialization = Initialization(context.initializing.clone());
     let current = context.engine.borrow().clone();
+    let restore_scopes = current.is_none();
     let engine = match current {
         Some(engine) => engine,
         None => drivesync_engine::Engine::open(config).await?,
@@ -135,7 +136,11 @@ pub(crate) async fn restore_engine(
         &result.accounts,
         APP_ID,
     );
-    crate::services::configuration::restore_synchronization(&engine, &result.accounts).await;
+    // File activation can arrive after startup or while another activation is waiting.
+    // Existing sessions and recovery tasks belong to startup, not to each file open.
+    if restore_scopes {
+        crate::services::configuration::restore_synchronization(&engine, &result.accounts).await;
+    }
     *context.engine.borrow_mut() = Some(engine);
     Ok(result.accounts)
 }

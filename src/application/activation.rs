@@ -23,9 +23,15 @@ pub(super) fn install(app: &adw::Application, context: &Context) {
             glib::spawn_future_local(async move {
                 let _hold = app.hold();
                 let result = async {
-                    super::lifecycle::restore_engine(super::lifecycle::config(), &context).await.map_err(|error| crate::core::error_messages::engine_error(&error))?;
+                    let accounts = super::lifecycle::restore_engine(super::lifecycle::config(), &context).await.map_err(|error| crate::core::error_messages::engine_error(&error))?;
                     let engine = context.engine.borrow().clone().ok_or_else(|| gettext("Synchronization is unavailable. Prepare the account and try again."))?;
-                    let path = crate::services::local_folder::activation_path(&file).await.map_err(|error| error.to_string())?;
+                    let mut roots = Vec::new();
+                    for account in accounts {
+                        if let Ok(Some(config)) = crate::services::configuration::load(&account.id).await {
+                            roots.push(config.local_uri);
+                        }
+                    }
+                    let path = crate::services::local_folder::activation_path(&file, &roots).await.map_err(|error| error.to_string())?;
                     if path.extension().is_none_or(|suffix| suffix != "dsync") {
                         let url = engine.native_reference_url(path).await.map_err(|error| crate::core::error_messages::engine_error(&error))?;
                         gtk::UriLauncher::new(&url).launch_future(None::<&gtk::Window>).await.map_err(|error| error.to_string())?;
