@@ -12,5 +12,6 @@ Categories=Network;Utility;
 Keywords=Google;Drive;Cloud;Accounts;
 Keywords[pt_BR]=Google;Drive;Nuvem;Contas;
 StartupNotify=true
+DBusActivatable=true
 X-GNOME-UsesNotifications=true
 MimeType=x-scheme-handler/drivesync;application/x-drivesync-placeholder;application/x-drivesync-google-document;application/x-drivesync-google-spreadsheet;application/x-drivesync-google-presentation;application/x-drivesync-google-form;application/x-drivesync-google-drawing;

@@ -27,7 +27,7 @@ pub(crate) fn install(app: &adw::Application, window: &adw::ApplicationWindow) {
         if let (Some(window), Some(app)) = (weak_window.upgrade(), weak_app.upgrade()) {
             shown.set(shown.get().wrapping_add(1));
             app.withdraw_notification(NOTICE);
-            window.present();
+            presentation_window(&app, window.upcast_ref()).present();
         }
     });
     app.add_action(&show);
@@ -88,6 +88,22 @@ pub(crate) fn install(app: &adw::Application, window: &adw::ApplicationWindow) {
         });
         glib::Propagation::Stop
     });
+}
+
+/// OAuth setup takes priority over a dashboard behind it. Otherwise preserve
+/// the active visible window before falling back to the hidden primary window.
+fn presentation_window(app: &adw::Application, primary: &gtk::Window) -> gtk::Window {
+    app.windows()
+        .into_iter()
+        .find(|window| {
+            window.is_visible()
+                && matches!(
+                    window.widget_name().as_str(),
+                    "drivesync-account-setup" | "google-account-connection"
+                )
+        })
+        .or_else(|| app.active_window().filter(|window| window.is_visible()))
+        .unwrap_or_else(|| primary.clone())
 }
 
 #[cfg(test)]

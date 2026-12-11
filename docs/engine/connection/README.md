@@ -13,8 +13,10 @@ Production sign-in imports a user-selected Desktop JSON and immediately prepares
 
 The validated loopback callback displays an HTML page with a user-initiated return
 link. The `drivesync://return` scheme (`drivesync-devel://return` in development)
-only presents the existing application through GApplication command forwarding;
-it carries no OAuth code, state or credentials. The page does not claim that
+presents the existing authentication window through native D-Bus Open activation;
+GtkApplication applies the desktop activation context synchronously. The URI
+carries no OAuth code, state or credentials. The page does not claim that
 credential persistence has finished. Browser confirmation and window focus remain
-under desktop control. Each desktop entry registers its own scheme and accepts a
-URI argument with `%u`.
+under desktop control. Each desktop entry registers its own scheme, enables D-Bus
+activation with its matching service, and accepts URI arguments with `%U`.
+Command-line startup and managed-file activation remain supported.

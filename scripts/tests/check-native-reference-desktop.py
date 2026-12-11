@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Check desktop metadata in an isolated MIME database; never change user defaults."""
+import configparser
 import os
 from pathlib import Path
 import shutil
@@ -40,5 +41,16 @@ with tempfile.TemporaryDirectory(prefix='drivesync-native-mime-') as directory:
                                          env=environment, text=True)
         assert expected in result, result
     for profile in ('', '.Devel'):
+        app_id = f'com.rtosta.DriveSync{profile}'
+        desktop = configparser.ConfigParser(interpolation=None)
+        desktop.read(ROOT / f'data/{app_id}.desktop')
+        assert desktop['Desktop Entry'].getboolean('DBusActivatable')
+        assert f'x-scheme-handler/drivesync{"-devel" if profile else ""}' in desktop['Desktop Entry']['MimeType']
+        service = configparser.ConfigParser(interpolation=None)
+        service.read(ROOT / f'data/dbus/{app_id}.service')
+        assert service['D-BUS Service']['Name'] == app_id
+        assert service['D-BUS Service']['Exec'] == '/app/bin/drivesync --gapplication-service'
+        manifest = (ROOT / f'flatpak/{app_id}.yml').read_text()
+        assert f'/app/share/dbus-1/services/{app_id}.service' in manifest
         subprocess.run(['desktop-file-validate', str(ROOT / f'data/com.rtosta.DriveSync{profile}.desktop')], check=True)
 print('Desktop metadata passed; installed Nautilus/portal activation remains a separate check.')
