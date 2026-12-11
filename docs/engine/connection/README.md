@@ -8,7 +8,7 @@ Signing out stops synchronization, cancels folder queries and pending reauthoriz
 
 Folder setup and preferences remain application services. Remote folder selection uses the existing account-scoped Drive reads. These flows do not start background file synchronization.
 
-A missing OAuth configuration prevents sign-in but does not reset or remove saved accounts. Closing setup preserves registered accounts; account removal requires the explicit confirmed sign-out action.
+Production sign-in imports a user-selected Desktop JSON and immediately prepares browser authorization. Each attempt retains its own OAuth client; reauthorization can reuse the account's secure client binding. Only development startup supplies a shared local bootstrap configuration. Missing credentials prompt personal provisioning or import without resetting saved accounts. Closing setup preserves registered accounts; account removal requires the explicit confirmed sign-out action.
 
 
 The validated loopback callback displays an HTML page with a user-initiated return

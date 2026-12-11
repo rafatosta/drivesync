@@ -55,6 +55,8 @@ pub struct CancelGoogleSignInResult {
 pub enum EngineErrorKind {
     InvalidConfiguration,
     AuthorizationUnavailable,
+    InvalidOAuthCredentials,
+    OAuthAccountMismatch,
     AttemptNotFound,
     AlreadyInProgress,
     Cancelled,

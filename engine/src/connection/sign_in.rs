@@ -29,6 +29,7 @@ pub(super) struct Attempt {
     verifier: String,
     redirect: String,
     account_id: Option<AccountId>,
+    config: GoogleOAuthConfig,
     deadline: Instant,
 }
 fn failure(kind: EngineErrorKind) -> EngineError {
@@ -60,6 +61,30 @@ impl Engine {
         &self,
         request: BeginGoogleSignInRequest,
     ) -> EngineResult<BeginGoogleSignInResult> {
+        self.begin_google_with_config(request, None).await
+    }
+    /// Imports an explicitly selected JSON and immediately prepares authorization.
+    /// The file path and credentials never enter account metadata or diagnostics.
+    pub async fn begin_personal_google_sign_in(
+        &self,
+        request: BeginGoogleSignInRequest,
+        file: std::path::PathBuf,
+    ) -> EngineResult<BeginGoogleSignInResult> {
+        let client = self.inner.client.clone();
+        let config = self
+            .runtime()
+            .spawn(async move { client.import_desktop_config(file).await })
+            .await
+            .map_err(|_| failure(EngineErrorKind::Internal))?
+            .map_err(|_| failure(EngineErrorKind::InvalidOAuthCredentials))?;
+        self.begin_google_with_config(request, Some(config)).await
+    }
+    /// Whether the explicitly supplied development configuration is available.
+    async fn begin_google_with_config(
+        &self,
+        request: BeginGoogleSignInRequest,
+        imported: Option<GoogleOAuthConfig>,
+    ) -> EngineResult<BeginGoogleSignInResult> {
         let owner = self.clone();
         self.runtime()
             .spawn(async move {
@@ -73,11 +98,23 @@ impl Engine {
                     None => (None, owner.inner.ownership.unidentified.clone()),
                 };
                 let ownership = gate.read_owned().await;
-                let config = owner
-                    .inner
-                    .oauth
-                    .as_ref()
-                    .ok_or_else(|| failure(EngineErrorKind::AuthorizationUnavailable))?;
+                let config = match imported {
+                    Some(config) => config,
+                    None => {
+                        let saved = if let Some(id) = &request.account_id {
+                            owner.inner.accounts.google_oauth(id.clone()).await?
+                        } else {
+                            None
+                        };
+                        saved.or_else(|| owner.inner.oauth.clone()).ok_or_else(|| {
+                            failure(if owner.inner.invalid_local_oauth {
+                                EngineErrorKind::InvalidOAuthCredentials
+                            } else {
+                                EngineErrorKind::AuthorizationUnavailable
+                            })
+                        })?
+                    }
+                };
                 if let Some(id) = &request.account_id {
                     owner.inner.accounts.get(GetAccountRequest {
                         account_id: id.clone(),
@@ -98,7 +135,13 @@ impl Engine {
                             && url.username().is_empty()
                             && url.password().is_none()
                     })
-                    .ok_or_else(|| failure(EngineErrorKind::AuthorizationUnavailable))?;
+                    .ok_or_else(|| {
+                        failure(if owner.inner.invalid_local_oauth {
+                            EngineErrorKind::InvalidOAuthCredentials
+                        } else {
+                            EngineErrorKind::AuthorizationUnavailable
+                        })
+                    })?;
                 let address = if matches!(redirect.host_str(), Some("[::1]" | "::1")) {
                     "[::1]:0"
                 } else {
@@ -121,7 +164,7 @@ impl Engine {
                     .inner
                     .client
                     .authorization_request(
-                        config,
+                        &config,
                         GoogleAuthorizationRequest {
                             redirect_uri: redirect.to_string(),
                             state: state.clone(),
@@ -145,6 +188,7 @@ impl Engine {
                     verifier,
                     redirect: redirect.to_string(),
                     account_id: request.account_id,
+                    config,
                     deadline: Instant::now() + LIFETIME,
                 });
                 owner
@@ -226,11 +270,7 @@ impl Engine {
                 .take()
                 .ok_or_else(|| failure(EngineErrorKind::AlreadyInProgress))?;
             let code = callback(&listener, &attempt.redirect, &attempt.state).await?;
-            let config = self
-                .inner
-                .oauth
-                .as_ref()
-                .ok_or_else(|| failure(EngineErrorKind::AuthorizationUnavailable))?;
+            let config = &attempt.config;
             self.inner
                 .client
                 .exchange_authorization_code(config, &code, &attempt.redirect, &attempt.verifier)
@@ -263,7 +303,28 @@ impl Engine {
                 _ => *phase = Phase::Committing,
             }
         }
-        let authorization = ProviderAuthorizationHandle::google(tokens);
+        if !attempt.config.scopes.iter().all(|required| {
+            tokens.scope.as_ref().is_none_or(|scope| {
+                scope.split_whitespace().any(|s| {
+                    s == required
+                        || matches!(
+                            (required.as_str(), s),
+                            ("email", "https://www.googleapis.com/auth/userinfo.email")
+                                | (
+                                    "profile",
+                                    "https://www.googleapis.com/auth/userinfo.profile"
+                                )
+                        )
+                })
+            })
+        }) {
+            return Err(failure(EngineErrorKind::AuthorizationDenied));
+        }
+        if attempt.account_id.is_none() && tokens.refresh_token.is_none() {
+            return Err(failure(EngineErrorKind::AuthorizationDenied));
+        }
+        let authorization =
+            ProviderAuthorizationHandle::google_with_client(tokens, attempt.config.clone());
         if let Some(id) = &attempt.account_id {
             let result = self
                 .inner
@@ -381,7 +442,13 @@ async fn callback(listener: &TcpListener, redirect: &str, state: &str) -> Engine
                     Some(Ok(code))
                 }
             } else if errors == 1 && codes == 0 {
-                Some(Err(failure(EngineErrorKind::AuthorizationDenied)))
+                Some(Err(failure(
+                    if one("error")?.as_str() == "client_user_mismatch" {
+                        EngineErrorKind::OAuthAccountMismatch
+                    } else {
+                        EngineErrorKind::AuthorizationDenied
+                    },
+                )))
             } else {
                 None
             }

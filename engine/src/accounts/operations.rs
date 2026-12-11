@@ -252,7 +252,11 @@ impl Accounts {
         provider: &ProviderId,
         authorization: ProviderAuthorizationHandle,
         runtime: &tokio::runtime::Handle,
-    ) -> AccountsResult<(Identity, crate::providers::google::GoogleTokenResponse)> {
+    ) -> AccountsResult<(
+        Identity,
+        crate::providers::google::GoogleTokenResponse,
+        Option<crate::providers::google::GoogleOAuthConfig>,
+    )> {
         if &authorization.provider != provider {
             return Err(error(AccountsError::IdentityMismatch));
         }
@@ -269,17 +273,19 @@ impl Accounts {
         if identity.subject.trim().is_empty() {
             return Err(error(AccountsError::AuthorizationFailed));
         }
-        Ok((identity, tokens))
+        Ok((identity, tokens, authorization.google_oauth))
     }
     fn material(
         record: &Record,
         tokens: crate::providers::google::GoogleTokenResponse,
+        google_oauth: Option<crate::providers::google::GoogleOAuthConfig>,
     ) -> AccountsResult<Credentials> {
         let duration = i64::try_from(tokens.expires_in)
             .ok()
             .and_then(|v| v.checked_mul(1000))
             .ok_or_else(|| error(AccountsError::AuthorizationFailed))?;
         Ok(Credentials {
+            google_oauth,
             account_id: record.account.id.clone(),
             provider: record.account.provider.clone(),
             subject: record.account.provider_user_id.clone(),
@@ -299,7 +305,7 @@ impl Accounts {
             None,
             request.request_id,
             move |owner, op, runtime| {
-                let (identity, tokens) =
+                let (identity, tokens, google_oauth) =
                     owner.validate(&request.provider, request.authorization, &runtime)?;
                 let existing = owner
                     .store
@@ -347,7 +353,7 @@ impl Accounts {
                     key: format!("{}:{}:{}", account.provider.0, account.id.0, unique()?),
                     account,
                 };
-                let credentials = Self::material(&record, tokens)?;
+                let credentials = Self::material(&record, tokens, google_oauth)?;
                 Ok(AddAccountResult {
                     account: owner.persist(None, record, credentials, op)?,
                     created: true,
@@ -368,7 +374,7 @@ impl Accounts {
             None,
             move |owner, op, runtime| {
                 let before = owner.record(&request.account_id)?;
-                let (identity, mut tokens) =
+                let (identity, mut tokens, google_oauth) =
                     owner.validate(&before.account.provider, request.authorization, &runtime)?;
                 if identity.subject != before.account.provider_user_id {
                     return Err(error(AccountsError::IdentityMismatch));
@@ -383,8 +389,19 @@ impl Accounts {
                         if !previous.matches(&before) {
                             return Err(error(AccountsError::IdentityMismatch));
                         }
+                        let same_client = match (&google_oauth, &previous.google_oauth) {
+                            (Some(new), Some(old)) => new.client_id == old.client_id,
+                            (None, None) => true,
+                            _ => false,
+                        };
+                        if !same_client {
+                            return Err(error(AccountsError::AuthorizationFailed));
+                        }
                         tokens.refresh_token = previous.refresh;
                     }
+                }
+                if google_oauth.is_some() && tokens.refresh_token.is_none() {
+                    return Err(error(AccountsError::AuthorizationFailed));
                 }
                 let mut after = before.clone();
                 after.key = format!(
@@ -396,7 +413,7 @@ impl Accounts {
                 after.account.email = identity.email;
                 after.account.state = AccountState::Connected;
                 after.account.updated_at = now()?;
-                let credentials = Self::material(&after, tokens)?;
+                let credentials = Self::material(&after, tokens, google_oauth)?;
                 Ok(UpdateAuthorizationResult {
                     account: owner.persist(Some(before), after, credentials, op)?,
                 })
@@ -428,6 +445,10 @@ impl Accounts {
                 };
                 if !value.matches(&before) {
                     return Err(error(AccountsError::IdentityMismatch));
+                }
+                if !access.credentials_available(&value) {
+                    owner.mark_reauthorization(&before)?;
+                    return Err(error(AccountsError::AuthorizationFailed));
                 }
                 if before.account.state == AccountState::ReauthorizationRequired {
                     return Err(error(AccountsError::AuthorizationFailed));
@@ -464,7 +485,7 @@ impl Accounts {
                     );
                     after.account.updated_at = now()?;
                     after.account.state = AccountState::Connected;
-                    value = Self::material(&after, tokens)?;
+                    value = Self::material(&after, tokens, value.google_oauth.clone())?;
                     owner.persist(Some(before), after, value.clone(), op)?;
                 }
                 Ok(AcquireSessionResult {
@@ -475,6 +496,28 @@ impl Accounts {
                         ),
                     },
                 })
+            },
+        )
+        .await
+    }
+    pub(crate) async fn google_oauth(
+        &self,
+        id: AccountId,
+    ) -> AccountsResult<Option<crate::providers::google::GoogleOAuthConfig>> {
+        self.run(
+            AccountOperationKind::AcquiringSession,
+            Some(id.clone()),
+            None,
+            move |owner, _, _| {
+                let record = owner.record(&id)?;
+                let value = owner
+                    .vault
+                    .get(&record.key)?
+                    .ok_or_else(|| error(AccountsError::CredentialMissing))?;
+                if !value.matches(&record) {
+                    return Err(error(AccountsError::IdentityMismatch));
+                }
+                Ok(value.google_oauth)
             },
         )
         .await

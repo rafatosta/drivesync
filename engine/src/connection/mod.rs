@@ -33,6 +33,7 @@ struct Inner {
     accounts: Accounts,
     client: GoogleDriveClient,
     oauth: Option<GoogleOAuthConfig>,
+    invalid_local_oauth: bool,
     ownership: Arc<ConnectionOwnership>,
     views: Arc<views::Views>,
     attempts: Mutex<HashMap<GoogleSignInId, Arc<sign_in::Attempt>>>,
@@ -126,6 +127,7 @@ impl Engine {
             .unwrap()
             .spawn(async move {
                 let client = client.unwrap_or_default();
+                let local_selected = config.google_oauth_file.is_some();
                 let oauth = if let Some(path) = config.google_oauth_file {
                     match client
                         .load_google_config(GoogleConfigSources {
@@ -161,7 +163,15 @@ impl Engine {
                 let roster = accounts
                     .list(ListAccountsRequest { provider: None })?
                     .accounts;
-                Ok::<_, EngineError>((accounts, client, oauth, ownership, roster))
+                let invalid_local_oauth = local_selected && oauth.is_none();
+                Ok::<_, EngineError>((
+                    accounts,
+                    client,
+                    oauth,
+                    ownership,
+                    roster,
+                    invalid_local_oauth,
+                ))
             })
             .await
             .map_err(|_| EngineError::new(EngineErrorKind::Internal))??;
@@ -172,6 +182,7 @@ impl Engine {
                 accounts: initialized.0,
                 client: initialized.1,
                 oauth: initialized.2,
+                invalid_local_oauth: initialized.5,
                 ownership: initialized.3,
                 attempts: Mutex::new(HashMap::new()),
                 synchronization_directory,

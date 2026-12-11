@@ -423,3 +423,38 @@ fn noncanonical_s256_challenges_are_rejected() {
         GoogleApiError::InvalidArgument
     );
 }
+
+#[tokio::test]
+async fn personal_import_rejects_incompatible_files_and_ignores_endpoints() {
+    let directory = std::env::temp_dir().join(format!("personal-import-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("selected.json");
+    let client = GoogleDriveClient::new();
+    for bytes in [
+        b"{".as_slice(),
+        br#"{"web":{"client_id":"id","client_secret":"secret"}}"#,
+        br#"{"client_id":"id","client_secret":"secret"}"#,
+        br#"{"installed":{"client_id":"id"}}"#,
+        br#"{"installed":{"client_id":" ","client_secret":"secret"}}"#,
+        br#"{"type":"service_account","installed":{"client_id":"id","client_secret":"secret"}}"#,
+    ] {
+        std::fs::write(&path, bytes).unwrap();
+        let error = client
+            .import_desktop_config(path.clone())
+            .await
+            .unwrap_err();
+        assert!(!format!("{error:?}").contains("secret"));
+    }
+    std::fs::write(&path, vec![b' '; 65537]).unwrap();
+    assert!(client.import_desktop_config(path.clone()).await.is_err());
+    std::fs::write(&path, br#"{"installed":{"client_id":"personal-client","client_secret":"private-secret","auth_uri":"https://attacker.invalid/","token_uri":"https://attacker.invalid/","redirect_uris":["https://attacker.invalid/"],"scopes":["arbitrary"]}}"#).unwrap();
+    let config = client.import_desktop_config(path.clone()).await.unwrap();
+    assert_eq!(config.redirect_uris, ["http://127.0.0.1/"]);
+    let mut request = auth_request();
+    request.redirect_uri = "http://127.0.0.1:43123/".into();
+    let result = client.authorization_request(&config, request).unwrap();
+    assert!(result.url.starts_with("https://accounts.google.com/"));
+    assert!(!result.url.contains("attacker"));
+    assert!(!format!("{config:?}").contains("private-secret"));
+    std::fs::remove_dir_all(directory).unwrap();
+}

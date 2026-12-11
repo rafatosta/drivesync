@@ -2055,3 +2055,117 @@ async fn admitted_scope_restores_after_device_renumbering_without_replacing_inve
         .message
         .contains("Verify persistent root binding"));
 }
+
+#[tokio::test]
+async fn personal_import_without_bootstrap_can_authorize_and_reauthorize_from_vault() {
+    let mut f = Fixture::new(replies("personal-user")).await;
+    let inner = Arc::get_mut(&mut f.engine.inner).unwrap();
+    inner.oauth = None;
+    let file = f.directory.join("personal.json");
+    std::fs::write(&file, r#"{"installed":{"client_id":"personal-client","client_secret":"personal-secret","token_uri":"https://untrusted.invalid/"}}"#).unwrap();
+    let begin = f
+        .engine
+        .begin_personal_google_sign_in(BeginGoogleSignInRequest::default(), file)
+        .await
+        .unwrap();
+    assert!(begin
+        .authorization_url
+        .contains("client_id=personal-client"));
+    let engine = f.engine.clone();
+    let id = begin.connection_id.clone();
+    let finish = tokio::spawn(async move {
+        engine
+            .finish_google_sign_in(FinishGoogleSignInRequest { connection_id: id })
+            .await
+    });
+    Fixture::callback(&begin, None).await;
+    let account = finish.await.unwrap().unwrap().account;
+    {
+        let requests = f.server.requests.lock().unwrap();
+        let body = String::from_utf8_lossy(&requests[0].body);
+        assert!(body.contains("client_id=personal-client"));
+        assert!(body.contains("client_secret=personal-secret"));
+    }
+    let begin = f.begin(Some(account.id)).await;
+    assert!(begin
+        .authorization_url
+        .contains("client_id=personal-client"));
+    assert!(
+        f.engine
+            .cancel_google_sign_in(CancelGoogleSignInRequest {
+                connection_id: begin.connection_id
+            })
+            .cancelled
+    );
+}
+
+#[tokio::test]
+async fn invalid_personal_import_and_browser_account_mismatch_create_no_account() {
+    let f = Fixture::new(Vec::new()).await;
+    let file = f.directory.join("invalid.json");
+    std::fs::write(&file, r#"{"web":{"client_id":"private-value"}}"#).unwrap();
+    let error = f
+        .engine
+        .begin_personal_google_sign_in(BeginGoogleSignInRequest::default(), file)
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind, EngineErrorKind::InvalidOAuthCredentials);
+    assert!(!format!("{error:?}").contains("private-value"));
+    let begin = f.begin(None).await;
+    let url = reqwest::Url::parse(&begin.authorization_url).unwrap();
+    let state = url
+        .query_pairs()
+        .find(|(key, _)| key == "state")
+        .unwrap()
+        .1
+        .into_owned();
+    let engine = f.engine.clone();
+    let id = begin.connection_id.clone();
+    let finish = tokio::spawn(async move {
+        engine
+            .finish_google_sign_in(FinishGoogleSignInRequest { connection_id: id })
+            .await
+    });
+    Fixture::callback(
+        &begin,
+        Some(&format!("state={state}&error=client_user_mismatch")),
+    )
+    .await;
+    assert_eq!(
+        finish.await.unwrap().unwrap_err().kind,
+        EngineErrorKind::OAuthAccountMismatch
+    );
+    assert!(f
+        .engine
+        .list_accounts(ListAccountsRequest { provider: None })
+        .await
+        .unwrap()
+        .accounts
+        .is_empty());
+    assert!(f.server.requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn insufficient_drive_scope_does_not_persist_a_personal_account() {
+    let f = Fixture::new(vec![Reply::json(200, r#"{"access_token":"synthetic-access","token_type":"Bearer","expires_in":3600,"refresh_token":"synthetic-refresh","scope":"openid email profile"}"#)]).await;
+    let begin = f.begin(None).await;
+    let engine = f.engine.clone();
+    let id = begin.connection_id.clone();
+    let finish = tokio::spawn(async move {
+        engine
+            .finish_google_sign_in(FinishGoogleSignInRequest { connection_id: id })
+            .await
+    });
+    Fixture::callback(&begin, None).await;
+    assert_eq!(
+        finish.await.unwrap().unwrap_err().kind,
+        EngineErrorKind::AuthorizationDenied
+    );
+    assert!(f
+        .engine
+        .list_accounts(ListAccountsRequest { provider: None })
+        .await
+        .unwrap()
+        .accounts
+        .is_empty());
+}

@@ -14,6 +14,61 @@ const DISCOVERY: &str = "https://accounts.google.com/.well-known/openid-configur
 const KEYS: &str = "https://www.googleapis.com/oauth2/v3/certs";
 
 impl GoogleDriveClient {
+    /// Imports only downloaded Desktop JSON; ignores all supplied endpoints and scopes.
+    /// Personal audience and account ownership cannot be proven from a JSON file.
+    pub async fn import_desktop_config(
+        &self,
+        path: std::path::PathBuf,
+    ) -> GoogleResult<GoogleOAuthConfig> {
+        let metadata = tokio::fs::metadata(&path)
+            .await
+            .map_err(|_| invalid_argument())?;
+        if !metadata.is_file() || metadata.len() > 65536 {
+            return Err(invalid_argument());
+        }
+        let file = tokio::fs::File::open(path)
+            .await
+            .map_err(|_| invalid_argument())?;
+        let mut bytes = Vec::new();
+        file.take(65537)
+            .read_to_end(&mut bytes)
+            .await
+            .map_err(|_| invalid_argument())?;
+        if bytes.len() > 65536 {
+            return Err(invalid_argument());
+        }
+        let value: serde_json::Value =
+            serde_json::from_slice(&bytes).map_err(|_| invalid_argument())?;
+        if value.get("web").is_some() || value.get("type").is_some() {
+            return Err(invalid_argument());
+        }
+        let installed = value
+            .get("installed")
+            .filter(|v| v.is_object())
+            .ok_or_else(invalid_argument)?;
+        let field = |name| {
+            installed
+                .get(name)
+                .and_then(|v| v.as_str())
+                .filter(|v| {
+                    !v.trim().is_empty() && v.len() <= 4096 && !v.chars().any(char::is_control)
+                })
+                .map(str::to_owned)
+                .ok_or_else(invalid_argument)
+        };
+        Ok(GoogleOAuthConfig {
+            client_id: field("client_id")?,
+            client_secret: Some(field("client_secret")?),
+            redirect_uris: vec!["http://127.0.0.1/".into()],
+            scopes: vec![
+                "openid".into(),
+                "email".into(),
+                "profile".into(),
+                "https://www.googleapis.com/auth/drive".into(),
+            ],
+        })
+    }
+
     /// Reads at most 64 KiB of desktop configuration asynchronously. Individual
     /// resolved overrides take precedence over the selected configuration file.
     /// Invalid explicit files fail without falling back or exposing their path.

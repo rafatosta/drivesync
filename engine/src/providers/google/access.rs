@@ -21,6 +21,12 @@ fn failure(error: GoogleApiFailure) -> AccountsFailure {
     failure
 }
 impl Access for GoogleAccess {
+    fn credentials_available(&self, value: &Credentials) -> bool {
+        match &value.google_oauth {
+            Some(config) => !config.client_id.is_empty(),
+            None => !self.config.client_id.is_empty(),
+        }
+    }
     fn identity(&self, runtime: &tokio::runtime::Handle, access: &str) -> AccountsResult<Identity> {
         let session = GoogleSession::new("identity-verification", access);
         let info = runtime
@@ -41,8 +47,12 @@ impl Access for GoogleAccess {
             .refresh
             .as_deref()
             .ok_or_else(|| AccountsFailure::new(AccountsError::AuthorizationFailed))?;
+        let config = value.google_oauth.as_ref().unwrap_or(&self.config);
+        if config.client_id.is_empty() {
+            return Err(AccountsFailure::new(AccountsError::AuthorizationFailed));
+        }
         runtime
-            .block_on(self.client.refresh_access_token(&self.config, token))
+            .block_on(self.client.refresh_access_token(config, token))
             .map_err(failure)
     }
 }

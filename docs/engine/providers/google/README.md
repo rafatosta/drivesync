@@ -10,6 +10,6 @@ Permanent file and directory deletion is prohibited. Permanent deletion APIs ret
 
 Conditional writes require an explicit strong ETag from the appropriate endpoint. Missing or weak validators cannot be invented from revisions; precondition failures must not trigger unconditional fallback. Verify effects after writes.
 
-OAuth identity tokens require cryptographic verification; test endpoint overrides must remain restricted to loopback. Credentials must not be persisted by the provider.
+OAuth identity tokens require cryptographic verification; test endpoint overrides must remain restricted to loopback. Credentials must not be persisted by the provider. Personal credential import accepts only bounded Desktop (`installed`) JSON with nonempty client ID and secret. Supplied endpoints, redirects and scopes cannot override the application's official Google endpoints, loopback redirect or required scopes. The JSON cannot prove Personal audience or account ownership; successful Google authorization and stable identity lookup establish the authorized account.
 
 Consult Rustdoc and executable tests for technical contracts.

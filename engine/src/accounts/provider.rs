@@ -6,14 +6,26 @@ use credentials::Credentials;
 pub struct ProviderAuthorizationHandle {
     pub(super) provider: ProviderId,
     pub(super) tokens: GoogleTokenResponse,
+    pub(super) google_oauth: Option<GoogleOAuthConfig>,
 }
 impl ProviderAuthorizationHandle {
+    pub(crate) fn google_with_client(
+        tokens: GoogleTokenResponse,
+        config: GoogleOAuthConfig,
+    ) -> Self {
+        Self {
+            provider: ProviderId("google".into()),
+            tokens,
+            google_oauth: Some(config),
+        }
+    }
     /// Consumes the technical result obtained through Google's provider API.
     /// Does not perform consent, code exchange or any network request.
     pub fn google(tokens: GoogleTokenResponse) -> Self {
         Self {
             provider: ProviderId("google".into()),
             tokens,
+            google_oauth: None,
         }
     }
 }
@@ -40,6 +52,9 @@ pub(super) struct Identity {
 }
 /// Internal dependency seam, not a universal trait added to Providers.
 pub(super) trait Access: Send + Sync {
+    fn credentials_available(&self, _value: &Credentials) -> bool {
+        true
+    }
     fn identity(&self, runtime: &tokio::runtime::Handle, access: &str) -> AccountsResult<Identity>;
     fn refresh(
         &self,
