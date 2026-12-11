@@ -258,3 +258,44 @@ fn retry_after_header_text_is_not_exposed() {
     let failure = fail(429, Some("secret-text"), &[]);
     assert!(!format!("{failure:?}").contains("secret-text"));
 }
+
+#[test]
+fn disabled_drive_recovery_uses_only_fixed_google_origin_and_numeric_consumer() {
+    let base = "https://console.cloud.google.com/apis/library/drive.googleapis.com";
+    for (consumer, expected) in [
+        ("projects/123456", format!("{base}?project=123456")),
+        (
+            "projects/123&redirect=https://attacker.invalid",
+            base.into(),
+        ),
+        ("https://attacker.invalid", base.into()),
+        ("projects/0", base.into()),
+        ("projects/18446744073709551616", base.into()),
+    ] {
+        let body = serde_json::json!({"error":{"details":[{
+            "@type":"type.googleapis.com/google.rpc.ErrorInfo",
+            "reason":"SERVICE_DISABLED",
+            "metadata":{"service":"drive.googleapis.com", "consumer":consumer,
+                "activationUrl":"https://attacker.invalid/secret"}
+        }]}});
+        let failure = fail(403, None, &serde_json::to_vec(&body).unwrap());
+        assert_eq!(
+            failure
+                .api_activation_url
+                .as_deref()
+                .map(|url| url.as_str()),
+            Some(expected.as_str())
+        );
+        assert!(!format!("{failure:?}").contains("attacker"));
+    }
+    assert_eq!(
+        fail(403, None, &body("accessNotConfigured"))
+            .api_activation_url
+            .as_deref()
+            .map(|url| url.as_str()),
+        Some(base)
+    );
+    assert!(fail(403, None, &body("insufficientFilePermissions"))
+        .api_activation_url
+        .is_none());
+}

@@ -8,4 +8,5 @@ pub(crate) mod confirmation;
 
 pub(crate) mod folder_shortcuts;
 
+pub(crate) mod google_setup_guide;
 pub(crate) mod remote_folder_picker;

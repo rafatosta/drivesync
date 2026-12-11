@@ -67,11 +67,13 @@ flatpak run com.rtosta.DriveSync
 
 Continue with installation only if the checksum reports `OK`. Flatpak may download the required runtime during installation. You can also launch **DriveSync** from your desktop's application menu.
 
-Choose **Create personal credentials** and use the Google account you want to sync. Create a Personal Mode Desktop client and download its JSON. In that same project, confirm **Google Drive API** is enabled under **APIs & Services → Library**; automatic enablement can fail while credential creation still succeeds. Then choose **Import credentials**. Authorization opens automatically in your system browser. Each Google account needs its own credentials; the same account can reuse its JSON on another computer. Credentials and tokens remain in your system secret store. Do not share the JSON.
+Read the short setup guide and its links, then check **I have read the steps** to enable credential creation and import. Choose **Create personal credentials** and use the Google account you want to sync. Create a Personal Mode Desktop client and download its JSON. In that same project, confirm **Google Drive API** is enabled under **APIs & Services → Library**; automatic enablement can fail while credential creation still succeeds. Then choose **Import credentials**. Authorization opens automatically in your system browser. Each Google account needs its own credentials; the same account can reuse its JSON on another computer. Credentials and tokens remain in your system secret store. Do not share the JSON.
 
 ### Google sign-in status
 
-Releases contain no shared OAuth client. Google Personal Mode authorizes only the account that created the client and is exempt from public OAuth verification; this does not mean DriveSync is publicly certified by Google. API quotas and institutional administrator restrictions still apply. If the setup URL changes, open Google Auth Platform, create a Personal project and Desktop client, and enable Google Drive API manually. Existing accounts using the old shared client must import personal credentials and authorize the same account again; synchronization configuration and inventory are preserved.
+Releases contain no shared OAuth client. Google Personal Mode authorizes only the account that created the client and is exempt from public OAuth verification; this does not mean DriveSync is publicly certified by Google. API quotas and institutional administrator restrictions still apply. If the setup URL changes, open Google Auth Platform, create a Personal project and Desktop client, and enable Google Drive API manually. If DriveSync detects a disabled Drive API while choosing folders, it opens the official activation page in your browser, selecting the project when Google supplies its identifier. Click **Enable**, wait for propagation and choose the folder again; the app never enables services or accepts Google terms for you.
+
+Existing accounts using the old shared client must import personal credentials and authorize the same account again; synchronization configuration and inventory are preserved.
 
 ### Update or uninstall
 

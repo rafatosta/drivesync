@@ -75,6 +75,8 @@ pub struct EngineError {
     pub kind: EngineErrorKind,
     pub retryable: bool,
     pub message: String,
+    /// Optional official recovery page. Never contains OAuth credentials or callback data.
+    pub recovery_url: Option<Box<crate::providers::google::GoogleApiActivationUrl>>,
 }
 /// Result of an application request.
 pub type EngineResult<T> = Result<T, EngineError>;
@@ -87,6 +89,7 @@ impl EngineError {
                 EngineErrorKind::ProviderUnavailable | EngineErrorKind::TimedOut
             ),
             message: format!("Engine request failed: {kind:?}"),
+            recovery_url: None,
         }
     }
 }

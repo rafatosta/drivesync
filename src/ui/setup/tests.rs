@@ -891,6 +891,10 @@ fn header_positions(window: &gtk::Window, step: &str) -> (f32, f32) {
 fn personal_credentials_presentation() {
     assert_eq!(crate::application::APP_ID, "com.rtosta.DriveSync");
     assert!(crate::application::config().google_oauth_file.is_none());
+    if let Ok(directory) = std::env::var("DRIVESYNC_UI_LOCALE_DIR") {
+        crate::core::i18n::init();
+        gettextrs::bindtextdomain("drivesync", directory).unwrap();
+    }
     adw::init().unwrap();
     gtk::Settings::default()
         .unwrap()
@@ -911,6 +915,37 @@ fn personal_credentials_presentation() {
         .downcast::<gtk::Button>()
         .unwrap();
     assert!(create.is_visible() && import.is_visible());
+    assert!(!create.is_sensitive() && !import.is_sensitive());
+    let read = find(window.upcast_ref(), "google-setup-guide-read")
+        .downcast::<gtk::CheckButton>()
+        .unwrap();
+    if let Ok(directory) = std::env::var("DRIVESYNC_UI_PREVIEW_DIR") {
+        let settle = gtk::glib::MainLoop::new(None, false);
+        let done = settle.clone();
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(300), move || {
+            done.quit()
+        });
+        settle.run();
+        let snapshot = gtk::Snapshot::new();
+        gtk::WidgetPaintable::new(Some(&window)).snapshot(
+            &snapshot,
+            f64::from(window.width()),
+            f64::from(window.height()),
+        );
+        let node = snapshot.to_node().expect("setup guide renders");
+        std::fs::create_dir_all(&directory).unwrap();
+        window
+            .renderer()
+            .unwrap()
+            .render_texture(&node, None)
+            .save_to_png(std::path::PathBuf::from(directory).join("personal-setup-guide.png"))
+            .unwrap();
+    }
+    read.set_active(true);
+    assert!(create.is_sensitive() && import.is_sensitive());
+    read.set_active(false);
+    assert!(!create.is_sensitive() && !import.is_sensitive());
+    read.set_active(true);
     assert!(!find(window.upcast_ref(), "setup-connect").is_visible());
     let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let observed = events.clone();
@@ -928,6 +963,7 @@ fn personal_credentials_presentation() {
     state.signing_in = true;
     view.render(&state);
     assert!(!create.is_sensitive() && !import.is_sensitive());
+    assert!(!read.is_sensitive());
     assert!(find(window.upcast_ref(), "setup-connect").is_visible());
     window.destroy();
 }

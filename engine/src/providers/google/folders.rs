@@ -109,6 +109,7 @@ fn provider_error(failure: GoogleApiFailure) -> EngineError {
     };
     let mut error = remote_error(kind);
     error.retryable = failure.retryable;
+    error.recovery_url = failure.api_activation_url;
     error
 }
 fn folder(file: GoogleFile, parent: Option<&str>) -> EngineResult<RemoteFolder> {

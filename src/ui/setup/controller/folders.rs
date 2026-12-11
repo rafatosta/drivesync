@@ -63,15 +63,39 @@ impl Controller {
                     );
                 }
                 Err(error) => {
-                    let mut state = owner.state.borrow_mut();
-                    state.busy = false;
-                    if crate::ui::components::remote_folder_picker::engine_source::needs_authorization(&error) {
-                        state.require_remote_authorization();
+                    let recovery = if error.kind
+                        == drivesync_engine::EngineErrorKind::RemoteFolder(
+                            drivesync_engine::RemoteFolderErrorKind::ApiDisabled,
+                        ) {
+                        error.recovery_url.clone()
                     } else {
-                        state.feedback = crate::core::error_messages::engine_error(&error);
+                        None
+                    };
+                    {
+                        let mut state = owner.state.borrow_mut();
+                        state.busy = false;
+                        if crate::ui::components::remote_folder_picker::engine_source::needs_authorization(&error) {
+                            state.require_remote_authorization();
+                        } else {
+                            state.feedback = crate::core::error_messages::engine_error(&error);
+                        }
                     }
-                    drop(state);
                     owner.render();
+                    if let Some(url) = recovery {
+                        let opened = accounts::open_drive_api_activation(url.as_str()).await;
+                        if owner
+                            .state
+                            .borrow()
+                            .remote_response_is_current(generation, &account.id)
+                        {
+                            owner.state.borrow_mut().feedback = if opened.is_ok() {
+                                gettext("Google Drive API is disabled. Its activation page was opened in your browser. Click Enable, wait a few minutes, then choose the remote folder again.")
+                            } else {
+                                format!("{}\n{}", gettext("Could not open the activation page. Open this link in your browser, enable Google Drive API, then choose the remote folder again:"), url.as_str())
+                            };
+                            owner.render();
+                        }
+                    }
                 }
             }
         });

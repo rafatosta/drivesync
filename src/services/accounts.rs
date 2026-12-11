@@ -54,6 +54,28 @@ pub(crate) async fn open_authorization_url(url: &str) -> Result<(), adw::gtk::gl
 pub(crate) async fn open_personal_credentials() -> Result<(), adw::gtk::glib::Error> {
     open_authorization_url("https://console.cloud.google.com/auth/overview/personal?clientType=desktop&apis=drive.googleapis.com&projectName=DriveSync&clientName=DriveSync&isAgent=false").await
 }
+/// Validates a provider recovery link before opening the system browser.
+pub(crate) fn is_drive_api_activation_url(url: &str) -> bool {
+    let base = "https://console.cloud.google.com/apis/library/drive.googleapis.com";
+    url == base
+        || url
+            .strip_prefix(base)
+            .and_then(|suffix| suffix.strip_prefix("?project="))
+            .is_some_and(|project| {
+                !project.is_empty()
+                    && project.bytes().all(|b| b.is_ascii_digit())
+                    && project.parse::<u64>().is_ok_and(|value| value > 0)
+            })
+}
+pub(crate) async fn open_drive_api_activation(url: &str) -> Result<(), adw::gtk::glib::Error> {
+    if !is_drive_api_activation_url(url) {
+        return Err(adw::gtk::glib::Error::new(
+            adw::gtk::gio::IOErrorEnum::InvalidArgument,
+            "Invalid Google Drive API recovery URL",
+        ));
+    }
+    open_authorization_url(url).await
+}
 /// Changes only the local display name and returns the authoritative saved record.
 pub(crate) async fn rename(
     engine: &Engine,
@@ -77,4 +99,26 @@ pub(crate) async fn disconnect(engine: &Engine, account_id: AccountId) -> Engine
         })
         .await?;
     Ok(super::configuration::remove(&account_id).await.is_ok())
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+    #[test]
+    fn only_official_drive_activation_links_can_be_opened() {
+        let base = "https://console.cloud.google.com/apis/library/drive.googleapis.com";
+        assert!(is_drive_api_activation_url(base));
+        assert!(is_drive_api_activation_url(&format!(
+            "{base}?project=123456"
+        )));
+        for url in [
+            "https://attacker.invalid/",
+            "file:///tmp/credentials.json",
+            "https://console.cloud.google.com.attacker.invalid/apis/library/drive.googleapis.com",
+            "https://console.cloud.google.com/apis/library/drive.googleapis.com?project=1&redirect=https://attacker.invalid",
+            "https://console.cloud.google.com/apis/library/drive.googleapis.com?project=0",
+        ] {
+            assert!(!is_drive_api_activation_url(url));
+        }
+    }
 }

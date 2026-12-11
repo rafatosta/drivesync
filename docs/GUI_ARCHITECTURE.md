@@ -19,7 +19,7 @@ Rust, GTK4, Libadwaita and GLib. Follow the GNOME Human Interface Guidelines, ac
 
 ## Google account authorization
 
-Production accounts use user-provided Desktop OAuth credentials created through Google Personal Mode. Shared bootstrap credentials are available only in the development application profile and are never included in release artifacts. The GUI opens the system browser and selects the JSON through the file portal; it does not interpret credentials or handle tokens. Import automatically starts authorization.
+Production accounts use user-provided Desktop OAuth credentials created through Google Personal Mode. Shared bootstrap credentials are available only in the development application profile and are never included in release artifacts. The GUI opens the system browser and selects the JSON through the file portal; it does not interpret credentials or handle tokens. Import automatically starts authorization. A session-only acknowledgement of the linked setup guide gates personal credential actions. When a user-initiated folder read detects a disabled API, the application opens the fixed-origin recovery page provided by the Engine; enabling services and accepting Google terms remain user actions.
 
 The GUI presents only progress, safe errors and opaque authorization handles. Account identity and credential replacement remain in account management; the GUI does not infer identity from the JSON or inspect Google browser pages.
 

@@ -275,9 +275,20 @@ pub(super) fn editor(
                         *picker.borrow_mut() = Some(dialog);
                     }
                     Err(e) => {
+                        let mut message = crate::core::error_messages::engine_error(&e);
+                        if e.kind == drivesync_engine::EngineErrorKind::RemoteFolder(drivesync_engine::RemoteFolderErrorKind::ApiDisabled) {
+                            if let Some(url) = e.recovery_url.as_deref() {
+                                let opened = crate::services::accounts::open_drive_api_activation(url.as_str()).await;
+                                message = if opened.is_ok() {
+                                    gettext("Google Drive API is disabled. Its activation page was opened in your browser. Click Enable, wait a few minutes, then choose the remote folder again.")
+                                } else {
+                                    format!("{}\n{}", gettext("Could not open the activation page. Open this link in your browser, enable Google Drive API, then choose the remote folder again:"), url.as_str())
+                                };
+                            }
+                        }
                         busy.set(false);
                         if let Some(label) = feedback.upgrade() {
-                            label.set_label(&crate::core::error_messages::engine_error(&e));
+                            label.set_label(&message);
                         }
                         render();
                     }

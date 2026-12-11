@@ -12,7 +12,7 @@ mod transport;
 
 pub use auth::*;
 pub use conditional::GoogleFileSnapshot;
-pub use errors::{GoogleApiError, GoogleApiFailure, GoogleResult};
+pub use errors::{GoogleApiActivationUrl, GoogleApiError, GoogleApiFailure, GoogleResult};
 pub use models::*;
 pub use resources::*;
 pub use transfers::*;

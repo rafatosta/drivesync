@@ -2174,7 +2174,7 @@ async fn insufficient_drive_scope_does_not_persist_a_personal_account() {
 async fn disabled_drive_api_preserves_account_and_recovers_without_reauthorization() {
     for body in [
         r#"{"error":{"code":403,"message":"private-project","errors":[{"reason":"accessNotConfigured"}]}}"#,
-        r#"{"error":{"code":403,"message":"private-project","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"SERVICE_DISABLED","metadata":{"consumer":"private-project"}}]}}"#,
+        r#"{"error":{"code":403,"message":"private-project","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"SERVICE_DISABLED","metadata":{"consumer":"projects/123456","service":"drive.googleapis.com"}}]}}"#,
     ] {
         let mut sequence = replies("folder-user");
         sequence.push(Reply::json(403, body));
@@ -2191,6 +2191,15 @@ async fn disabled_drive_api_preserves_account_and_recovers_without_reauthorizati
             EngineErrorKind::RemoteFolder(RemoteFolderErrorKind::ApiDisabled)
         );
         assert!(!failure.retryable);
+        let expected = if body.contains("SERVICE_DISABLED") {
+            "https://console.cloud.google.com/apis/library/drive.googleapis.com?project=123456"
+        } else {
+            "https://console.cloud.google.com/apis/library/drive.googleapis.com"
+        };
+        assert_eq!(
+            failure.recovery_url.as_deref().map(|url| url.as_str()),
+            Some(expected)
+        );
         assert!(!format!("{failure:?}").contains("private-project"));
         assert_eq!(f.server.requests.lock().unwrap().len(), 3);
         let roster = f

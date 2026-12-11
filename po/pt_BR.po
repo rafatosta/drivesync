@@ -2712,3 +2712,33 @@ msgstr "A API do Google Drive está desativada no projeto destas credenciais. Ab
 
 msgid "Create credentials using the same Google account you want to sync. Each account needs its own personal credentials.\nAlready have credentials? Import your Desktop JSON. Confirm Google Drive API is enabled in the same project."
 msgstr "Crie as credenciais usando a mesma conta Google que deseja sincronizar. Cada conta precisa de suas próprias credenciais pessoais.\nJá possui credenciais? Importe seu JSON de aplicativo para computador. Confirme que a API do Google Drive está ativada no mesmo projeto."
+
+msgid "Before connecting your account"
+msgstr "Antes de conectar sua conta"
+
+msgid "1. Create personal credentials with the Google account you want to sync. Choose Desktop app and download the JSON before closing Google's dialog. Each account needs its own credentials."
+msgstr "1. Crie credenciais pessoais com a conta Google que deseja sincronizar. Escolha Aplicativo para computador e baixe o JSON antes de fechar o diálogo do Google. Cada conta precisa de suas próprias credenciais."
+
+msgid "2. In the same project, open Google Drive API and click Enable if it is disabled. Creating credentials does not guarantee the API is enabled."
+msgstr "2. No mesmo projeto, abra a API do Google Drive e clique em Ativar se estiver desativada. Criar as credenciais não garante que a API esteja ativada."
+
+msgid "3. Import the JSON here. Google authorization will open automatically in your system browser. Choose the same account and review the requested permissions."
+msgstr "3. Importe o JSON aqui. A autorização do Google será aberta automaticamente no navegador do sistema. Escolha a mesma conta e confira as permissões solicitadas."
+
+msgid "4. Return to DriveSync and choose your remote and local folders. If you already have personal credentials, reuse your JSON; you do not need another project."
+msgstr "4. Volte ao DriveSync e escolha suas pastas remota e local. Se já possui credenciais pessoais, reutilize seu JSON; não é necessário criar outro projeto."
+
+msgid "Open personal credential setup"
+msgstr "Abrir criação de credenciais pessoais"
+
+msgid "Open Google Drive API"
+msgstr "Abrir API do Google Drive"
+
+msgid "I have read the steps"
+msgstr "Li o passo a passo"
+
+msgid "Google Drive API is disabled. Its activation page was opened in your browser. Click Enable, wait a few minutes, then choose the remote folder again."
+msgstr "A API do Google Drive está desativada. A página de ativação foi aberta no navegador. Clique em Ativar, aguarde alguns minutos e escolha a pasta remota novamente."
+
+msgid "Could not open the activation page. Open this link in your browser, enable Google Drive API, then choose the remote folder again:"
+msgstr "Não foi possível abrir a página de ativação. Abra este link no navegador, ative a API do Google Drive e escolha a pasta remota novamente:"

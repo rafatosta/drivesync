@@ -7,6 +7,7 @@ pub(super) struct ConnectionView {
     window: adw::Window,
     connect: gtk::Button,
     personal: gtk::Box,
+    guide: crate::ui::components::google_setup_guide::GoogleSetupGuide,
     create: gtk::Button,
     import: gtk::Button,
     copy: gtk::Button,
@@ -66,6 +67,7 @@ impl ConnectionView {
             window: self.window.downgrade(),
             connect: self.connect.downgrade(),
             personal: self.personal.downgrade(),
+            guide: self.guide.handle(),
             copy: self.copy.downgrade(),
             subtitle: self.subtitle.downgrade(),
             spinner: self.spinner.downgrade(),
@@ -82,6 +84,10 @@ impl ConnectionView {
             &self.feedback,
             waiting,
         );
+        self.guide.handle().set_enabled(!waiting);
+        if waiting {
+            self.connect.set_sensitive(true);
+        }
     }
 }
 
@@ -92,6 +98,7 @@ pub(super) struct ConnectionHandle {
     window: gtk::glib::WeakRef<adw::Window>,
     connect: gtk::glib::WeakRef<gtk::Button>,
     personal: gtk::glib::WeakRef<gtk::Box>,
+    guide: crate::ui::components::google_setup_guide::GuideHandle,
     copy: gtk::glib::WeakRef<gtk::Button>,
     subtitle: gtk::glib::WeakRef<gtk::Label>,
     spinner: gtk::glib::WeakRef<gtk::Spinner>,
@@ -109,6 +116,10 @@ impl ConnectionHandle {
             self.feedback.upgrade(),
         ) {
             set_waiting(&connect, &subtitle, &spinner, &feedback, waiting);
+            self.guide.set_enabled(!waiting);
+            if waiting {
+                connect.set_sensitive(true);
+            }
         }
     }
     pub(crate) fn set_connect_enabled(&self, enabled: bool) {
@@ -218,11 +229,15 @@ pub(super) fn build(parent: Option<&gtk::Window>) -> ConnectionView {
     connect.add_css_class("pill");
     content.append(&connect);
     let personal = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    let instructions = gtk::Label::builder().label(gettext("Create credentials using the same Google account you want to sync. Each account needs its own personal credentials.\nAlready have credentials? Import your Desktop JSON. Confirm Google Drive API is enabled in the same project."))
-        .wrap(true).justify(gtk::Justification::Center).build();
-    personal.append(&instructions);
+    let guide = crate::ui::components::google_setup_guide::GoogleSetupGuide::new();
+    personal.append(guide.widget());
     let create = gtk::Button::with_label(&gettext("Create personal credentials"));
     let import = gtk::Button::with_label(&gettext("Import credentials"));
+    guide.gate(&create);
+    guide.gate(&import);
+    if crate::application::config().google_oauth_file.is_none() {
+        guide.gate(&connect);
+    }
     personal.append(&create);
     personal.append(&import);
     content.append(&personal);
@@ -255,6 +270,7 @@ pub(super) fn build(parent: Option<&gtk::Window>) -> ConnectionView {
         window,
         connect,
         personal,
+        guide,
         create,
         import,
         copy,

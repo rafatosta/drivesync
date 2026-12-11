@@ -12,6 +12,7 @@ pub(crate) struct EngineFolderSource {
     engine: Engine,
     account: AccountId,
     authorization_required: Rc<Cell<bool>>,
+    activation_opened: Cell<bool>,
 }
 impl EngineFolderSource {
     /// Resolves the real root before opening the picker; no credentials enter GTK.
@@ -26,6 +27,7 @@ impl EngineFolderSource {
                 engine,
                 account,
                 authorization_required: Rc::default(),
+                activation_opened: Cell::new(false),
             },
         ))
     }
@@ -46,11 +48,25 @@ impl RemoteFolderSource for EngineFolderSource {
         };
         Box::pin(async move {
             match self.engine.list_remote_folders(request).await {
-                Ok(page) => Ok(FolderPage {
-                    folders: page.folders.into_iter().map(convert).collect(),
-                    next_page_token: page.next_page_token,
-                }),
+                Ok(page) => {
+                    self.activation_opened.set(false);
+                    Ok(FolderPage {
+                        folders: page.folders.into_iter().map(convert).collect(),
+                        next_page_token: page.next_page_token,
+                    })
+                }
                 Err(error) => {
+                    if error.kind
+                        == EngineErrorKind::RemoteFolder(RemoteFolderErrorKind::ApiDisabled)
+                        && !self.activation_opened.get()
+                    {
+                        if let Some(url) = &error.recovery_url {
+                            self.activation_opened.set(true);
+                            let _ =
+                                crate::services::accounts::open_drive_api_activation(url.as_str())
+                                    .await;
+                        }
+                    }
                     if needs_authorization(&error) {
                         self.authorization_required.set(true);
                     }
@@ -82,7 +98,16 @@ fn map_error(error: &EngineError) -> FolderSourceError {
     }
     match error.kind {
         EngineErrorKind::RemoteFolder(RemoteFolderErrorKind::ApiDisabled) => {
-            FolderSourceError::Other(crate::core::error_messages::engine_error(error))
+            let message = crate::core::error_messages::engine_error(error);
+            let message = match error.recovery_url.as_deref() {
+                Some(url)
+                    if crate::services::accounts::is_drive_api_activation_url(url.as_str()) =>
+                {
+                    format!("{message}\n{}", url.as_str())
+                }
+                _ => message,
+            };
+            FolderSourceError::Other(message)
         }
         EngineErrorKind::RemoteFolder(RemoteFolderErrorKind::PermissionDenied) => {
             FolderSourceError::Other(gettextrs::gettext(
@@ -110,6 +135,7 @@ mod tests {
             kind: EngineErrorKind::RemoteFolder(kind),
             retryable: false,
             message: "ignored".into(),
+            recovery_url: None,
         };
         assert!(needs_authorization(&error(
             RemoteFolderErrorKind::AuthorizationRequired
