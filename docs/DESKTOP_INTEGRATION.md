@@ -10,6 +10,8 @@ It subscribes once to `Engine::subscribe_synchronization_view()`, projects the l
 immutable sample and publishes semantic changes. It does not start workers, request audits,
 query providers or read Inventory.
 
+For file opening and installed-desktop acceptance, read [file activation](FILE_ACTIVATION.md).
+
 ## Bus contract
 
 | Item | Value |
@@ -22,34 +24,14 @@ query providers or read Inventory.
 | Transport | User session bus only |
 
 The bus name is the native application identity plus `.Desktop`. The object path and
-interface are shared by both profiles. There is no service activation, autostart entry or
-second process. Consumers see the interface only while DriveSync is running.
+interface are shared by both profiles. The interface has no separate D-Bus activation service or
+second process; application login autostart is configured independently. Consumers see the interface only while DriveSync is running.
 
 The Desktop1 interface exposes two standard read-only properties. It defines no methods and no
 private signals. `org.freedesktop.DBus.Properties` and
 `org.freedesktop.DBus.Introspectable` are provided by GDBus.
 
-### Interface XML
-
-The executable embeds this canonical definition:
-
-```xml
-<node>
-  <interface name="com.rtosta.DriveSync.Desktop1">
-    <property name="ApiVersion" type="u" access="read">
-      <annotation
-        name="org.freedesktop.DBus.Property.EmitsChangedSignal"
-        value="const"/>
-    </property>
-
-    <property name="Snapshot" type="a{sv}" access="read">
-      <annotation
-        name="org.freedesktop.DBus.Property.EmitsChangedSignal"
-        value="true"/>
-    </property>
-  </interface>
-</node>
-```
+The executable embeds the canonical [Desktop1 XML](../src/services/desktop_integration/interface.xml). [Files1 XML](../src/services/desktop_integration/files.xml) defines the separate file-manager interface. Consult these definitions for exact wire signatures; the semantics below are part of the consumer contract.
 
 `ApiVersion` is the unsigned integer `0`. A consumer must check it before interpreting
 `Snapshot`. A future incompatible value model must use a new interface version.
@@ -282,6 +264,26 @@ it publishes an empty list. Any application with access to the session bus may r
 the shared paths; this is not authentication of Nautilus. Desktop1 remains path-free.
 Non-UTF-8 paths are omitted rather than converted lossily.
 
+### Root states and actions
+
+`GetRootStates() → (t, a{ss})` returns a revision and complete mapping of published native root paths to state keys. `RootStatesChanged(t, a{ss})` replaces that mapping. Its revision is independent of the root-list and Desktop1 revisions. States are `attention`, `pending`, `checking`, `syncing` and `synced`; consumers must tolerate unknown values. Sharing disabled publishes an empty mapping. If accounts share a path, the most urgent state wins in that order. A root emblem alone denotes management, not a convergence proof.
+
+`OpenRoot(s path, s action)` accepts only a currently published root while sharing is enabled. `open` presents the account page; `problems` presents its diagnostics. Unknown roots/actions are rejected with `org.freedesktop.DBus.Error.InvalidArgs`; unavailable application navigation returns `com.rtosta.DriveSync.Unavailable`. It does not grant synchronization or deletion consent.
+
+Roots and item paths are validated native paths suitable for host file managers. Document Portal/FUSE sandbox paths are not published as native paths. The Engine continues using its authorized sandbox root; inability to resolve a native path omits it rather than granting broader filesystem access.
+
+### Per-file queries
+
+`Files1.GetFileStates(as paths) -> a(sssd)` is an additive query for up to 256 absolute
+paths supplied by the caller. Each returned tuple contains path, Engine item state,
+content availability and transfer fraction (`-1` when unknown). The adapter queries
+public Engine views and returns no file details when sharing is disabled; extensions
+do not access Inventory or providers. Installed or
+running extensions do not prove that a progress surface is visible. No current consumer
+acknowledges that capability, so activation retains native transfer notifications.
+
+See [file activation](FILE_ACTIVATION.md) for desktop opening, placeholder notifications and native-reference acceptance.
+
 ## Publication and lifecycle
 
 The service follows the application process, not the window. Semantic changes advance the publication revision. Consumers may briefly observe an earlier sample during startup; publication is not an atomic cross-process snapshot guarantee.
@@ -308,103 +310,17 @@ not exposed and no filesystem permission is added. A sandboxed consumer needs it
 
 ## Example snapshot
 
-The following is representative GVariant text for a private snapshot. Dictionary order is
-not significant.
+This abbreviated GVariant dictionary illustrates field types; omitted fields and populated account/action dictionaries are defined in the tables above:
 
 ```text
-{
-  'revision': <uint64 3>,
-  'updated_at_ms': <uint64 1700000000000>,
-  'state': <'syncing'>,
-  'health': <'pending'>,
-  'progress': <'partial'>,
-  'active_accounts': <uint32 1>,
-  'working_accounts': <uint32 1>,
-  'waiting_accounts': <uint32 0>,
-  'attention_accounts': <uint32 1>,
-  'conflict_count': <uint32 1>,
-  'details_shared': <false>,
-  'featured': <{
-    'id': <'1.2.3.4.5'>,
-    'kind': <'sync.download'>,
-    'direction': <'to-local'>,
-    'state': <'running'>,
-    'current_step': <{
-      'id': <'1.2.3.4.5:2'>,
-      'kind': <'step.transfer'>,
-      'state': <'running'>,
-      'progress': <{
-        'kind': <'determined'>,
-        'unit': <'bytes-received'>,
-        'completed': <uint64 10>,
-        'total': <uint64 100>,
-        'bytes_per_second': <uint64 2048>
-      }>
-    }>,
-    'progress': <{'kind': <'indeterminate'>}>
-  }>,
-  'accounts': <[
-    {
-      'id': <'opaque-account'>,
-      'provider': <'google'>,
-      'configured': <true>,
-      'state': <'syncing'>,
-      'health': <'pending'>,
-      'convergence': <'pending'>,
-      'featured': <{
-        'id': <'1.2.3.4.5'>,
-        'kind': <'sync.download'>,
-        'direction': <'to-local'>,
-        'state': <'running'>,
-        'current_step': <{
-          'id': <'1.2.3.4.5:2'>,
-          'kind': <'step.transfer'>,
-          'state': <'running'>,
-          'progress': <{
-            'kind': <'determined'>,
-            'unit': <'bytes-received'>,
-            'completed': <uint64 10>,
-            'total': <uint64 100>,
-            'bytes_per_second': <uint64 2048>
-          }>
-        }>,
-        'progress': <{'kind': <'indeterminate'>}>
-      }>,
-      'actions': <[
-        {
-          'id': <'1.2.3.4.5'>,
-          'kind': <'sync.download'>,
-          'direction': <'to-local'>,
-          'state': <'running'>,
-          'current_step': <{
-            'id': <'1.2.3.4.5:2'>,
-            'kind': <'step.transfer'>,
-            'state': <'running'>,
-            'progress': <{
-              'kind': <'determined'>,
-              'unit': <'bytes-received'>,
-              'completed': <uint64 10>,
-              'total': <uint64 100>,
-              'bytes_per_second': <uint64 2048>
-            }>
-          }>,
-          'progress': <{'kind': <'indeterminate'>}>
-        }
-      ]>,
-      'attention': <{
-        'conflicts': <uint32 1>,
-        'failures': <uint32 0>,
-        'pending': <uint32 2>,
-        'intervention': <false>,
-        'unconfirmed_effects': <true>
-      }>
-    }
-  ]>
-}
+{'revision': <uint64 3>, 'updated_at_ms': <uint64 1700000000000>,
+ 'state': <'unconfigured'>, 'health': <'checking'>, 'progress': <'unavailable'>,
+ 'active_accounts': <uint32 0>, 'working_accounts': <uint32 0>,
+ 'waiting_accounts': <uint32 0>, 'attention_accounts': <uint32 0>,
+ 'conflict_count': <uint32 0>, 'details_shared': <false>, 'accounts': <@aa{sv} []>}
 ```
 
-With details shared, the same account additionally contains `'label': <'Work'>`, and each
-action contains `'file_name': <'report.pdf'>`. `details_shared` becomes `true`.
+The field tables above define populated account, action and progress dictionaries. Contract tests in [desktop integration tests](../src/services/desktop_integration/tests/contract.rs) validate executable snapshots.
 
 ## Inspecting the interface
 
@@ -428,7 +344,7 @@ Replace the bus name with `com.rtosta.DriveSync.Devel.Desktop` for the Devel pro
 
 ## Limitations
 
-- The API exists only while DriveSync is running. There is no autostart or activation.
+- The API exists only while DriveSync is running. There is no separate D-Bus service activation; application login autostart is independent.
 - Version 0 publishes the selected current step, not every concurrent step or pending item.
 - Wait reasons, recent outcomes, source waits, audit horizons and unattached steps are not
   published.
@@ -439,83 +355,3 @@ Replace the bus name with `com.rtosta.DriveSync.Devel.Desktop` for the Devel pro
   by the Engine and D-Bus message limits.
 - Name loss or a missing session bus at startup is not retried until the next process start.
 - Isolated bus tests do not establish installed Flatpak or live desktop acceptance.
-
-## File activation and availability
-
-The shared MIME package registers `application/x-drivesync-placeholder` with a magic
-header and `.dsync` suffix. Desktop invocation forwards file arguments to the primary
-application, including while its window is hidden. Activation calls the public Engine
-materialization API and uses `GtkFileLauncher` for the resulting conventional file;
-Flatpak opening therefore uses the desktop portal. Errors preserve recoverable content
-and produce a native notification. No dedicated progress window is created.
-
-`Files1.GetFileStates(as paths) -> a(sssd)` is an additive query for up to 256 absolute
-paths supplied by the caller. Each returned tuple contains path, Engine item state,
-content availability and transfer fraction (`-1` when unknown). The adapter queries
-public Engine views and returns no file details when sharing is disabled; extensions
-do not access Inventory or providers. Installed or
-running extensions do not prove that a progress surface is visible. No current consumer
-acknowledges that capability, so activation retains native transfer notifications.
-
-
-## Native Google document references
-
-Docs, Sheets, Slides, Forms and Drawings use `.dsgdoc`, `.dsgsheet`, `.dsgslides`,
-`.dsgform` and `.dsgdraw`, respectively, in both retrieval modes. These are DriveSync
-formats, with distinct `application/x-drivesync-google-*` MIME types and icons. They
-are not compatible with Google's `.gdoc`/`.gsheet`/`.gslides` pointer files, which
-[Google already uses](https://knowledge.workspace.google.com/admin/drive/set-up-drive-for-desktop-for-your-organization).
-Unknown native MIME types remain unsupported rather than being guessed or exported.
-A remote name is preserved literally under the current path policy and receives one
-managed suffix. Removing a logical `.txt` extension changes the remote name; the
-managed suffix is never sent to Google. A binary ending in a similar suffix remains
-binary unless its content and trusted association establish a reference.
-
-The existing bounded, versioned reference envelope is reused with a separate
-`DriveSync native reference` magic header and `OpenRemote` action. It carries account,
-provider, root, logical item and remote item identities plus the provider MIME category.
-It contains no URL, credential or document content. The schema rejects extra fields,
-unknown versions, invalid identities and unsupported categories. An artifact digest
-establishes reference integrity only. `.dsync` retains its own header and binary
-materialization semantics.
-
-| Owner | Responsibility |
-| --- | --- |
-| Google provider | Native categories, extensions, local MIME/icon keys, canonical artifact and fixed official HTTPS browser destination. |
-| Reference envelope and scanner | Bounded parsing and normalized local representation evidence, without assigning identity from bytes. |
-| Context and Inventory | Scope, inode association, current paths, baseline and observation revisions. |
-| Analyzer | Metadata reconciliation and existing conflict choices. |
-| Operations | Revalidation, anchored filesystem access, tagged staging, publication, trash receipts and durable confirmation. |
-| Orchestrator and Engine | Existing identity/path reservations and per-session scheduling; public read-only activation request. |
-| Application | Forward multiple file arguments to the primary instance, hold it during async activation, launch the default browser through GTK/GIO and report errors. |
-
-Activation selects the account from an active authorized root, then checks the
-Inventory association and freshly read descriptor/inode through the executor's
-anchored filesystem mechanisms. Payload account fields cannot select another account.
-The provider constructs the official HTTPS URL from a validated opaque ID, accepting
-no user-supplied scheme, host, userinfo or command. The browser uses its own Google
-session; delegation does not promise access. Previously confirmed references can be
-delegated while offline, without claiming offline document availability. Account
-removal, copies, edits, ambiguous associations and removed representation suffixes
-refuse activation. Native references never request binary download or export.
-
-Native metadata uses the existing B/L/R plans, conflict consent, revision revalidation,
-identity/path reservations, dependencies and concurrency limit. Healthy references
-remain synchronized with remote-only availability. Local and remote deletions retain
-the ordinary session trash authorization and safety barriers. Copying or editing
-reference bytes cannot create a document or upload the artifact.
-
-HTML artifacts are preserved without conversion into native references. Interrupted
-current operations retain their ordinary durable staging and recovery checks.
-
-### Desktop acceptance procedure
-
-Build/install the Devel manifest without changing default-application preferences.
-Confirm each MIME and icon in Nautilus and with `gio info`. Test a double click and
-multiple-file invocation with the application running, hidden and stopped; verify
-browser launch via the portal, no main-window presentation and no transfer activity.
-Repeat with an invalid descriptor, removed account, cross-root copy and offline
-network. Confirm that the browser's own unauthorized session reports access failure.
-Repeat after a package update and inspect both production and Devel MIME exports.
-Automated SDK, isolated MIME-database and Harness tests do not establish these manual
-installed-desktop checks; report them separately when they have actually run.

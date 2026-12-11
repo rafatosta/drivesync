@@ -4,7 +4,7 @@
 
 - Preserve account and scope isolation, durable identities, verified baselines and revision-bound conflict choices.
 - Validate initial and incremental transfers, content updates, renames, moves, directory dependencies, conflicts and restart recovery in both directions.
-- Never infer deletion from absence or access loss. Permanent deletion is prohibited. Trash propagation is opt-in per session and requires recoverable evidence; refuse unsupported transport.
+- Confirm local deletion only from complete, readable in-scope evidence excluding surviving moves or renames; access loss and incomplete observations never prove absence. Permanent deletion is prohibited. Configured accounts default to deletion propagation with explicit per-deletion confirmation; low-level session entry points require their own trash authorization. Refuse effects without recoverable evidence or supported transport.
 - Workspace Docs, Sheets, Slides, Drawings and Forms use scoped native references (0444); DOCX and PDF remain binary. HTML files and occupied destinations are preserved without format conversion. Remote shortcuts and unsupported native types are refused.
 - Recovery must not blindly replay uncertain effects. Preserve both copies and durable evidence.
 - GUI tests must cover account switching, stale callbacks, independent observation and verification, unknown progress, conflict choices and stopped workers. Idle is not a convergence audit.
@@ -16,7 +16,17 @@
 
 ## Commands
 
-Run in the manifest GNOME SDK and Rust extension, never on the host:
+Run in the manifest GNOME SDK and Rust extension, never on the host. From the repository root, open the SDK shell below; its version and extension must match [the Devel manifest](../flatpak/com.rtosta.DriveSync.Devel.yml). Dependencies must already be cached; do not install or update components automatically.
+
+```sh
+flatpak run --command=sh \
+  --filesystem="$PWD" --filesystem="$HOME/.cargo" \
+  --env=CARGO_HOME="$HOME/.cargo" org.gnome.Sdk//50
+export PATH=/usr/lib/sdk/rust-stable/bin:$PATH
+cd /path/to/drivesync
+```
+
+For Rust changes, use the workspace checks required by [agent instructions](../AGENTS.md):
 
 ```sh
 cargo fmt --all --check
@@ -26,12 +36,34 @@ cargo doc --workspace --no-deps --document-private-items --offline
 cargo test --workspace --doc --offline
 ```
 
-Use the offline [Engine Test Harness](ENGINE_TEST_HARNESS.md) for controlled functional, recovery and public-contract regressions. Its known-issue reproductions are separate from passing-suite acceptance.
+Use the offline [Engine Test Harness](ENGINE_TEST_HARNESS.md) for controlled functional, recovery and public-contract regressions. Resolved named regressions are ordinary suite tests; a named selection is not additional acceptance evidence.
 
 Use isolated fixtures and explicit consent for real-account tests. Record actual outcomes and ignored tests; do not infer acceptance from test counts.
 
 
 Historical validation results are retained in Git. Run ignored GTestDBus lifecycle tests individually because sequential instances in one process can be flaky. Do not treat controlled tests as installed application or real-provider acceptance.
+
+## Check selection
+
+Choose checks for the changed behavior; command alternatives in the Harness guide are not a cumulative checklist.
+
+| Change | Additional validation |
+| --- | --- |
+| Documentation only | Check local links/anchors, source references and `git diff --check`; no Rust build required. |
+| Routine Engine behavior | Targeted regressions during implementation; regular Harness suite for consolidated Engine validation. |
+| Refactor or public Engine contract | Complete Harness suite instead of separate regular and extended runs. |
+| Concurrency, recovery or integration | Complete Harness suite with `--threads 1` and `--threads 8` to exercise both execution modes. |
+| Harness runner, classification or process supervision | Python helper tests and compiled inventory validation; affected scenarios plus the applicable suite above. |
+| Installed desktop, Portal or provider behavior | Applicable isolated SDK checks plus installed-app or authorized real-provider acceptance; record each separately. |
+
+Run these inside the manifest SDK when applicable:
+
+```sh
+python3 -B -m unittest discover -s scripts/tests -p test_engine_harness.py
+python3 -B scripts/engine-harness.py list
+```
+
+Do not repeat successful checks on unchanged code without a specific unresolved concern. Run `git diff --check` before committing.
 
 ## Operating-system reboot regression
 
@@ -81,28 +113,6 @@ Controlled tests cover changed portal inodes, guarded Inventory rebinding, nativ
 with an existing grant, and the identity coordinator. They do not replace the real `prepare` → OS
 reboot → `resume` procedure or installed production-app convergence acceptance.
 
-### December 10, 2026 run
+### Outstanding acceptance limitation
 
-- `cargo fmt --all --check`, Clippy with `-D warnings`, workspace tests, Rustdoc and doctests passed.
-  Workspace results: 719 application/Engine tests, 1 accounts integration test, 307 provider tests,
-  and 1 doctest passed; 33 tests were ignored for their documented external requirements.
-- The isolated Engine Harness `complete --threads 8` passed 180/180 scenarios on its rerun. One
-  preceding run had a transient failure in the independent-account outage attention assertion; that
-  scenario passed when rerun by itself and the complete Harness then passed.
-- Production Flatpak commit `70abec014ef37340404f8b940f1898d730001b7c3b3fd2680b9016101d432efd`
-  was installed with the manifest's existing permissions for the reboot run. `/run/flatpak/doc`
-  was available inside the sandbox and `/run/host/home` was not exposed. Session autostart launched
-  the application after reboot. After the final bounded-retry and error-classification changes,
-  production Flatpak commit `f54bc36a4c4782ff1432dd22cabb6b213f37778520a215e9a33240d8b086517d`
-  was rebuilt and installed with the same permissions.
-- The isolated Document Portal reboot fixture passed `prepare` on boot ID
-  `cbad4a9a-5ebe-48fa-8929-deda5a68158a` and `resume` on boot ID
-  `37f88ad2-1bfd-4310-9bbe-f05a33ac3888`. The Portal grant and persistent Inventory fixture
-  survived the actual OS reboot; root admission, completed-pass restoration and file bytes passed.
-- The installed app's real account was still reported as `unavailable` with convergence
-  `cannot-confirm` after startup, despite its saved portal root being present and writable in the
-  sandbox. Its D-Bus snapshot continued reporting existing failures and pending work. This run
-  therefore proves the isolated portal/Inventory reboot regression and automatic process startup,
-  but does not prove account-level convergence. The correction is not yet considered definitive;
-  investigate the installed account diagnostics and rerun full convergence acceptance before
-  claiming completion.
+The isolated Portal/Inventory reboot fixture and process autostart do not establish real-account convergence. The last recorded installed-app acceptance remained `unavailable` with `cannot-confirm` and pending work. Inspect current account diagnostics and repeat installed-app convergence acceptance before claiming that restoration is fully resolved. Historical commands, package hashes, boot IDs and outcomes belong in Git, not in this procedure.
