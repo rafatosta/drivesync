@@ -187,16 +187,10 @@ pub(super) fn allowed(policy: SynchronizationPreferences, action: OperationActio
         | TrashRemote
         | RestoreRemote
         | CreateRemoteDirectory => SynchronizationDirection::UploadOnly,
-        Download
-        | UpdateLocalContent
-        | RenameLocal
-        | MoveLocal
-        | RemoveLocal
-        | CreateLocalDirectory
-        | CreateLocalShortcut
-        | CreatePlaceholder
-        | Materialize
-        | MigrateNativeReference => SynchronizationDirection::DownloadOnly,
+        Download | UpdateLocalContent | RenameLocal | MoveLocal | RemoveLocal
+        | CreateLocalDirectory | CreateLocalShortcut | CreatePlaceholder | Materialize => {
+            SynchronizationDirection::DownloadOnly
+        }
         RegisterIdentity | Adopt | ConfirmBaseline => return true,
     };
     (policy.direction == SynchronizationDirection::Bidirectional || policy.direction == direction)

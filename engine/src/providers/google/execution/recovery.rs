@@ -51,22 +51,6 @@ impl GoogleOperator {
                 effect: None,
             };
         }
-        if record.command.action == OperationAction::MigrateNativeReference
-            && record.stage_identity.is_none()
-            && record
-                .stage_path
-                .as_ref()
-                .is_some_and(|p| fs.check_absent(p).is_ok())
-            && fs.check(&record.local).is_ok()
-            && Filesystem::migration_target(&record.command)
-                .is_ok_and(|p| fs.check_absent(&p).is_ok())
-        {
-            return RecoveryAssessment {
-                outcome: ExecutionEffect::NotApplied,
-                issue: Some(RecoveryIssue::NotDispatched),
-                effect: None,
-            };
-        }
         match record.command.action {
             OperationAction::RestoreRemote => {
                 return Box::pin(self.recover_restoration(config, record, fs, session)).await;
@@ -215,7 +199,6 @@ impl GoogleOperator {
             }
             OperationAction::CreateLocalDirectory
             | OperationAction::CreateLocalShortcut
-            | OperationAction::MigrateNativeReference
             | OperationAction::CreatePlaceholder
             | OperationAction::Materialize
             | OperationAction::Download
@@ -240,16 +223,11 @@ impl GoogleOperator {
                         return RecoveryAssessment::unknown(RecoveryIssue::RemoteInconclusive)
                     }
                 };
-                if (matches!(
-                    record.command.action,
-                    OperationAction::CreateLocalShortcut | OperationAction::MigrateNativeReference
-                ) && !crate::projections::same_representation(&remote, &record.remote))
+                if (matches!(record.command.action, OperationAction::CreateLocalShortcut)
+                    && !crate::projections::same_representation(&remote, &record.remote))
                     || !matches!(remote.version, Evidence::Known(_))
-                    || (!matches!(
-                        record.command.action,
-                        OperationAction::CreateLocalShortcut
-                            | OperationAction::MigrateNativeReference
-                    ) && record.command.action != OperationAction::UpdateLocalContent
+                    || (!matches!(record.command.action, OperationAction::CreateLocalShortcut)
+                        && record.command.action != OperationAction::UpdateLocalContent
                         && remote.version != record.remote.version)
                     || (record.command.action == OperationAction::UpdateLocalContent
                         && !crate::evidence::unchanged_binary(&remote, &record.remote))
@@ -261,11 +239,8 @@ impl GoogleOperator {
                         OperationAction::Download | OperationAction::UpdateLocalContent
                     ) && (remote.checksum != record.remote.checksum
                         || remote.size != record.remote.size))
-                    || (!matches!(
-                        record.command.action,
-                        OperationAction::CreateLocalShortcut
-                            | OperationAction::MigrateNativeReference
-                    ) && remote.mime_type != record.remote.mime_type)
+                    || (!matches!(record.command.action, OperationAction::CreateLocalShortcut)
+                        && remote.mime_type != record.remote.mime_type)
                 {
                     return RecoveryAssessment::unknown(RecoveryIssue::SourceChanged);
                 }
@@ -287,28 +262,8 @@ impl GoogleOperator {
                 {
                     return RecoveryAssessment::unknown(RecoveryIssue::DestinationChanged);
                 }
-                if record.command.action == OperationAction::MigrateNativeReference
-                    && Filesystem::migration_target(&record.command)
-                        .is_ok_and(|p| fs.check_absent(&p).is_ok())
-                    && fs
-                        .migration_stage(record)
-                        .is_ok_and(|stage| stage.is_some())
-                {
-                    return RecoveryAssessment {
-                        outcome: ExecutionEffect::Unknown,
-                        issue: Some(RecoveryIssue::MigrationIncomplete),
-                        effect: Some(AppliedEffect {
-                            local: None,
-                            remote: Some(remote),
-                            remote_id: Some(id.clone()),
-                            verified: false,
-                        }),
-                    };
-                }
                 match if record.command.action == OperationAction::Materialize {
                     fs.materialized(record)
-                } else if record.command.action == OperationAction::MigrateNativeReference {
-                    fs.migration_publication(record)
                 } else {
                     fs.published(record)
                 } {
@@ -336,8 +291,6 @@ impl GoogleOperator {
                         }
                         let local = match if record.command.action == OperationAction::Materialize {
                             fs.materialized(record)
-                        } else if record.command.action == OperationAction::MigrateNativeReference {
-                            fs.migration_publication(record)
                         } else {
                             fs.published(record)
                         } {

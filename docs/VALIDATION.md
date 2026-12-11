@@ -5,7 +5,7 @@
 - Preserve account and scope isolation, durable identities, verified baselines and revision-bound conflict choices.
 - Validate initial and incremental transfers, content updates, renames, moves, directory dependencies, conflicts and restart recovery in both directions.
 - Never infer deletion from absence or access loss. Permanent deletion is prohibited. Trash propagation is opt-in per session and requires recoverable evidence; refuse unsupported transport.
-- Workspace Docs, Sheets, Slides, Drawings and Forms use scoped native references (0444); DOCX and PDF remain binary. Only confirmed, byte-exact managed HTML is migrated through durable staged publication and recoverable trash. Occupied destinations and unassociated artifacts are preserved. Remote shortcuts and unsupported native types are refused.
+- Workspace Docs, Sheets, Slides, Drawings and Forms use scoped native references (0444); DOCX and PDF remain binary. HTML files and occupied destinations are preserved without format conversion. Remote shortcuts and unsupported native types are refused.
 - Recovery must not blindly replay uncertain effects. Preserve both copies and durable evidence.
 - GUI tests must cover account switching, stale callbacks, independent observation and verification, unknown progress, conflict choices and stopped workers. Idle is not a convergence audit.
 
@@ -65,19 +65,19 @@ inode. The portal Document ID and relative path were unchanged, but FUSE can all
 when its mount is recreated. Inventory rebinding ran only after this check, so it could not repair
 the rejection.
 
-The marker now persists Document ID, relative path, scope and its private token. A legacy inode
-field is read only for compatibility and native-to-portal migration; new portal markers omit it.
+The marker persists Document ID, relative path, scope and its private token. Portal markers
+contain no transient inode and do not convert native bindings.
 After the marker verifies the admitted path, Inventory can refresh device, inode, mount and
 birth-time values without changing item rows, baselines, associations or completed-pass state.
 Native roots still require their original inode and birth-time checks. A changed Document ID or
 relative path is refused.
 
-For an older saved native URI, restoration first searches explicit Document Portal grants for
+For an authorized native URI, restoration first searches explicit Document Portal grants for
 matching host-path metadata. When a grant exists, the Engine uses that portal path even if another
 sandbox permission exposes the host path. Presentation and desktop integrations resolve the host
 path separately. Production Flatpak permissions remain unchanged and do not include Home access.
 
-Controlled tests cover changed portal inodes, guarded Inventory rebinding, legacy URI resolution
+Controlled tests cover changed portal inodes, guarded Inventory rebinding, native URI resolution
 with an existing grant, and the identity coordinator. They do not replace the real `prepare` → OS
 reboot → `resume` procedure or installed production-app convergence acceptance.
 

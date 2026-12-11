@@ -455,7 +455,6 @@ impl GoogleOperator {
                     op.action,
                     OperationAction::RegisterIdentity
                         | OperationAction::CreateLocalShortcut
-                        | OperationAction::MigrateNativeReference
                         | OperationAction::RenameLocal
                         | OperationAction::MoveLocal
                         | OperationAction::RenameRemote
@@ -475,15 +474,10 @@ impl GoogleOperator {
                         .await?;
                 }
                 if r.local.state == FileState::Present
-                    && !remote.id.as_ref().is_some_and(|id| {
-                        crate::projections::content_matches(&r.local, id)
-                            || (op.action == OperationAction::MigrateNativeReference
-                                && crate::providers::google::workspace::matches_link(
-                                    id,
-                                    &r.local.size,
-                                    &r.local.checksum,
-                                ))
-                    })
+                    && !remote
+                        .id
+                        .as_ref()
+                        .is_some_and(|id| crate::projections::content_matches(&r.local, id))
                 {
                     return Err(filesystem::stale());
                 }
@@ -1073,7 +1067,7 @@ impl GoogleOperator {
                 local = Some(fs.install(r, &mut temp, journal)?);
                 after.file
             }
-            OperationAction::CreateLocalShortcut | OperationAction::MigrateNativeReference => {
+            OperationAction::CreateLocalShortcut => {
                 let snapshot = snapshot.as_ref().ok_or_else(filesystem::stale)?;
                 let remote = normalize(&snapshot.file);
                 if !crate::projections::workspace(&remote)
@@ -1088,11 +1082,7 @@ impl GoogleOperator {
                     }
                     _ => None,
                 };
-                let destination = if op.action == OperationAction::MigrateNativeReference {
-                    Some(Filesystem::migration_target(op)?)
-                } else {
-                    op.local_path.clone()
-                };
+                let destination = op.local_path.clone();
                 if destination
                     .as_ref()
                     .and_then(|p| p.file_name())
@@ -1130,7 +1120,6 @@ impl GoogleOperator {
                 OperationAction::Download
                     | OperationAction::UpdateLocalContent
                     | OperationAction::CreateLocalShortcut
-                    | OperationAction::MigrateNativeReference
                     | OperationAction::CreatePlaceholder
                     | OperationAction::Materialize
             )

@@ -68,7 +68,7 @@ fn malformed_unknown_and_oversized_formats_are_refused() {
         Placeholder::decode(&encode(&envelope)),
         Err(PlaceholderError::UnsupportedVersion)
     );
-    envelope["version"] = 1.into();
+    envelope["version"] = 0.into();
     envelope["url"] = "https://example.com".into();
     assert_eq!(
         Placeholder::decode(&encode(&envelope)),
@@ -165,14 +165,14 @@ fn native_references_are_bounded_versioned_scoped_and_distinct_from_binary_place
     );
     let future = String::from_utf8(bytes.clone())
         .unwrap()
-        .replace("\"version\":1", "\"version\":2");
+        .replace("\"version\":0", "\"version\":2");
     assert_eq!(
         Placeholder::decode(future.as_bytes()),
         Err(PlaceholderError::UnsupportedVersion)
     );
     let unknown = String::from_utf8(bytes.clone())
         .unwrap()
-        .replace("\"version\":1", "\"extra\":true,\"version\":1");
+        .replace("\"version\":0", "\"extra\":true,\"version\":0");
     assert_eq!(
         Placeholder::decode(unknown.as_bytes()),
         Err(PlaceholderError::InvalidFormat)

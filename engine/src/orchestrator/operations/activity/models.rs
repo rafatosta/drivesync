@@ -56,28 +56,12 @@ impl Kind {
                 | TrashRemote,
             ) => Some(Direction::LocalToRemote),
             Self::Execute(
-                Download
-                | UpdateLocalContent
-                | CreateLocalDirectory
-                | CreateLocalShortcut
-                | CreatePlaceholder
-                | MigrateNativeReference
-                | Materialize
-                | RenameLocal
-                | MoveLocal
-                | RemoveLocal,
+                Download | UpdateLocalContent | CreateLocalDirectory | CreateLocalShortcut
+                | CreatePlaceholder | Materialize | RenameLocal | MoveLocal | RemoveLocal,
             )
             | Self::RecoverItem(
-                Download
-                | UpdateLocalContent
-                | CreateLocalDirectory
-                | CreateLocalShortcut
-                | CreatePlaceholder
-                | MigrateNativeReference
-                | Materialize
-                | RenameLocal
-                | MoveLocal
-                | RemoveLocal,
+                Download | UpdateLocalContent | CreateLocalDirectory | CreateLocalShortcut
+                | CreatePlaceholder | Materialize | RenameLocal | MoveLocal | RemoveLocal,
             ) => Some(Direction::RemoteToLocal),
             _ => None,
         }

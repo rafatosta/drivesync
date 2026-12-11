@@ -140,7 +140,6 @@ pub(crate) async fn restore_synchronization(engine: &Engine, accounts: &[Account
                     continue;
                 };
                 config.local_uri = uri;
-                // Re-encoding also migrates version-1 records without moving their scope data.
                 let _ = super::write(&super::storage::file(&account.id), &config).await;
                 apply_synchronization(engine, &config).await;
             }

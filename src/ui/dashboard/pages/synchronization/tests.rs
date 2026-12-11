@@ -136,7 +136,7 @@ fn public_dashboard_two_profiles() {
         .mode(0o600)
         .open(directory.join("accounts.json"))
         .unwrap();
-    serde_json::to_writer(file,&serde_json::json!({"version":1,"application":"com.rtosta.DriveSync.Fixture","records":records,"intent":null})).unwrap();
+    serde_json::to_writer(file,&serde_json::json!({"version":0,"application":"com.rtosta.DriveSync.Fixture","records":records,"intent":null})).unwrap();
     gtk::glib::MainContext::default().block_on(async {
         let engine = drivesync_engine::Engine::open(drivesync_engine::EngineConfig {
             data_directory: directory,

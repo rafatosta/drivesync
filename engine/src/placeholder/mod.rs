@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 const MAGIC: &[u8] = b"DriveSync placeholder\n";
 const NATIVE_MAGIC: &[u8] = b"DriveSync native reference\n";
-const VERSION: u32 = 1;
+const VERSION: u32 = 0;
 /// Maximum serialized descriptor size accepted during activation.
 pub const MAX_DESCRIPTOR_BYTES: usize = 16 * 1024;
 

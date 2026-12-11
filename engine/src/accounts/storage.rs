@@ -68,7 +68,7 @@ impl Storage {
                 .read_to_end(&mut bytes)
                 .map_err(|_| storage_error())?;
             let data: Data = serde_json::from_slice(&bytes).map_err(|_| storage_error())?;
-            if data.version != 1 || data.application != application {
+            if data.version != 0 || data.application != application {
                 return Err(storage_error());
             }
             let mut identities = std::collections::BTreeSet::new();
@@ -114,7 +114,7 @@ impl Storage {
             data
         } else {
             Data {
-                version: 1,
+                version: 0,
                 application,
                 records: BTreeMap::new(),
                 intent: None,

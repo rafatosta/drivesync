@@ -1,10 +1,8 @@
-//! In-memory setup choices and cleanup of legacy persisted drafts.
+//! In-memory setup choices.
 //! New setup does not persist incomplete choices or grant dashboard readiness.
 mod draft;
 mod validation;
-pub(crate) use draft::{discard_draft, SetupDraft};
-#[cfg(test)]
-pub(crate) use draft::{load_draft, save_draft};
+pub(crate) use draft::SetupDraft;
 use drivesync_engine::providers;
 pub(crate) use providers::{ConnectionMethod, RegisteredProvider};
 pub(crate) use validation::check_local_folder;

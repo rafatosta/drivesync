@@ -456,7 +456,6 @@ impl Orchestrator {
                             | OperationAction::CreateRemoteDirectory
                             | OperationAction::CreateLocalShortcut
                             | OperationAction::CreatePlaceholder
-                            | OperationAction::MigrateNativeReference
                             | OperationAction::Materialize
                     )
                     .then(|| result.effect.as_ref())
@@ -464,11 +463,7 @@ impl Orchestrator {
                     .and_then(|effect| {
                         refresh::Dependencies::for_effect(expected_item, effect).map(
                             |dependencies| {
-                                if matches!(
-                                    expected_action,
-                                    OperationAction::Materialize
-                                        | OperationAction::MigrateNativeReference
-                                ) {
+                                if matches!(expected_action, OperationAction::Materialize) {
                                     dependencies.include_source_path(source_path.clone())
                                 } else {
                                     dependencies

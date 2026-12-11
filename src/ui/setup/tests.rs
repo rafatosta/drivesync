@@ -3,7 +3,7 @@ use super::{
     dialog::SetupDialog,
     models::{SetupState, Step},
 };
-use crate::{application::Context, services::setup::SetupDraft};
+use crate::application::Context;
 use adw::{gtk, prelude::*};
 use drivesync_engine::Account;
 
@@ -275,14 +275,6 @@ pub(crate) fn exercise(
     assert!(find(&setup, "setup-start").is_sensitive());
     assert!(find_type::<adw::NavigationSplitView>(setup.upcast_ref()).is_none());
     assert_eq!(visible_windows(), 1);
-    assert!(
-        gtk::glib::MainContext::default()
-            .block_on(crate::services::setup::load_draft(&account.id))
-            .unwrap()
-            .local_uri
-            .is_none(),
-        "current choices must not be persisted"
-    );
     capture(&setup, "setup-single-window-review");
     setup.close();
     wait_until(|| !host.is_visible());
@@ -354,14 +346,6 @@ pub(crate) fn exercise(
     // A late saved identity remains registered when setup closes.
     let (host, nav, toasts) = new_host();
     let context = new_context(std::slice::from_ref(account));
-    gtk::glib::MainContext::default()
-        .block_on(crate::services::setup::save_draft(
-            &account.id,
-            &SetupDraft {
-                local_uri: Some(uri.clone()),
-            },
-        ))
-        .unwrap();
     let setup = super::controller::Controller::closing_with_late_account(
         &context,
         &nav,
@@ -370,26 +354,10 @@ pub(crate) fn exercise(
     );
     wait_until(|| !host.is_visible());
     assert!(!setup.is_visible());
-    assert!(
-        gtk::glib::MainContext::default()
-            .block_on(crate::services::setup::load_draft(&account.id))
-            .unwrap()
-            .local_uri
-            .as_deref()
-            == Some(uri.as_str())
-    );
 
     // Incomplete registrations remain available in the dashboard after restart.
     let (host, nav, toasts) = new_host();
     let context = new_context(std::slice::from_ref(account));
-    gtk::glib::MainContext::default()
-        .block_on(crate::services::setup::save_draft(
-            &account.id,
-            &SetupDraft {
-                local_uri: Some(uri.clone()),
-            },
-        ))
-        .unwrap();
     crate::application::navigation::show_accounts(
         &context,
         vec![account.clone()],
@@ -400,14 +368,6 @@ pub(crate) fn exercise(
     );
     wait_until(|| host.widget_name() == "drivesync-dashboard");
     assert!(host.is_visible());
-    assert!(
-        gtk::glib::MainContext::default()
-            .block_on(crate::services::setup::load_draft(&account.id))
-            .unwrap()
-            .local_uri
-            .as_deref()
-            == Some(uri.as_str())
-    );
     assert_eq!(visible_windows(), 1);
     assert!(contains(host.upcast_ref(), "dashboard-accounts"));
     host.close();
@@ -777,7 +737,7 @@ fn new_context(accounts: &[Account]) -> Context {
         .open(directory.join("accounts.json"))
         .unwrap();
     serde_json::to_writer(file, &serde_json::json!({
-        "version":1,"application":"com.rtosta.DriveSync.SetupFixture","records":records,"intent":null,
+        "version":0,"application":"com.rtosta.DriveSync.SetupFixture","records":records,"intent":null,
     })).unwrap();
     let engine = gtk::glib::MainContext::default()
         .block_on(drivesync_engine::Engine::open(

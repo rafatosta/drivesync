@@ -11,7 +11,7 @@ use std::{
 
 use crate::inventory::models::InventoryError;
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 0;
 
 pub(super) fn ensure_private_directory(directory: &Path) -> Result<(), InventoryError> {
     if !directory.exists() {
@@ -172,5 +172,33 @@ mod tests {
             .to_string_lossy()
             .ends_with(".sqlite3"));
         assert!(!first.to_string_lossy().contains("account/a"));
+    }
+    #[test]
+    fn unsupported_schema_is_refused_without_resetting_user_data() {
+        let connection = Connection::open_in_memory().unwrap();
+        let account = AccountId("account".into());
+        initialize(&connection, &account).unwrap();
+        let version: i64 = connection
+            .query_row("SELECT schema_version FROM inventory_meta", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(version, 0);
+        connection
+            .execute_batch(
+                "UPDATE inventory_meta SET schema_version = 9;
+             CREATE TABLE preserved_data (payload TEXT NOT NULL);
+             INSERT INTO preserved_data VALUES ('keep');",
+            )
+            .unwrap();
+        assert!(initialize(&connection, &account).is_err());
+        let preserved: (i64, String) = connection
+            .query_row(
+                "SELECT schema_version, payload FROM inventory_meta, preserved_data",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(preserved, (9, "keep".into()));
     }
 }

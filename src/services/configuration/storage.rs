@@ -12,7 +12,7 @@ pub(super) fn invalid() -> glib::Error {
 impl Configuration {
     pub(super) fn encode(&self) -> String {
         let key = glib::KeyFile::new();
-        key.set_integer("Configuration", "version", 2);
+        key.set_integer("Configuration", "version", 0);
         key.set_boolean("Configuration", "on-demand", self.on_demand);
         key.set_string("Configuration", "account-id", &self.account_id.0);
         key.set_string("Configuration", "local-uri", &self.local_uri);
@@ -48,38 +48,24 @@ impl Configuration {
         let key = glib::KeyFile::new();
         key.load_from_data(text, glib::KeyFileFlags::NONE)?;
         let version = key.integer("Configuration", "version")?;
-        if !matches!(version, 1 | 2)
-            || key.string("Configuration", "account-id")?.as_str() != account_id.0
-        {
+        if version != 0 || key.string("Configuration", "account-id")?.as_str() != account_id.0 {
             return Err(invalid());
         }
         let value = Self {
-            preferences: if key.has_group("Synchronization") {
-                drivesync_engine::SynchronizationPreferences {
-                    direction: match key.string("Synchronization", "direction")?.as_str() {
-                        "bidirectional" => {
-                            drivesync_engine::SynchronizationDirection::Bidirectional
-                        }
-                        "download" => drivesync_engine::SynchronizationDirection::DownloadOnly,
-                        "upload" => drivesync_engine::SynchronizationDirection::UploadOnly,
-                        _ => return Err(invalid()),
-                    },
-                    propagate_deletions: key.boolean("Synchronization", "propagate-deletions")?,
-                    confirm_deletions: key.boolean("Synchronization", "confirm-deletions")?,
-                }
-            } else {
-                drivesync_engine::SynchronizationPreferences::default()
+            preferences: drivesync_engine::SynchronizationPreferences {
+                direction: match key.string("Synchronization", "direction")?.as_str() {
+                    "bidirectional" => drivesync_engine::SynchronizationDirection::Bidirectional,
+                    "download" => drivesync_engine::SynchronizationDirection::DownloadOnly,
+                    "upload" => drivesync_engine::SynchronizationDirection::UploadOnly,
+                    _ => return Err(invalid()),
+                },
+                propagate_deletions: key.boolean("Synchronization", "propagate-deletions")?,
+                confirm_deletions: key.boolean("Synchronization", "confirm-deletions")?,
             },
             on_demand: key.boolean("Configuration", "on-demand")?,
             account_id: account_id.clone(),
             local_uri: key.string("Configuration", "local-uri")?.into(),
-            local_display_path: if version == 2 {
-                key.string("Configuration", "local-display-path")?.into()
-            } else {
-                crate::services::local_folder::display(
-                    key.string("Configuration", "local-uri")?.as_str(),
-                )
-            },
+            local_display_path: key.string("Configuration", "local-display-path")?.into(),
             remote_id: key.string("Configuration", "remote-id")?.into(),
             remote_path: key.string("Configuration", "remote-path")?.into(),
         };

@@ -588,7 +588,6 @@ impl PersistingOperator {
                         op.action,
                         OperationAction::RegisterIdentity
                             | OperationAction::CreateLocalShortcut
-                            | OperationAction::MigrateNativeReference
                             | OperationAction::RenameLocal
                             | OperationAction::MoveLocal
                             | OperationAction::RenameRemote
@@ -600,15 +599,11 @@ impl PersistingOperator {
                         return Err(filesystem::stale());
                     }
                     if r.local.state == FileState::Present
-                        && !r.remote.id.as_ref().is_some_and(|id| {
-                            crate::projections::content_matches(&r.local, id)
-                                || (op.action == OperationAction::MigrateNativeReference
-                                    && crate::providers::google::workspace::matches_link(
-                                        id,
-                                        &r.local.size,
-                                        &r.local.checksum,
-                                    ))
-                        })
+                        && !r
+                            .remote
+                            .id
+                            .as_ref()
+                            .is_some_and(|id| crate::projections::content_matches(&r.local, id))
                     {
                         return Err(filesystem::stale());
                     }
@@ -620,10 +615,7 @@ impl PersistingOperator {
                 _ => {}
             }
         }
-        if crate::projections::workspace(&r.remote)
-            && r.local.state == FileState::Present
-            && op.action != OperationAction::MigrateNativeReference
-        {
+        if crate::projections::workspace(&r.remote) && r.local.state == FileState::Present {
             let Evidence::Known(mime) = &r.remote.mime_type else {
                 return Err(filesystem::stale());
             };
@@ -669,31 +661,7 @@ impl PersistingOperator {
                 {
                     return Err(filesystem::stale());
                 }
-                if op.action == OperationAction::MigrateNativeReference {
-                    let old = snapshot
-                        .baseline
-                        .local
-                        .as_ref()
-                        .ok_or_else(filesystem::stale)?;
-                    let remote = snapshot
-                        .baseline
-                        .remote
-                        .as_ref()
-                        .ok_or_else(filesystem::stale)?;
-                    if old.identity != r.local.identity
-                        || old.path != r.local.path
-                        || old.checksum != r.local.checksum
-                        || old.size != r.local.size
-                        || remote.id != r.remote.id
-                        || remote.name != r.remote.name
-                        || remote.parents != r.remote.parents
-                        || !matches!((&old.name, &remote.name), (Evidence::Known(local), Evidence::Known(remote)) if local == &format!("{remote}.html"))
-                    {
-                        return Err(filesystem::stale());
-                    }
-                    self.filesystem
-                        .check_absent(&Filesystem::migration_target(op)?)?;
-                }
+
                 if op.deletion_refusal.is_some() || op.action == OperationAction::RestoreRemote {
                     self.validate_restoration(r, &snapshot, context)?;
                 }

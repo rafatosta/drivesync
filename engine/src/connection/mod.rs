@@ -285,8 +285,6 @@ mod live_stage12_tests;
 
 #[cfg(test)]
 mod harness;
-#[cfg(test)]
-pub(crate) use harness::run_isolated_trash_test;
 
 #[cfg(test)]
 mod live_on_demand_tests;

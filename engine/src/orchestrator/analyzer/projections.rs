@@ -74,64 +74,6 @@ pub(super) fn analyze(
             DecisionStatus::Defer,
         ));
     };
-    if projections::managed_legacy(file) {
-        if file.remote.name != old_remote.name || file.remote.parents != old_remote.parents {
-            return Some(blocked(
-                "Legacy migration waits for unchanged associated remote metadata.",
-                Reason::ProjectionEvidence,
-                DecisionStatus::Defer,
-            ));
-        }
-        let Some(target_name) = projections::local_name(name, mime) else {
-            return Some(blocked(
-                "Native reference destination cannot be represented.",
-                Reason::Other,
-                DecisionStatus::Unsupported,
-            ));
-        };
-        let Some(item) = file.identity.item_id.clone() else {
-            return Some(blocked(
-                "Legacy migration requires Inventory identity.",
-                Reason::Identity,
-                DecisionStatus::Defer,
-            ));
-        };
-        let Some(mut op) = operation_for(file, item, OperationAction::RenameLocal, false) else {
-            return Some(blocked(
-                "Legacy migration destination is unresolved or occupied.",
-                Reason::DestinationOrParent,
-                DecisionStatus::Defer,
-            ));
-        };
-        if file.environment.destination_local_occupied != Evidence::Known(false) {
-            return Some(blocked(
-                "Legacy migration destination is occupied or unverified.",
-                Reason::DestinationOrParent,
-                DecisionStatus::Defer,
-            ));
-        }
-        op.action = OperationAction::MigrateNativeReference;
-        op.step = 1;
-        if let Some(pre) = &mut op.preconditions {
-            pre.destination_free = Evidence::Known(true);
-        }
-        op.name = Some(target_name);
-        let (execution, checks) = assess_execution(file, std::slice::from_ref(&op));
-        let ready = execution == ExecutionStatus::Executable;
-        return Some(decision(
-            if ready {
-                DecisionStatus::Ready
-            } else {
-                DecisionStatus::Defer
-            },
-            "Migrate only verified managed HTML through staged publication and recoverable trash.",
-            validation,
-            changeset,
-            if ready { vec![op] } else { vec![] },
-            execution,
-            checks,
-        ));
-    }
     if (file.local.identity != old_local.identity
         && file.environment.local_replacement != Evidence::Known(true))
         || !projections::content_matches(&file.local, id)

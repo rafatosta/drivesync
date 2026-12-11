@@ -157,35 +157,6 @@ pub(crate) fn content_matches(local: &LocalState, id: &RemoteId) -> bool {
         }
 }
 
-/// Legacy migration requires a bound baseline, exact inode and canonical provider bytes.
-/// A filename or redirect alone never identifies managed HTML.
-pub(crate) fn managed_legacy(file: &crate::detectors::File) -> bool {
-    let Some(old) = &file.baseline.local else {
-        return false;
-    };
-    let Some(remote) = &file.baseline.remote else {
-        return false;
-    };
-    let Some(id) = &file.identity.remote_id else {
-        return false;
-    };
-    file.baseline.state == crate::inventory::models::BaselineState::Synced
-        && file.baseline.projection
-            == Some(crate::inventory::models::ProjectionKind::GoogleWorkspaceShortcut)
-        && file.local.state == FileState::Present
-        && file.local.identity == old.identity
-        && matches!(&old.identity, Evidence::Known(identity) if identity.birth_ns.is_some())
-        && file.local.path == old.path
-        && file.local.name == old.name
-        && file.local.checksum == old.checksum
-        && file.local.size == old.size
-        && file.local.representation
-            == Evidence::Known(crate::placeholder::LocalRepresentation::Content)
-        && remote.id.as_ref() == Some(id)
-        && workspace::matches_link(id, &file.local.size, &file.local.checksum)
-        && matches!((&old.name, &remote.name), (Evidence::Known(local), Evidence::Known(remote)) if local == &format!("{remote}.html"))
-}
-
 /// Document revisions do not change link bytes; names, scope and supported representation still must match.
 pub(crate) fn same_representation(current: &RemoteState, previous: &RemoteState) -> bool {
     workspace(current)

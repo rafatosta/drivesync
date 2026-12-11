@@ -1232,3 +1232,23 @@ pub(crate) fn use_isolated_vault(accounts: &mut Accounts) {
 pub(crate) fn use_shared_vault(accounts: &mut Accounts, vault: Arc<FakeVault>) {
     accounts.vault = vault;
 }
+
+#[test]
+fn unsupported_storage_version_is_refused_without_rewriting_records() {
+    let directory = std::env::temp_dir().join(format!(
+        "accounts-version-{}-{}",
+        std::process::id(),
+        now().unwrap().unix_millis
+    ));
+    drop(Storage::open(directory.clone(), "test.accounts".into()).unwrap());
+    let path = directory.join("accounts.json");
+    let mut data: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(data["version"], 0);
+    data["version"] = 9.into();
+    let bytes = serde_json::to_vec(&data).unwrap();
+    std::fs::write(&path, &bytes).unwrap();
+    assert!(Storage::open(directory.clone(), "test.accounts".into()).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    std::fs::remove_dir_all(directory).unwrap();
+}

@@ -504,18 +504,11 @@ simulator names/identities and a wire-format oracle. NAT-01 covers all five supp
 types and genuine HTML in both modes; NAT-02 covers browser URL delegation, multiple
 accounts, copies, offline delegation and cold Engine restart. NAT-03/04 exercise
 bidirectional location changes, existing conflict choices and recoverable trash.
-NAT-05 refuses copied/invalid artifacts and removed representation suffixes. NAT-06
-bootstraps a previous-release Inventory association, then checks migration, genuine
-HTML preservation, collisions and repeated restart. NAT-08 mixes native metadata and
-binary materializations at N=1,2,4 using provider gates. NAT-09 exercises remote
-refusal/outage, recovery after session restart and account removal. These use real Engine, Inventory and
-filesystem instances, not Analyzer-only mocks.
-
-NAT-07 also runs the Operations regression
-`native_migration_crash_windows_recover_the_same_identity_without_remote_effects`:
-durable checkpoint barriers interrupt staged publication, trash-receipt persistence,
-HTML retirement and effect confirmation. Each restart retains the remote ID and makes
-no remote mutation or media/export request. Generic reservation and F1–F5 regressions
-remain part of the existing suites. A successful finite suite is not desktop acceptance.
+NAT-05 refuses copied/invalid artifacts and removed representation suffixes. NAT-08
+mixes native metadata and binary materializations at N=1,2,4 using provider gates.
+NAT-09 exercises remote refusal/outage, recovery after session restart and account
+removal. These use real Engine, Inventory and filesystem instances. Generic recovery,
+reservation and F1–F5 regressions remain part of the existing suites. A successful
+finite suite is not desktop acceptance.
 NAT-10 requires the installed Flatpak/Nautilus/portal procedure in
 [Desktop integration](DESKTOP_INTEGRATION.md#desktop-acceptance-procedure).

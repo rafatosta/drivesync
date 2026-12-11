@@ -700,9 +700,7 @@ fn recent_activity(
         Action::RemoveLocal | Action::TrashRemote => Kind::Trash,
         Action::RestoreRemote => Kind::Update,
         Action::CreateLocalDirectory | Action::CreateRemoteDirectory => Kind::CreateFolder,
-        Action::CreateLocalShortcut
-        | Action::CreatePlaceholder
-        | Action::MigrateNativeReference => Kind::ProjectShortcut,
+        Action::CreateLocalShortcut | Action::CreatePlaceholder => Kind::ProjectShortcut,
         Action::RegisterIdentity | Action::Adopt | Action::ConfirmBaseline => return None,
     };
     let effect = operation.applied_effect.as_ref()?;

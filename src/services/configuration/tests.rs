@@ -15,7 +15,7 @@ fn fixture() -> Configuration {
     }
 }
 #[test]
-fn completed_record_rejects_legacy_drafts_wrong_accounts_and_invalid_fields() {
+fn completed_record_rejects_incomplete_records_wrong_accounts_and_invalid_fields() {
     let value = fixture();
     assert_eq!(
         Configuration::decode(&value.account_id, &value.encode()).unwrap(),
@@ -23,13 +23,18 @@ fn completed_record_rejects_legacy_drafts_wrong_accounts_and_invalid_fields() {
     );
     assert!(Configuration::decode(&AccountId("other".into()), &value.encode()).is_err());
     assert!(Configuration::decode(&value.account_id, "[Setup]\nlocal-uri=file:///tmp").is_err());
-    let v1 = value
-        .encode()
-        .replace("version=2", "version=1")
-        .replace("local-display-path=/tmp/with spaces\n", "");
-    let migrated = Configuration::decode(&value.account_id, &v1).unwrap();
-    assert_eq!(migrated.local_uri, value.local_uri);
-    assert_eq!(migrated.local_display_path, "/tmp/with spaces");
+    let encoded = value.encode();
+    for invalid in [
+        encoded.replace("version=0", "version=9"),
+        encoded.replace("local-display-path=/tmp/with spaces\n", ""),
+        encoded
+            .split("[Synchronization]")
+            .next()
+            .unwrap()
+            .to_owned(),
+    ] {
+        assert!(Configuration::decode(&value.account_id, &invalid).is_err());
+    }
     for bad in [
         Configuration {
             remote_id: String::new(),
@@ -87,6 +92,10 @@ fn completed_records_replace_atomically_and_corruption_is_not_absence() {
                     std::fs::metadata(&path).unwrap().permissions().mode() & 0o077,
                     0
                 );
+                let unsupported = value.encode().replace("version=0", "version=9");
+                std::fs::write(&path, &unsupported).unwrap();
+                assert!(read(&file, &value.account_id).await.is_err());
+                assert_eq!(std::fs::read_to_string(&path).unwrap(), unsupported);
                 std::fs::write(&path, "broken").unwrap();
                 assert!(read(&file, &value.account_id).await.is_err());
             })
@@ -214,20 +223,6 @@ fn account_policy_round_trips_atomically_and_invalid_values_are_rejected() {
             .replace("confirm-deletions=false", "confirm-deletions=invalid")
     )
     .is_err());
-}
-
-#[test]
-fn missing_optional_policy_uses_safe_defaults_without_changing_roots() {
-    let value = fixture();
-    let text = value.encode();
-    let existing = text.split("[Synchronization]").next().unwrap();
-    let decoded = Configuration::decode(&value.account_id, existing).unwrap();
-    assert_eq!(decoded.local_uri, value.local_uri);
-    assert_eq!(decoded.remote_id, value.remote_id);
-    assert_eq!(
-        decoded.preferences,
-        drivesync_engine::SynchronizationPreferences::default()
-    );
 }
 
 #[test]

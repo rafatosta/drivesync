@@ -619,15 +619,7 @@ impl Filesystem {
         if request.operation.action == OperationAction::Materialize {
             self.check_absent(&Self::materialization_target(&request.operation)?)?;
         }
-        let migration_target = (request.operation.action
-            == OperationAction::MigrateNativeReference)
-            .then(|| Self::migration_target(&request.operation))
-            .transpose()?;
-        if let Some(target) = &migration_target {
-            self.check_absent(target)?;
-            self.check(&request.local)?;
-        }
-        let dest = self.entry(migration_target.as_deref().unwrap_or(path))?;
+        let dest = self.entry(path)?;
         let stage_path = path.with_file_name(format!(
             ".drivesync-transfer-{}",
             execution_key(&request.execution_id)
@@ -673,7 +665,6 @@ impl Filesystem {
             OperationAction::Download
                 | OperationAction::UpdateLocalContent
                 | OperationAction::CreateLocalShortcut
-                | OperationAction::MigrateNativeReference
                 | OperationAction::CreatePlaceholder
                 | OperationAction::Materialize
         ) && journal.is_some()
@@ -683,7 +674,7 @@ impl Filesystem {
         }
         if matches!(
             request.operation.action,
-            OperationAction::CreateLocalShortcut | OperationAction::MigrateNativeReference
+            OperationAction::CreateLocalShortcut
         ) {
             output
                 .set_permissions(std::fs::Permissions::from_mode(0o444))
@@ -731,15 +722,8 @@ impl Filesystem {
             dest.parent
                 .sync_all()
                 .map_err(|error_| error(error_).uncertain())?;
-            let local = self
-                .observe(migration_target.as_deref().unwrap_or(path))
-                .map_err(OperatorError::uncertain)?;
-            if migration_target.is_some() {
-                // Publish before retiring the old reference. Both identities and the trash receipt
-                // survive interruption; no SQLite/filesystem atomicity is assumed.
-                self.remove_to_trash(request, journal)
-                    .map_err(OperatorError::uncertain)?;
-            }
+            let local = self.observe(path).map_err(OperatorError::uncertain)?;
+
             if request.operation.action == OperationAction::Materialize {
                 self.finish_materialization(&request.operation, &local)
                     .map_err(OperatorError::uncertain)

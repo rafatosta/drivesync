@@ -1,7 +1,5 @@
-use super::draft::draft_file;
 use super::*;
 use adw::gtk::{gio, glib};
-use drivesync_engine::AccountId;
 use gio::prelude::*;
 #[test]
 fn local_folder_validation_checks_directory_type_and_current_access() {
@@ -42,20 +40,4 @@ fn local_folder_validation_checks_directory_type_and_current_access() {
         .unwrap();
     assert_eq!(std::fs::read(&file).unwrap(), b"preserved");
     std::fs::remove_dir_all(path).unwrap();
-}
-#[test]
-fn draft_round_trip_preserves_uri_without_completing_setup() {
-    let draft = SetupDraft {
-        local_uri: Some("file:///tmp/with%20spaces/%FF".into()),
-    };
-    assert_eq!(SetupDraft::decode(&draft.encode()).unwrap(), draft);
-    assert!(SetupDraft::decode("[broken").is_err());
-}
-#[test]
-fn account_identifiers_cannot_change_draft_directory() {
-    let file = draft_file(&AccountId("../../other/account".into()));
-    assert_eq!(
-        file.parent().unwrap().path().unwrap(),
-        glib::user_config_dir().join("drivesync/setup")
-    );
 }

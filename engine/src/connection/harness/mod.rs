@@ -1688,6 +1688,6 @@ fn native_suffix(mime: &str) -> Option<&'static str> {
 }
 fn expected_native_bytes(identity: &crate::models::FileIdentity, mime: &str) -> Vec<u8> {
     let quote = |text: &str| serde_json::to_string(text).unwrap();
-    format!("DriveSync native reference\n{{\"version\":1,\"identity\":{{\"account_id\":{},\"provider_id\":\"google\",\"sync_root_id\":{},\"item_id\":{},\"remote_id\":{}}},\"source\":{{\"method\":\"OpenRemote\",\"mime_type\":{}}}}}\n",
+    format!("DriveSync native reference\n{{\"version\":0,\"identity\":{{\"account_id\":{},\"provider_id\":\"google\",\"sync_root_id\":{},\"item_id\":{},\"remote_id\":{}}},\"source\":{{\"method\":\"OpenRemote\",\"mime_type\":{}}}}}\n",
         quote(&identity.account_id.0), quote(&identity.sync_root_id.0), quote(&identity.item_id.as_ref().unwrap().0), quote(&identity.remote_id.as_ref().unwrap().0), quote(mime)).into_bytes()
 }
