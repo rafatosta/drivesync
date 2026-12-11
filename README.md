@@ -87,8 +87,7 @@ To report a problem, include the commit identifier from the installer filename a
 
 ## Install the local checkout
 
-With the GNOME SDK and Rust extension specified in the selected Flatpak manifest
-already installed, build and install for the current user:
+Build and install for the current user:
 
 ```sh
 ./scripts/install-user.sh normal
@@ -96,7 +95,12 @@ already installed, build and install for the current user:
 ./scripts/install-user.sh devel
 ```
 
-The script uses `flatpak-builder` or the installed `org.flatpak.Builder` app.
+The script checks and installs missing dependencies: Flatpak (using apt-get, dnf,
+pacman or zypper, with administrative privileges when needed), the user Flathub
+remote, Flatpak Builder, and the runtime, SDK and extensions declared in the
+selected manifest. Package managers may ask for confirmation. It uses the host
+`flatpak-builder` when available; otherwise it installs `org.flatpak.Builder`
+for the current user. On other distributions, install Flatpak before running it.
 The normal variant requires personal credentials imported at runtime. Development
 can use `data/oauth/development.json` or `DRIVESYNC_GOOGLE_OAUTH_FILE`; these
 bootstrap overrides are ignored by the production app. Builds use separate
