@@ -377,10 +377,13 @@ async fn deliver_now(
 
 async fn deliver_files(
     handle: &OrchestratorHandle,
-    files: Vec<super::context::File>,
+    mut files: Vec<super::context::File>,
     cancel: &CancellationToken,
     delivery: &ActivityGuard,
 ) -> bool {
+    // Stable ordering keeps each finite capture ordered within both classes.
+    // The worker still validates evidence and enforces conflict ordering/fairness.
+    files.sort_by_cached_key(|file| !handle.requested(file.identity.item_id.as_ref()));
     let total = files.len();
     let progress = |sent| Details::count(Progress::new(Unit::Files, sent, Some(total)));
     let batch = delivery.child(Phase::Deliver, State::Running, progress(0));

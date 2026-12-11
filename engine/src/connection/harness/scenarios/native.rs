@@ -314,7 +314,8 @@ async fn nat08_native_metadata_and_materializations_share_existing_limit_suite_e
         };
         handle.request_refresh();
         h.wait_until("N independent native and binary effects held", |_| {
-            gate.arrivals() == n && handle.snapshot().work.active_plans == n
+            let frame = handle.snapshot();
+            gate.arrivals() == n && frame.work.active_plans == n + 1 && frame.work.queued_plans == 1
         })
         .await;
         assert_eq!(gate.arrivals(), n);

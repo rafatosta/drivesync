@@ -178,6 +178,7 @@ pub(super) fn direct(operator: Box<dyn Operator>) -> (Orchestrator, watch::Sende
     (
         Orchestrator {
             consent: Default::default(),
+            demands: Default::default(),
             on_demand: Arc::new(std::sync::atomic::AtomicBool::new(config.roots.on_demand)),
             initial_sync: super::initial_sync::InitialSync::default(),
             observations: Arc::default(),
@@ -510,6 +511,18 @@ async fn queue_backpressure_is_bounded_and_the_operation_lease_excludes_removal(
     handle.submit(file.clone()).await.unwrap();
     pause.started.notified().await;
     assert!(ownership.clone().try_write_owned().is_err());
+    let _demand = handle.demand(file.identity.item_id.clone().unwrap());
+    // Explicit demand wakes evidence intake with occupied slots. Backpressure begins at
+    // the bounded plan queue, then the bounded producer channel.
+    for index in 0..QUEUE_CAPACITY {
+        let mut queued = file.clone();
+        queued.identity.item_id = Some(crate::models::ItemId(format!("queued-{index}")));
+        handle.submit(queued).await.unwrap();
+    }
+    consolidated_when(handle.subscribe_snapshots(), |s| {
+        s.work.queued_plans == QUEUE_CAPACITY
+    })
+    .await;
     handle.submit(file).await.unwrap();
     let third = handle.submit(fixture());
     tokio::pin!(third);
@@ -2118,7 +2131,8 @@ async fn subtree_reservation_excludes_a_parent_while_an_unrelated_effect_progres
     parent.baseline.remote = Some(parent.remote.clone());
     parent.local.name = Evidence::Known("e".into());
     parent.local.path = Some("e".into());
-    handle.submit(parent).await.unwrap();
+    let _demand = handle.demand(crate::models::ItemId("parent".into()));
+    handle.submit(parent.clone()).await.unwrap();
     handle
         .submit(content_file("sibling", "unrelated.txt"))
         .await
@@ -2136,6 +2150,16 @@ async fn subtree_reservation_excludes_a_parent_while_an_unrelated_effect_progres
         .iter()
         .any(|r| r.operation.item_ref.0 == "parent"));
     pause.release.notify_waiters();
+    consolidated_when(handle.subscribe_snapshots(), |s| {
+        s.work.operations.confirmed == 2 && s.work.active_plans == 0
+    })
+    .await;
+    assert_eq!(
+        calls.requests.lock().unwrap().len(),
+        2,
+        "a queued conflicting plan must be reobserved after a verified write"
+    );
+    handle.submit(parent).await.unwrap();
     consolidated_when(handle.subscribe_snapshots(), |s| {
         s.work.operations.dispatched == 3
             && calls
@@ -2393,4 +2417,36 @@ async fn metadata_occ_invalidation_preserves_conflicts_but_real_store_failures_r
             assert_eq!(worker.process(file).await.decision, DecisionStatus::Defer);
         }
     }
+}
+
+#[tokio::test]
+async fn uncertain_effect_retires_unstarted_conflicting_plans_and_preserves_recovery() {
+    let (operator, calls) = mock(OperationResultStatus::Unconfirmed);
+    let (mut worker, _stop) = direct(operator);
+    let file = changed_file();
+    worker.process_correlated(file.clone(), None).await;
+    let first = worker.queued.pop_front().unwrap();
+    let mut waiting = file;
+    waiting.identity.item_id = Some(crate::models::ItemId("waiting".into()));
+    worker.process_correlated(waiting, None).await;
+    assert_eq!(worker.queued.len(), 1);
+    let Ok(flight) = worker.next_step(first).await else {
+        panic!("first operation must dispatch");
+    };
+    let result = worker
+        .operator
+        .execute_controlled(flight.request.clone(), flight.guard.clone())
+        .await;
+    let failed = worker.complete_step(flight, result);
+    assert!(failed.halted);
+    assert!(worker.queued[0].halted);
+    assert_eq!(worker.queued[0].dispatched, 0);
+    assert_eq!(calls.requests.lock().unwrap().len(), 1);
+    assert!(worker
+        .pending
+        .values()
+        .any(|pending| pending.issue.kind == SynchronizationIssueKind::RecoveryRequired));
+    let waiting = worker.queued.pop_front().unwrap();
+    assert!(worker.next_step(waiting).await.is_err());
+    assert_eq!(calls.requests.lock().unwrap().len(), 1);
 }

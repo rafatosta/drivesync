@@ -6,11 +6,15 @@
 //! Arpaci-Dusseau, *Operating Systems: Three Easy Pieces*, chapters 30 and 31,
 //! <https://pages.cs.wisc.edu/~remzi/OSTEP/>. Here Tokio's bounded MPSC channel
 //! suspends producers when full; the coordinator also gates intake by queued work
-//! and active tasks. Latest observations use a separate channel so invalidation
+//! independently of occupied execution slots while explicit demands await service.
+//! Without demand, occupied slots retain ordinary producer backpressure. Latest observations use a separate
+//! channel so invalidation
 //! does not depend on draining the work queue. This is backpressure, not a
 //! provider request-rate or bandwidth limiter.
 //!
-//! The coordinator admits the oldest compatible queued plan, allowing unrelated
+//! Explicit user demands receive at most three new-plan admissions before eligible
+//! regular work. Continuing reservations finish first. The coordinator otherwise
+//! admits the oldest compatible queued plan, allowing unrelated
 //! work to bypass a blocked plan but not an earlier conflicting waiter. It retains
 //! reservations across plan steps and uses a JoinSet for completion-driven dispatch.
 //! The per-session positive `max_concurrent_operations` bounds active effect tasks;
@@ -26,6 +30,7 @@
 mod analyzer;
 mod audit;
 pub(crate) mod consolidation;
+mod demand;
 mod initial_sync;
 pub(crate) mod observations;
 use consolidation::{Consolidator, Coordinator, OperationCounts, Phase, Plan, Snapshots};
@@ -93,6 +98,7 @@ struct Restored {
 pub(crate) struct OrchestratorHandle {
     pub(crate) consent: Arc<preferences::Consent>,
     on_demand: Arc<std::sync::atomic::AtomicBool>,
+    demands: Arc<demand::Demands>,
     pub(crate) admission: Arc<tokio::sync::Mutex<()>>,
     pub(crate) effects: Arc<RwLock<()>>,
     config: OrchestratorConfig,
@@ -121,6 +127,14 @@ impl Drop for OrchestratorHandle {
     }
 }
 impl OrchestratorHandle {
+    pub(crate) fn demand(&self, item: crate::models::ItemId) -> demand::Demand {
+        self.demands.register(item)
+    }
+
+    pub(crate) fn requested(&self, item: Option<&crate::models::ItemId>) -> bool {
+        self.demands.contains(item)
+    }
+
     pub(crate) fn set_on_demand(&self, enabled: bool) {
         self.on_demand
             .store(enabled, std::sync::atomic::Ordering::Release);
@@ -432,9 +446,11 @@ fn start_guarded(
     let effects = Arc::new(RwLock::new(()));
     let on_demand = Arc::new(std::sync::atomic::AtomicBool::new(config.roots.on_demand));
     let consent = Arc::new(preferences::Consent::default());
+    let demands = Arc::new(demand::Demands::default());
     let mut worker = Orchestrator {
         consent: consent.clone(),
         on_demand: on_demand.clone(),
+        demands: demands.clone(),
         initial_sync: restored.initial_sync,
         observations: observations.clone(),
         admission: admission.clone(),
@@ -494,6 +510,7 @@ fn start_guarded(
         consent,
         effects,
         on_demand,
+        demands,
         admission,
         config,
         files,
@@ -528,6 +545,7 @@ enum Command {
 struct Orchestrator {
     consent: Arc<preferences::Consent>,
     on_demand: Arc<std::sync::atomic::AtomicBool>,
+    demands: Arc<demand::Demands>,
     observations: Arc<observations::Observations>,
     initial_sync: initial_sync::InitialSync,
     admission: Arc<tokio::sync::Mutex<()>>,
@@ -572,16 +590,17 @@ impl Orchestrator {
         }
         self.coordinator.mark_ready();
         let mut tasks = tokio::task::JoinSet::new();
+        let mut fairness = demand::Fairness::default();
         let mut reservations: BTreeMap<SynchronizationItem, scheduler::Resources> = BTreeMap::new();
         loop {
             // Oldest compatible work may pass unrelated blocked work, but never an
             // earlier conflicting waiter. Reservations survive all steps of a plan.
             while tasks.len() < self.config.roots.max_concurrent_operations.get() {
-                let next =
+                let eligible =
                     self.queued
                         .iter()
                         .enumerate()
-                        .find(|(index, plan)| {
+                        .filter(|(index, plan)| {
                             reservations.contains_key(&plan.item)
                                 || (reservations
                                     .values()
@@ -590,7 +609,14 @@ impl Orchestrator {
                                         !waiting.resources.conflicts(&plan.resources)
                                     }))
                         })
-                        .map(|(index, _)| index);
+                        .map(|(index, plan)| {
+                            (
+                                index,
+                                reservations.contains_key(&plan.item),
+                                self.demands.contains(plan.item.item_id.as_ref()),
+                            )
+                        });
+                let next = fairness.select(eligible);
                 let Some(index) = next else {
                     break;
                 };
@@ -638,7 +664,8 @@ impl Orchestrator {
                     self.coordinator.update(self, None);
                     continue;
                 },
-                file=files.recv(), if self.queued.len() < QUEUE_CAPACITY && tasks.len() < self.config.roots.max_concurrent_operations.get() => match file {Some(file)=>file,None=>break},
+                file=files.recv(), if self.queued.len() < QUEUE_CAPACITY && (tasks.len() < self.config.roots.max_concurrent_operations.get() || self.demands.pending()) => match file {Some(file)=>file,None=>break},
+                _=self.demands.changed() => continue,
                 _=std::future::ready(()), if automatic => {
                     // The worker owns normal execution admission. Queued work wins above;
                     // assisted choices already waiting on the gate win its FIFO admission.

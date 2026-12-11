@@ -127,8 +127,8 @@ async fn materializations_and_mixed_effects_share_the_limit_suite_extended() {
             h.wait_until("N material effects held with bounded queued work", |_| {
                 let frame = handle.snapshot();
                 gate.arrivals() == workers
-                    && frame.queued_commands.is_some_and(|count| count > 0)
-                    && frame.work.active_plans == workers
+                    && frame.work.queued_plans == 1
+                    && frame.work.active_plans == workers + 1
             })
             .await;
             assert_eq!(gate.arrivals(), workers);

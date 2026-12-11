@@ -524,14 +524,38 @@ async fn a_local_edit_of_a_read_only_remote_file_is_kept_and_not_uploaded_suite_
 /// and reuse the old path for another identity. Missing paths never prove old effects.
 #[tokio::test]
 async fn causal_rename_move_atomic_save_and_path_reuse_retire_only_obsolete_waits_suite_extended() {
+    causal_path_reuse(false).await;
+}
+
+#[tokio::test]
+async fn demand_intake_during_ancestor_moves_retires_queued_obsolete_plans_suite_extended() {
+    causal_path_reuse(true).await;
+}
+
+async fn causal_path_reuse(demand: bool) {
+    let seed = Seed::new().local_file("A/one.txt", b"one").local_dir("T");
+    let seed = if demand {
+        seed.remote_file("demand.bin", b"demand")
+    } else {
+        seed
+    };
     let mut h = Scenario::new("f4-causal-path-reuse")
-        .account(
-            "a",
-            Seed::new().local_file("A/one.txt", b"one").local_dir("T"),
-        )
-        .launch(Mode::Plain)
+        .concurrency(if demand { 2 } else { 1 })
+        .account("a", seed)
+        .launch(if demand { Mode::OnDemand } else { Mode::Plain })
         .await;
     h.converge("a").await;
+    let active_demand = if demand {
+        let gate = Gate::new();
+        h.inject("a", Endpoint::Download, Fault::Hold(gate.clone()), Some(1));
+        let engine = h.engine.clone();
+        let path = h.local("a").path("demand.bin.dsync");
+        let request = tokio::spawn(async move { engine.materialize_path(path).await });
+        h.wait_gate(&gate).await;
+        Some((gate, request))
+    } else {
+        None
+    };
     let directory = h.remote_id("a", "A");
     let original = h.remote_id("a", "A/one.txt");
     let gate = Gate::new();
@@ -562,6 +586,19 @@ async fn causal_rename_move_atomic_save_and_path_reuse_retire_only_obsolete_wait
     h.remote("a").rename(&directory, "C");
     h.remote("a").move_to(&directory, &h.remote_id("a", "T"));
     gate.release();
+    if let Some((gate, request)) = active_demand {
+        h.wait_until("ancestor move and upload finish beside held demand", |h| {
+            h.local("a").exists("T/C/two.txt") && h.remote_has("a", "T/C/two.txt")
+        })
+        .await;
+        gate.release();
+        let path = tokio::time::timeout(std::time::Duration::from_secs(30), request)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), b"demand");
+    }
     h.converge_data("a").await;
     h.settle("a").await;
     h.converge("a").await;

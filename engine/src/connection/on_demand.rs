@@ -48,6 +48,7 @@ impl Engine {
                 drop(inner);
                 let mut updates = worker.subscribe();
                 let mut admitted = false;
+                let mut _demand = None;
                 let requested_at = crate::orchestrator::timestamp();
                 loop {
                     if worker.stopping() {
@@ -105,6 +106,7 @@ impl Engine {
                     }
                     if !admitted && (file.baseline.projection == Some(crate::inventory::models::ProjectionKind::Native)
                         || file.pending_operations.iter().any(|op| op.action == crate::models::OperationAction::Materialize && matches!(op.state, crate::inventory::models::OperationState::Pending | crate::inventory::models::OperationState::Running | crate::inventory::models::OperationState::AppliedUnconfirmed))) {
+                        _demand = Some(worker.demand(item_id.clone()));
                         worker.request_refresh();
                         admitted = true;
                     }
@@ -129,6 +131,7 @@ impl Engine {
                                 SynchronizationErrorKind::InvalidObservation,
                             ));
                         }
+                        _demand = Some(worker.demand(item_id.clone()));
                         detectors.request_materialization(item_id.clone());
                         worker.request_refresh();
                         admitted = true;

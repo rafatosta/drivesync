@@ -5,6 +5,7 @@ mod concurrency;
 mod conflicts;
 mod initial;
 mod known_issues;
+mod latency;
 mod monitoring;
 mod native;
 mod on_demand;

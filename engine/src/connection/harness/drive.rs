@@ -138,7 +138,7 @@ struct RequestResult {
 /// Blocks a matching request until the test releases it, so the scenario controls interleavings.
 #[derive(Default)]
 pub(crate) struct Gate {
-    state: Mutex<(usize, bool)>,
+    state: Mutex<(usize, bool, Option<std::time::Instant>)>,
     open: Condvar,
     arrived: tokio::sync::Notify,
 }
@@ -149,6 +149,7 @@ impl Gate {
     fn pass(&self) {
         let mut state = self.state.lock().unwrap();
         state.0 += 1;
+        state.2.get_or_insert_with(std::time::Instant::now);
         self.arrived.notify_one();
         while !state.1 {
             state = self.open.wait(state).unwrap();
@@ -166,6 +167,9 @@ impl Gate {
     pub fn release(&self) {
         self.state.lock().unwrap().1 = true;
         self.open.notify_all();
+    }
+    pub fn first_arrival(&self) -> Option<std::time::Instant> {
+        self.state.lock().unwrap().2
     }
     pub fn arrivals(&self) -> usize {
         self.state.lock().unwrap().0
@@ -410,6 +414,9 @@ impl DriveSim {
             .iter()
             .map(|gate| (gate.arrivals(), gate.is_released()))
             .collect()
+    }
+    pub fn elapsed_ms(&self) -> u128 {
+        self.inner.lock().unwrap().started.elapsed().as_millis()
     }
     pub fn diagnostics(&self) -> Vec<Value> {
         self.inner.lock().unwrap().diagnostics.clone()

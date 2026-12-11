@@ -482,6 +482,7 @@ impl Orchestrator {
                 self.remote_refresh.notify_one();
             }
         } else {
+            self.invalidate_queued(&resources);
             self.operation_counts.unconfirmed += 1;
             let kind = match result.status {
                 OperationResultStatus::Unconfirmed => SynchronizationIssueKind::RecoveryRequired,
@@ -584,6 +585,7 @@ impl Orchestrator {
     /// Persistent conflicts and uncertain effects survive and are recovered normally.
     /// This is semantic work invalidation, not a special rename or pathname retry.
     fn invalidate_transient(&mut self, resources: &Resources) {
+        self.invalidate_queued(resources);
         let stale: Vec<_> = self
             .pending
             .iter()
@@ -596,6 +598,20 @@ impl Orchestrator {
             self.pending.remove(&key);
             self.blockers.remove(&key);
             self.retries.resolved(&key);
+        }
+    }
+
+    /// An execution receipt supersedes conflicting unstarted plans. This never
+    /// clears durable recovery evidence or alters plans that already dispatched.
+    fn invalidate_queued(&mut self, resources: &Resources) {
+        // A queued plan has not acquired a durable effect yet. A completed
+        // conflicting execution supersedes its inputs even before detectors publish
+        // the next capture. Continuing plans keep their verified receipts/reservations.
+        for plan in &mut self.queued {
+            if plan.dispatched == 0 && resources.conflicts(&plan.resources) {
+                plan.halted = true;
+                plan.outcome.decision = DecisionStatus::Defer;
+            }
         }
     }
 
