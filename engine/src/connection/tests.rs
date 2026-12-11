@@ -2214,3 +2214,60 @@ async fn disabled_drive_api_preserves_account_and_recovers_without_reauthorizati
         assert_eq!(f.server.requests.lock().unwrap().len(), 4);
     }
 }
+
+#[tokio::test]
+async fn rejected_preconditions_are_waits_but_uncertain_and_failed_effects_keep_diagnostics() {
+    use crate::{
+        activity::{ActivityId, ActivityModule, ActivityReference},
+        orchestrator::{consolidation as c, DispatchStatus},
+    };
+    let fixture = Fixture::new(replies("precondition-diagnostic")).await;
+    let account = fixture.connected().await;
+    fixture
+        .engine
+        .start_synchronization(fixture.sync_request(&account))
+        .await
+        .unwrap();
+    fixture
+        .engine
+        .stop_synchronization(account.id.clone())
+        .await
+        .unwrap();
+    let inputs = fixture.engine.synchronization_snapshots().await;
+    let mut root = (*inputs.accounts[&account.id].root).clone();
+    for (status, code, expected) in [
+        (DispatchStatus::Skipped, "PreconditionFailed", 0),
+        (DispatchStatus::Failed, "PreconditionFailed", 1),
+        (DispatchStatus::Unconfirmed, "PreconditionFailed", 1),
+        (DispatchStatus::Skipped, "Unavailable", 1),
+    ] {
+        root.revision += 1;
+        root.results = Arc::from([c::Coordination {
+            identity: ActivityReference {
+                module: ActivityModule::Orchestrator, producer: root.session, session: root.session,
+                account: account.id.clone(), root: Some(root.scope.root.clone()), id: ActivityId(999),
+            },
+            correlation: None, phase: c::Phase::Execution,
+            started: std::time::Instant::now(), ended: Some(std::time::Instant::now()),
+            dispatch: Some(c::Dispatch {
+                id: crate::models::Id("diagnostic".into()), action: crate::models::OperationAction::ConfirmBaseline,
+                item: crate::SynchronizationItem { item_id: None, local_path: Some("file".into()), display_name: None, remote_id: None },
+                kind: None, outcome: Some(status),
+                failure: Some(serde_json::from_value(serde_json::json!({ "code": code, "retryable": false, "message": "verification" })).unwrap()),
+            }),
+        }]);
+        fixture.engine.inner.views.publish(
+            synchronization::AccountSnapshot {
+                root: Arc::new(root.clone()),
+            },
+            false,
+        );
+        assert_eq!(
+            fixture
+                .engine
+                .synchronization_failure_details(&account.id)
+                .len(),
+            expected
+        );
+    }
+}

@@ -491,6 +491,7 @@ impl Context {
                                     let current = local_state((*entry).clone());
                                     crate::evidence::portal_directory_slot(&current, old_local, &file.remote, old_remote)
                                         || crate::evidence::portal_reference_slot(&current, old_local, &file.remote, old_remote, &file.identity)
+                                        || crate::evidence::portal_placeholder_slot(&current, old_local, &file.remote, old_remote, &file.identity)
                                 })
                             && view.owners.get(&path) == Some(&1)
                             && !file.pending_operations.iter().any(|operation| matches!(operation.state,
@@ -508,6 +509,8 @@ impl Context {
                             && entry.kind == Evidence::Known(FileKind::Regular)
                             && file.baseline.local.as_ref().is_some_and(|old| {
                                 old.kind == entry.kind && old.path.as_ref() == Some(&path)
+                                    && old.representation == Evidence::Known(crate::placeholder::LocalRepresentation::Content)
+                                    && entry.representation == old.representation
                             })
                             && file.baseline.remote.as_ref().is_some_and(|old| {
                                 old.id == file.identity.remote_id

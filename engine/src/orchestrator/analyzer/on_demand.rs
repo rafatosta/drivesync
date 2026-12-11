@@ -52,7 +52,8 @@ pub(super) fn analyze(
         || file.identity.sync_root_id != descriptor.identity().sync_root_id
         || file.identity.remote_id.as_ref() != Some(&descriptor.identity().remote_id)
         || !file.baseline.local.as_ref().is_some_and(|old| {
-            old.identity == file.local.identity
+            (old.identity == file.local.identity
+                || file.environment.local_replacement == Evidence::Known(true))
                 && old.representation == file.local.representation
                 && old.checksum == file.local.checksum
         })
@@ -64,6 +65,16 @@ pub(super) fn analyze(
         return Some(blocked(
             DecisionStatus::Defer,
             "Placeholder reconciliation requires complete current scope evidence.",
+        ));
+    }
+    if file.environment.local_replacement == Evidence::Known(true) {
+        return Some(metadata_plan(
+            file,
+            &file.local,
+            &file.remote,
+            OperationAction::ConfirmBaseline,
+            validation,
+            changeset,
         ));
     }
     let (

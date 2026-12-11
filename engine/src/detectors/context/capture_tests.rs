@@ -119,7 +119,12 @@ fn round(
     }
 }
 fn seed(context: &Context, local: LocalObservation, remote: RemoteObservation) {
-    let projection = if crate::projections::workspace(&remote_state(remote.clone())) {
+    let projection = if matches!(
+        local.representation,
+        Evidence::Known(crate::placeholder::LocalRepresentation::Placeholder(_))
+    ) {
+        ProjectionKind::RemoteOnlyShortcut
+    } else if crate::projections::workspace(&remote_state(remote.clone())) {
         ProjectionKind::GoogleWorkspaceShortcut
     } else {
         ProjectionKind::Native
@@ -231,6 +236,29 @@ fn portal_remount_tree_refresh_requires_verified_admission_and_preserves_invento
             );
             locals.push(reference);
             remotes.push(document);
+            let mut placeholder = local("folder/nested/binary.dsync", 5, false);
+            let binary = remote("placeholder-id", "binary", "nested-id", false);
+            let descriptor = crate::placeholder::Placeholder::new(
+                crate::placeholder::PlaceholderIdentity {
+                    account_id: context.config.account_id.clone(),
+                    provider_id: context.config.provider_id.clone(),
+                    sync_root_id: context.config.sync_root_id.clone(),
+                    item_id: ItemId("placeholder-id".into()),
+                    remote_id: binary.remote_id.clone().unwrap(),
+                },
+                crate::placeholder::ContentSource::Download,
+            )
+            .unwrap();
+            let bytes = descriptor.encode().unwrap();
+            let mut digest = crate::providers::google::semantics::ContentDigest::start();
+            digest.update(&bytes);
+            placeholder.size = Evidence::Known(bytes.len() as u64);
+            placeholder.checksum = Evidence::Known(digest.finish());
+            placeholder.representation = Evidence::Known(
+                crate::placeholder::LocalRepresentation::Placeholder(Box::new(descriptor)),
+            );
+            locals.push(placeholder);
+            remotes.push(binary);
             for (local, remote) in locals.iter().cloned().zip(remotes.iter().cloned()) {
                 seed(&context, local, remote);
             }
@@ -272,11 +300,11 @@ fn portal_remount_tree_refresh_requires_verified_admission_and_preserves_invento
                 .iter()
                 .filter(|file| file.identity.item_id.is_some())
                 .collect();
-            assert_eq!(associated.len(), 4);
+            assert_eq!(associated.len(), 5);
             if verified {
                 assert_eq!(
                     files.len(),
-                    4,
+                    5,
                     "each revalidated slot has exactly one candidate"
                 );
             }
@@ -287,6 +315,7 @@ fn portal_remount_tree_refresh_requires_verified_admission_and_preserves_invento
                     assert_ne!(file.identity.local_identity, file.local.identity);
                 } else if file.baseline.local.as_ref().unwrap().kind
                     == Evidence::Known(crate::models::FileKind::Directory)
+                    || file.baseline.projection == Some(ProjectionKind::RemoteOnlyShortcut)
                 {
                     assert_eq!(file.local.state, FileState::Unknown);
                 }

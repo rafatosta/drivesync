@@ -351,7 +351,7 @@ impl PersistingOperator {
         result
     }
     /// Revalidate a synchronized slot after a complete, unambiguous rescan.
-    /// Directory and native-reference identity refresh requires verified Portal admission.
+    /// Directory and managed-reference identity refresh requires verified Portal admission.
     fn validate_replacement(
         &self,
         r: &ExecuteOperationRequest,
@@ -369,6 +369,13 @@ impl PersistingOperator {
                 .is_some_and(|(local, remote)| {
                     crate::evidence::portal_directory_slot(&r.local, local, &r.remote, remote)
                         || crate::evidence::portal_reference_slot(
+                            &r.local,
+                            local,
+                            &r.remote,
+                            remote,
+                            &stored.identity,
+                        )
+                        || crate::evidence::portal_placeholder_slot(
                             &r.local,
                             local,
                             &r.remote,

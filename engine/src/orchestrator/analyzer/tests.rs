@@ -1309,3 +1309,69 @@ fn new_remote_duplicate_registers_its_identity_before_the_rename() {
     );
     assert_eq!(result.operations[1].name.as_deref(), Some("file (1).txt"));
 }
+
+#[test]
+fn portal_placeholder_refresh_confirms_identity_without_materializing_or_uploading() {
+    use crate::placeholder::{
+        ContentSource, LocalRepresentation, Placeholder, PlaceholderIdentity,
+    };
+    let mut f = fixture();
+    let descriptor = Placeholder::new(
+        PlaceholderIdentity {
+            account_id: f.identity.account_id.clone(),
+            provider_id: crate::models::ProviderId("google".into()),
+            sync_root_id: f.identity.sync_root_id.clone(),
+            item_id: f.identity.item_id.clone().unwrap(),
+            remote_id: f.identity.remote_id.clone().unwrap(),
+        },
+        ContentSource::Download,
+    )
+    .unwrap();
+    let bytes = descriptor.encode().unwrap();
+    let mut digest = crate::providers::google::semantics::ContentDigest::start();
+    digest.update(&bytes);
+    f.local.path = Some("folder/file.txt.dsync".into());
+    f.local.name = Evidence::Known("file.txt.dsync".into());
+    f.local.size = Evidence::Known(bytes.len() as u64);
+    f.local.checksum = Evidence::Known(digest.finish());
+    f.local.representation =
+        Evidence::Known(LocalRepresentation::Placeholder(Box::new(descriptor)));
+    f.baseline.local = Some(f.local.clone());
+    f.baseline.projection = Some(crate::inventory::models::ProjectionKind::RemoteOnlyShortcut);
+    f.environment.on_demand = true;
+    f.environment.destination_local_parent = f.local.parent.clone();
+    f.environment.destination_remote_parent_id = Evidence::Known(RemoteId("parent-a".into()));
+    if let Evidence::Known(identity) = &mut f.local.identity {
+        identity.device_id += 1;
+        identity.inode += 100;
+    }
+    let matches = |f: &File| {
+        crate::evidence::portal_placeholder_slot(
+            &f.local,
+            f.baseline.local.as_ref().unwrap(),
+            &f.remote,
+            f.baseline.remote.as_ref().unwrap(),
+            &f.identity,
+        )
+    };
+    assert!(matches(&f));
+    f.environment.local_replacement = Evidence::Known(true);
+    let plan = analyze(&f);
+    assert_eq!(plan.status, DecisionStatus::Ready, "{plan:?}");
+    assert_eq!(plan.operations.len(), 1);
+    assert_eq!(plan.operations[0].action, OperationAction::ConfirmBaseline);
+    f.environment.on_demand = false;
+    assert_eq!(
+        analyze(&f).operations[0].action,
+        OperationAction::ConfirmBaseline
+    );
+    f.environment.on_demand = true;
+    f.environment.local_replacement = Evidence::NotCollected;
+    assert!(analyze(&f).operations.is_empty());
+    f.identity.account_id.0.push('x');
+    assert!(!matches(&f));
+    f.identity.account_id.0.pop();
+    f.local.checksum = checksum("edited");
+    assert!(!matches(&f));
+    assert!(analyze(&f).operations.is_empty());
+}

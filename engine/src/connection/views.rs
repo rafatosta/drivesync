@@ -210,6 +210,12 @@ impl Engine {
             .filter_map(|record| {
                 let dispatch = record.dispatch.as_ref()?;
                 let failure = dispatch.failure.as_ref()?;
+                // A rejected precondition before dispatch is a refresh wait, with no applied effect.
+                if dispatch.outcome == Some(crate::orchestrator::DispatchStatus::Skipped)
+                    && failure.code == "PreconditionFailed"
+                {
+                    return None;
+                }
                 Some(crate::SynchronizationFailureDetail {
                     item: dispatch.item.clone(),
                     code: failure.code.clone(),

@@ -50,6 +50,33 @@ pub(crate) fn portal_reference_slot(
             if crate::providers::google::workspace::reference(identity, mime).as_ref() == Some(actual.as_ref()))
 }
 
+/// Rebind an unchanged managed placeholder only within its persisted synchronized slot.
+/// Callers require verified Portal admission and a complete, unique scope scan.
+pub(crate) fn portal_placeholder_slot(
+    local: &LocalState,
+    previous: &LocalState,
+    remote: &RemoteState,
+    old_remote: &RemoteState,
+    identity: &FileIdentity,
+) -> bool {
+    previous.state == FileState::Present
+        && local.path.is_some()
+        && local.path == previous.path
+        && local.name == previous.name
+        && local.parent == previous.parent
+        && local.representation == previous.representation
+        && local.checksum == previous.checksum
+        && local.size == previous.size
+        && crate::conflicts::remote_matches(remote, old_remote)
+        && equivalent(local, remote)
+        && matches!(&local.representation,
+            Evidence::Known(crate::placeholder::LocalRepresentation::Placeholder(descriptor))
+            if descriptor.identity().account_id == identity.account_id
+                && descriptor.identity().sync_root_id == identity.sync_root_id
+                && Some(&descriptor.identity().item_id) == identity.item_id.as_ref()
+                && Some(&descriptor.identity().remote_id) == identity.remote_id.as_ref())
+}
+
 pub(crate) fn equivalent(local: &LocalState, remote: &RemoteState) -> bool {
     if local.state == FileState::Absent
         && remote.state == FileState::Absent
