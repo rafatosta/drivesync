@@ -22,28 +22,6 @@ jobs:
           path: source
           persist-credentials: false
 
-      - name: Provision production Desktop OAuth metadata
-        env:
-          OAUTH_JSON: ${{ secrets.GOOGLE_OAUTH_PRODUCTION_JSON }}
-        run: |
-          python3 - <<'PY'
-          import json, os, pathlib
-          raw = os.environ.get("OAUTH_JSON", "")
-          if not raw:
-              raise SystemExit("Missing repository secret GOOGLE_OAUTH_PRODUCTION_JSON")
-          try:
-              data = json.loads(raw)
-          except ValueError:
-              raise SystemExit("OAuth secret is not valid JSON") from None
-          client = data.get("installed") if isinstance(data, dict) else None
-          if not isinstance(client, dict) or not client.get("client_id"):
-              raise SystemExit("Expected downloaded Desktop OAuth JSON with installed.client_id")
-          path = pathlib.Path("source/data/oauth/production.json")
-          path.parent.mkdir(parents=True, exist_ok=True)
-          path.write_text(raw)
-          path.chmod(0o600)
-          PY
-
       - name: Install Flatpak tools and runtimes
         run: |
           sudo apt-get update
@@ -75,6 +53,8 @@ jobs:
             --repo="$RUNNER_TEMP/flatpak-repo" \
             "$RUNNER_TEMP/flatpak-build" source/flatpak/production-ci.json
           test -x "$RUNNER_TEMP/flatpak-build/files/bin/drivesync"
+          test ! -e "$RUNNER_TEMP/flatpak-build/files/share/drivesync/oauth.json"
+          python3 source/scripts/check-oauth-build.py "$RUNNER_TEMP/flatpak-build/files"
           grep -Fx 'name=com.rtosta.DriveSync' "$RUNNER_TEMP/flatpak-build/metadata"
           grep -Fx 'runtime=org.gnome.Platform/x86_64/50' "$RUNNER_TEMP/flatpak-build/metadata"
 
@@ -87,7 +67,7 @@ jobs:
             "$RUNNER_TEMP/flatpak-repo" "artifacts/$bundle" com.rtosta.DriveSync master
           cd artifacts
           sha256sum "$bundle" > "$bundle.sha256"
-          printf 'Experimental DriveSync build\nCommit: %s\nInstall: flatpak install --user ./%s\nRun: flatpak run com.rtosta.DriveSync\nOAuth verification is pending. No automatic updates are provided.\n' \
+          printf 'Experimental DriveSync build\nCommit: %s\nInstall: flatpak install --user ./%s\nRun: flatpak run com.rtosta.DriveSync\nPersonal Google OAuth credentials are required. No automatic updates are provided.\n' \
             "$GITHUB_SHA" "$bundle" > INSTALL.txt
 
       - name: Upload experimental installer
@@ -98,8 +78,3 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
-
-      - name: Remove temporary OAuth configuration
-        if: always()
-        run: |
-          rm -f source/data/oauth/production.json

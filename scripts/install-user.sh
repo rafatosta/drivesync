@@ -38,10 +38,7 @@ if ! command -v flatpak >/dev/null 2>&1; then
     exit 1
 fi
 
-if [ "$1" = normal ] && [ ! -r "$project_dir/data/oauth/production.json" ]; then
-    printf 'Erro: a versão normal exige data/oauth/production.json com a configuração OAuth de produção.\n' >&2
-    exit 1
-fi
+
 
 if command -v flatpak-builder >/dev/null 2>&1; then
     set -- flatpak-builder

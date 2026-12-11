@@ -1,5 +1,4 @@
-# Production/Flathub candidate. Requires provisioned production OAuth
-# client metadata; do not submit to Flathub before OAuth verification.
+# Production uses credentials imported by each Google account owner.
 app-id: com.rtosta.DriveSync
 runtime: org.gnome.Platform
 runtime-version: '50'
@@ -29,17 +28,12 @@ modules:
     buildsystem: simple
     build-options:
       env:
-        # These are PUBLIC Desktop OAuth client metadata, not user tokens.
-        # Provision this file before running the production build.
         CARGO_HOME: /run/build/drivesync/cargo-home
         DRIVESYNC_APP_ID: com.rtosta.DriveSync
-        DRIVESYNC_BUILD_GOOGLE_OAUTH_FILE: data/oauth/production.json
-        DRIVESYNC_REQUIRE_GOOGLE_OAUTH: '1'
     build-commands:
       - cargo --version
       - cargo build --release --locked
       - install -Dm755 target/release/drivesync /app/bin/drivesync
-      - install -Dm644 data/oauth/production.json /app/share/drivesync/oauth.json
       - install -d /app/share/locale/pt_BR/LC_MESSAGES
       - msgfmt --check -o /app/share/locale/pt_BR/LC_MESSAGES/drivesync.mo po/pt_BR.po
       - install -Dm644 data/icons/hicolor/scalable/apps/com.rtosta.DriveSync.svg /app/share/icons/hicolor/scalable/apps/com.rtosta.DriveSync.svg
@@ -56,6 +50,7 @@ modules:
       - type: dir
         path: ..
         skip:
+          - data/oauth
           - target
           - _build
           - .flatpak-builder

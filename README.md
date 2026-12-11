@@ -67,11 +67,11 @@ flatpak run com.rtosta.DriveSync
 
 Continue with installation only if the checksum reports `OK`. Flatpak may download the required runtime during installation. You can also launch **DriveSync** from your desktop's application menu.
 
-Connect your Google account, then review and save its local display name. The prebuilt application already includes its OAuth client configuration: you do not need to create a Google Cloud project or provide a JSON file.
+Choose **Create personal credentials** and use the Google account you want to sync. Create a Personal Mode Desktop client, download its JSON, then choose **Import credentials**. Authorization opens automatically in your system browser. Each Google account needs its own credentials; the same account can reuse its JSON on another computer. Credentials and tokens remain in your system secret store. Do not share the JSON.
 
 ### Google sign-in status
 
-The production OAuth project accepts external accounts without adding them to a test-user list. **Google verification is still pending**, so an unverified-app warning and a limit of 100 users currently apply. Institutional Google Workspace accounts may also be restricted by their administrator. Review the permissions before granting access.
+Releases contain no shared OAuth client. Google Personal Mode authorizes only the account that created the client and is exempt from public OAuth verification; this does not mean DriveSync is publicly certified by Google. API quotas and institutional administrator restrictions still apply. If the setup URL changes, open Google Auth Platform, create a Personal project and Desktop client, and enable Google Drive API manually. Existing accounts using the old shared client must import personal credentials and authorize the same account again; synchronization configuration and inventory are preserved.
 
 ### Update or uninstall
 
@@ -97,7 +97,9 @@ already installed, build and install for the current user:
 ```
 
 The script uses `flatpak-builder` or the installed `org.flatpak.Builder` app.
-The normal variant requires `data/oauth/production.json`. Builds use separate
+The normal variant requires personal credentials imported at runtime. Development
+can use `data/oauth/development.json` or `DRIVESYNC_GOOGLE_OAUTH_FILE`; these
+bootstrap overrides are ignored by the production app. Builds use separate
 directories under `_build/`; repeating the command updates the selected variant.
 The normal and development apps use separate application IDs and account storage.
 Close an existing instance before launching the installed update:
