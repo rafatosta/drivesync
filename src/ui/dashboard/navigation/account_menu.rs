@@ -15,8 +15,8 @@ pub(super) fn build(
 ) -> gtk::MenuButton {
     let menu = gio::Menu::new();
     for (label, action) in [
-        (gettext("Configure folders"), "configure"),
-        (gettext("Sign Out"), "sign-out"),
+        (gettext("Account preferences"), "configure"),
+        (gettext("Disconnect"), "sign-out"),
     ] {
         menu.append(Some(&label), Some(&format!("account-menu.{action}")));
     }
