@@ -67,7 +67,7 @@ flatpak run com.rtosta.DriveSync
 
 Continue with installation only if the checksum reports `OK`. Flatpak may download the required runtime during installation. You can also launch **DriveSync** from your desktop's application menu.
 
-Choose **Create personal credentials** and use the Google account you want to sync. Create a Personal Mode Desktop client, download its JSON, then choose **Import credentials**. Authorization opens automatically in your system browser. Each Google account needs its own credentials; the same account can reuse its JSON on another computer. Credentials and tokens remain in your system secret store. Do not share the JSON.
+Choose **Create personal credentials** and use the Google account you want to sync. Create a Personal Mode Desktop client and download its JSON. In that same project, confirm **Google Drive API** is enabled under **APIs & Services → Library**; automatic enablement can fail while credential creation still succeeds. Then choose **Import credentials**. Authorization opens automatically in your system browser. Each Google account needs its own credentials; the same account can reuse its JSON on another computer. Credentials and tokens remain in your system secret store. Do not share the JSON.
 
 ### Google sign-in status
 

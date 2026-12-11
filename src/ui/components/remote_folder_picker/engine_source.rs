@@ -81,6 +81,9 @@ fn map_error(error: &EngineError) -> FolderSourceError {
         return FolderSourceError::Unauthorized;
     }
     match error.kind {
+        EngineErrorKind::RemoteFolder(RemoteFolderErrorKind::ApiDisabled) => {
+            FolderSourceError::Other(crate::core::error_messages::engine_error(error))
+        }
         EngineErrorKind::RemoteFolder(RemoteFolderErrorKind::PermissionDenied) => {
             FolderSourceError::Other(gettextrs::gettext(
                 "You do not have permission to access this folder.",
@@ -114,6 +117,12 @@ mod tests {
         assert!(!needs_authorization(&error(
             RemoteFolderErrorKind::PermissionDenied
         )));
+        let disabled = error(RemoteFolderErrorKind::ApiDisabled);
+        assert!(!needs_authorization(&disabled));
+        assert_eq!(
+            map_error(&disabled),
+            FolderSourceError::Other(crate::core::error_messages::engine_error(&disabled))
+        );
         assert_eq!(
             map_error(&error(RemoteFolderErrorKind::AuthorizationRequired)),
             FolderSourceError::Unauthorized

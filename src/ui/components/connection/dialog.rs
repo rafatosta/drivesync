@@ -218,7 +218,7 @@ pub(super) fn build(parent: Option<&gtk::Window>) -> ConnectionView {
     connect.add_css_class("pill");
     content.append(&connect);
     let personal = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    let instructions = gtk::Label::builder().label(gettext("Create credentials using the same Google account you want to sync. Each account needs its own personal credentials.\nAlready have credentials? Import your Desktop JSON."))
+    let instructions = gtk::Label::builder().label(gettext("Create credentials using the same Google account you want to sync. Each account needs its own personal credentials.\nAlready have credentials? Import your Desktop JSON. Confirm Google Drive API is enabled in the same project."))
         .wrap(true).justify(gtk::Justification::Center).build();
     personal.append(&instructions);
     let create = gtk::Button::with_label(&gettext("Create personal credentials"));

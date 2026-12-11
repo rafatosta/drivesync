@@ -52,6 +52,8 @@ fn maps_documented_status_and_reason_pairs() {
             false,
         ),
         (403, body("domainPolicy"), E::PermissionDenied, false),
+        (403, body("accessNotConfigured"), E::ApiDisabled, false),
+        (403, details_body("SERVICE_DISABLED"), E::ApiDisabled, false),
         (
             403,
             details_body("ACCESS_TOKEN_SCOPE_INSUFFICIENT"),

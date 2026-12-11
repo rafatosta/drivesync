@@ -99,6 +99,7 @@ fn provider_error(failure: GoogleApiFailure) -> EngineError {
         | G::ReauthorizationRequired
         | G::InvalidGrant
         | G::InsufficientScope => RemoteFolderErrorKind::AuthorizationRequired,
+        G::ApiDisabled => RemoteFolderErrorKind::ApiDisabled,
         G::PermissionDenied => RemoteFolderErrorKind::PermissionDenied,
         G::NotFoundOrInaccessible => RemoteFolderErrorKind::NotFound,
         G::Network | G::Timeout | G::RateLimited | G::QuotaExceeded | G::ProviderUnavailable => {

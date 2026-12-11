@@ -2706,3 +2706,9 @@ msgstr "Manter arquivos"
 
 msgid "Import personal Google credentials and authorize this account again. Your files and synchronization settings have been kept."
 msgstr "Importe credenciais pessoais do Google e autorize esta conta novamente. Seus arquivos e configurações de sincronização foram preservados."
+
+msgid "Google Drive API is disabled in the project used by these credentials. Open Google Cloud Console, select that project, enable Google Drive API, wait a few minutes and try again. You do not need to recreate your credentials."
+msgstr "A API do Google Drive está desativada no projeto destas credenciais. Abra o Google Cloud Console, selecione esse projeto, ative a API do Google Drive, aguarde alguns minutos e tente novamente. Não é necessário recriar suas credenciais."
+
+msgid "Create credentials using the same Google account you want to sync. Each account needs its own personal credentials.\nAlready have credentials? Import your Desktop JSON. Confirm Google Drive API is enabled in the same project."
+msgstr "Crie as credenciais usando a mesma conta Google que deseja sincronizar. Cada conta precisa de suas próprias credenciais pessoais.\nJá possui credenciais? Importe seu JSON de aplicativo para computador. Confirme que a API do Google Drive está ativada no mesmo projeto."

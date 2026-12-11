@@ -127,6 +127,7 @@ pub struct ListRemoteFoldersRequest {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RemoteFolderErrorKind {
     AuthorizationRequired,
+    ApiDisabled,
     PermissionDenied,
     NotFound,
     Unavailable,

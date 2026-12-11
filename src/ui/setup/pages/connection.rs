@@ -71,7 +71,7 @@ impl ConnectionPage {
         let import = gtk::Button::with_label(&gettext("Import credentials"));
         import.set_widget_name("setup-import-credentials");
         import.add_css_class("suggested-action");
-        let instructions = gtk::Label::builder().label(gettext("Create credentials using the same Google account you want to sync. Each account needs its own personal credentials.\nAlready have credentials? Import your Desktop JSON."))
+        let instructions = gtk::Label::builder().label(gettext("Create credentials using the same Google account you want to sync. Each account needs its own personal credentials.\nAlready have credentials? Import your Desktop JSON. Confirm Google Drive API is enabled in the same project."))
             .wrap(true).justify(gtk::Justification::Center).max_width_chars(52).build();
         actions.append(&instructions);
         actions.append(&create);

@@ -65,6 +65,9 @@ pub(crate) fn engine_error(error: &EngineError) -> String {
             drivesync_engine::RemoteFolderErrorKind::AuthorizationRequired,
         ) => "Authorize Drive access again to browse your folders.",
         EngineErrorKind::RemoteFolder(
+            drivesync_engine::RemoteFolderErrorKind::ApiDisabled,
+        ) => "Google Drive API is disabled in the project used by these credentials. Open Google Cloud Console, select that project, enable Google Drive API, wait a few minutes and try again. You do not need to recreate your credentials.",
+        EngineErrorKind::RemoteFolder(
             drivesync_engine::RemoteFolderErrorKind::PermissionDenied,
         ) => "You do not have permission to access this folder.",
         EngineErrorKind::RemoteFolder(drivesync_engine::RemoteFolderErrorKind::NotFound) => {

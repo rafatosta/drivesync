@@ -2169,3 +2169,39 @@ async fn insufficient_drive_scope_does_not_persist_a_personal_account() {
         .accounts
         .is_empty());
 }
+
+#[tokio::test]
+async fn disabled_drive_api_preserves_account_and_recovers_without_reauthorization() {
+    for body in [
+        r#"{"error":{"code":403,"message":"private-project","errors":[{"reason":"accessNotConfigured"}]}}"#,
+        r#"{"error":{"code":403,"message":"private-project","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"SERVICE_DISABLED","metadata":{"consumer":"private-project"}}]}}"#,
+    ] {
+        let mut sequence = replies("folder-user");
+        sequence.push(Reply::json(403, body));
+        sequence.push(Reply::json(200, r#"{"id":"root-id","name":"My Drive","mimeType":"application/vnd.google-apps.folder","trashed":false}"#));
+        let f = Fixture::new(sequence).await;
+        let account = f.sign_in().await;
+        let failure = f
+            .engine
+            .remote_folder_root(account.id.clone())
+            .await
+            .unwrap_err();
+        assert_eq!(
+            failure.kind,
+            EngineErrorKind::RemoteFolder(RemoteFolderErrorKind::ApiDisabled)
+        );
+        assert!(!failure.retryable);
+        assert!(!format!("{failure:?}").contains("private-project"));
+        assert_eq!(f.server.requests.lock().unwrap().len(), 3);
+        let roster = f
+            .engine
+            .list_accounts(ListAccountsRequest { provider: None })
+            .await
+            .unwrap();
+        assert_eq!(roster.accounts.as_slice(), std::slice::from_ref(&account));
+        // Model the user enabling the API, then explicitly retrying the same read.
+        let root = f.engine.remote_folder_root(account.id).await.unwrap();
+        assert_eq!(root.id, "root-id");
+        assert_eq!(f.server.requests.lock().unwrap().len(), 4);
+    }
+}
