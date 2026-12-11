@@ -18,7 +18,7 @@ query providers or read Inventory.
 | Devel bus name | `com.rtosta.DriveSync.Devel.Desktop` |
 | Object path | `/com/rtosta/DriveSync/Desktop` |
 | Interface | `com.rtosta.DriveSync.Desktop1` |
-| API version | `1` |
+| API version | `0` |
 | Transport | User session bus only |
 
 The bus name is the native application identity plus `.Desktop`. The object path and
@@ -51,7 +51,7 @@ The executable embeds this canonical definition:
 </node>
 ```
 
-`ApiVersion` is the unsigned integer `1`. A consumer must check it before interpreting
+`ApiVersion` is the unsigned integer `0`. A consumer must check it before interpreting
 `Snapshot`. A future incompatible value model must use a new interface version.
 
 `Snapshot` is a dictionary of string keys to variants. Every publication is complete; a
@@ -202,7 +202,7 @@ in a future release without changing the interface version.
 | `Finished(Unconfirmed)` | `unconfirmed` |
 | `Finished(Inconclusive)` | `inconclusive` |
 
-The specific wait reason is intentionally not published in version 1.
+The specific wait reason is intentionally not published in version 0.
 
 ### Progress coverage
 
@@ -429,7 +429,7 @@ Replace the bus name with `com.rtosta.DriveSync.Devel.Desktop` for the Devel pro
 ## Limitations
 
 - The API exists only while DriveSync is running. There is no autostart or activation.
-- Version 1 publishes the selected current step, not every concurrent step or pending item.
+- Version 0 publishes the selected current step, not every concurrent step or pending item.
 - Wait reasons, recent outcomes, source waits, audit horizons and unattached steps are not
   published.
 - Action and step identities are process-local and change after restart.
@@ -484,7 +484,7 @@ materialization semantics.
 | Google provider | Native categories, extensions, local MIME/icon keys, canonical artifact and fixed official HTTPS browser destination. |
 | Reference envelope and scanner | Bounded parsing and normalized local representation evidence, without assigning identity from bytes. |
 | Context and Inventory | Scope, inode association, current paths, baseline and observation revisions. |
-| Analyzer | Metadata reconciliation, existing conflict choices and proven legacy-migration admission. |
+| Analyzer | Metadata reconciliation and existing conflict choices. |
 | Operations | Revalidation, anchored filesystem access, tagged staging, publication, trash receipts and durable confirmation. |
 | Orchestrator and Engine | Existing identity/path reservations and per-session scheduling; public read-only activation request. |
 | Application | Forward multiple file arguments to the primary instance, hold it during async activation, launch the default browser through GTK/GIO and report errors. |
@@ -505,15 +505,8 @@ remain synchronized with remote-only availability. Local and remote deletions re
 the ordinary session trash authorization and safety barriers. Copying or editing
 reference bytes cannot create a document or upload the artifact.
 
-Migration requires a confirmed Workspace projection, matching scoped remote identity,
-the original local incarnation and exact canonical legacy HTML bytes. A suffix or
-redirect alone is insufficient. The normal plan publishes a tagged, synced stage to
-an unoccupied new destination before retiring the HTML through recoverable trash.
-The stage inode and trash receipt are durable checkpoints; SQLite and filesystem
-changes are not treated as atomic. Recovery revalidates remote metadata, checks the
-original execution marker and resumes only attributable publication/retirement.
-Collisions and insufficient evidence preserve files and remain pending. Migration
-does not mutate remote metadata and repeated runs preserve the remote ID.
+HTML artifacts are preserved without conversion into native references. Interrupted
+current operations retain their ordinary durable staging and recovery checks.
 
 ### Desktop acceptance procedure
 

@@ -715,7 +715,7 @@ fn serves_properties_and_publishes_changes_on_an_isolated_bus() {
         ))
         .unwrap();
     let (version,) = reply.get::<(glib::Variant,)>().unwrap();
-    assert_eq!(version.get::<u32>(), Some(1));
+    assert_eq!(version.get::<u32>(), Some(0));
 
     let reply = context
         .block_on(client.call_future(
@@ -730,7 +730,7 @@ fn serves_properties_and_publishes_changes_on_an_isolated_bus() {
         ))
         .unwrap();
     let (properties,) = reply.get::<(HashMap<String, glib::Variant>,)>().unwrap();
-    assert_eq!(properties["ApiVersion"].get::<u32>(), Some(1));
+    assert_eq!(properties["ApiVersion"].get::<u32>(), Some(0));
     assert_eq!(properties["Snapshot"].type_().as_str(), "a{sv}");
 
     let reply = context

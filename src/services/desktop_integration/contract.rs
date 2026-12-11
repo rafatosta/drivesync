@@ -7,7 +7,7 @@ use adw::{gtk::glib, prelude::*};
 use std::collections::HashMap;
 
 /// Version of the property set exposed by this interface.
-pub(crate) const API_VERSION: u32 = 1;
+pub(crate) const API_VERSION: u32 = 0;
 /// Stable object path shared by production and Devel profiles.
 pub(crate) const OBJECT_PATH: &str = "/com/rtosta/DriveSync/Desktop";
 /// Versioned interface name shared by production and Devel profiles.
