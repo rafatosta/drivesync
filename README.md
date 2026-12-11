@@ -1,83 +1,75 @@
-# DriveSync
+<p align="center">
+  <img src="data/icons/hicolor/scalable/apps/com.rtosta.DriveSync.svg" width="128" alt="DriveSync icon">
+</p>
 
-**Cloud file synchronization for Linux — currently supporting Google Drive.**
+<h1 align="center">DriveSync</h1>
 
-DriveSync is a free and open-source desktop application built with Rust, GTK4 and Libadwaita. It follows GNOME design guidelines and can also be used on other Linux desktop environments.
+<p align="center"><strong>Cloud file synchronization for Linux.</strong></p>
 
-Connect multiple Google accounts, configure synchronization folders and monitor file synchronization from a single application.
+<p align="center">
+  <a href="https://drivesync-org.github.io/">Website</a> ·
+  <a href="https://github.com/drivesync-org/drivesync/releases">Releases</a> ·
+  <a href="https://github.com/drivesync-org/drivesync/issues">Feedback</a>
+</p>
 
-> DriveSync is under active development. Experimental builds are available for testing; they are not stable releases. Back up important files before testing.
+DriveSync is a free and open-source desktop application for keeping your local files and Google Drive in sync. Connect multiple accounts, choose which folders to synchronize and monitor their status from a single application.
+
+Built with Rust, GTK4 and Libadwaita, DriveSync follows GNOME design guidelines and can also be used on other Linux desktops with compatible system services.
+
+> **Experimental software:** DriveSync is under active development. Back up important files and start with a dedicated test folder before synchronizing valuable data.
 
 ## Features
 
 | Feature | Description |
 | --- | --- |
-| Multiple accounts | Independent credentials, settings, inventory and synchronization state for each account. |
-| Bidirectional synchronization | Upload and download supported files, synchronize content changes, create folders and propagate verified renames and moves within configured scopes. |
-| Synchronization dashboard | Global status across accounts and individual account status, with operation progress and attention indicators. |
-| Transfer monitoring | File transfer quantities, percentage and speed when measurable; indeterminate progress when a total is unavailable. |
-| Recent activity | Toggleable sidebar showing recent confirmed file operations for the selected account. |
-| Conflict management | Review conflicts and make assisted resolution choices while preserving evidence and checking revisions. |
-| Google Workspace documents | Read-only local HTML links for supported native documents, opening the online documents rather than editing their contents offline. |
-| Recoverable deletion | Optional trash propagation, subject to authorization and safety checks. Permanent deletion is prohibited. |
-| Background operation | Synchronization can continue independently of the selected account page while the application is running, subject to desktop permissions and scope availability. |
+| Multiple accounts | Connect and synchronize multiple Google accounts independently. |
+| Folder selection | Choose a local folder and a Google Drive folder for each account. |
+| Synchronization direction | Choose bidirectional synchronization, download only or upload only. |
+| On-demand files | Save disk space by keeping remote files as lightweight placeholders and downloading them when opened. |
+| Google Workspace documents | Open native Docs, Sheets, Slides, Forms and Drawings in your browser through local document references. |
+| File synchronization | Synchronize supported file changes, folder creation, renames and moves within the selected folders. |
+| Conflict management | Automatically rename incoming files with conflicting names and review content conflicts with options to keep the local version, remote version or both. |
+| Recoverable deletion | Propagate supported deletions through the trash, with confirmation by default. DriveSync does not permanently delete synchronized items. |
+| Concurrent transfers | Process independent synchronization operations concurrently. |
+| Synchronization dashboard | Monitor overall synchronization health, individual accounts, pending operations and items requiring attention. |
+| Transfer progress | View transfer progress and speed when available. |
+| Recent activity | Review recent confirmed file operations for each account. |
+| Background synchronization | Keep synchronization running while using other applications, subject to desktop permissions. |
+| Personal Google authorization | Connect using your own Google OAuth credentials, stored with the desktop secret service. |
+| Desktop integration | Optional GNOME Shell and Nautilus extensions provide synchronization status outside the application. |
 
-## Synchronization and safety
+## Download and installation
 
-DriveSync synchronizes explicitly configured folders. Each account currently supports one configured synchronization root. Scope identity checks, persistent inventory and verified operation receipts help prevent unintended changes.
+Experimental Flatpak builds are intended for **x86_64 Linux** (64-bit Intel and AMD).
 
-- Accounts and synchronization scopes are isolated.
-- Missing access or incomplete observations are not treated as proof of deletion.
-- Trash propagation is disabled by default and requires explicit authorization and recoverable evidence.
-- Unsupported operations or uncertain effects can be deferred or require intervention.
-- A completed transfer or idle worker does not by itself establish that the entire scope is synchronized.
+Check [GitHub Releases](https://github.com/drivesync-org/drivesync/releases) for published versions. Experimental builds can also be downloaded from successful [Production Flatpak workflow runs](https://github.com/drivesync-org/drivesync/actions/workflows/production-flatpak.yml) when available.
 
-The inventory is stored in private application storage. A matching root identity proof and a marker in the reserved `.drivesync` directory protect the association with the configured local root. Do not manually modify this directory.
+To download a workflow build, sign in to GitHub, select a successful run on `main` and download its `DriveSync-experimental-x86_64-<commit>` artifact. Extract the ZIP containing the Flatpak bundle and checksum. Workflow artifacts expire after 30 days.
 
-See [validation and known limitations](docs/VALIDATION.md) for acceptance gaps, including limitations of sandbox trash transport and real-account testing.
-
-## Download and install the experimental Flatpak
-
-Prebuilt packages are available for **x86_64 Linux systems** (64-bit Intel/AMD) through [Production Flatpak on GitHub Actions](https://github.com/rafatosta/drivesync/actions/workflows/production-flatpak.yml). Each successful build from `main` provides an experimental installer; these packages are not stable releases.
-
-### Download
-
-1. Sign in to GitHub. GitHub requires an account to download workflow artifacts.
-2. Open [Production Flatpak](https://github.com/rafatosta/drivesync/actions/workflows/production-flatpak.yml) and select the newest successful run on `main` (green check mark).
-3. Scroll to **Artifacts** and download `DriveSync-experimental-x86_64-<commit>`.
-4. Extract the downloaded ZIP. It contains the `.flatpak` installer, a `.sha256` checksum, and `INSTALL.txt`.
-
-The commit identifier in the filename identifies the source used to build the package. Artifacts are retained for 30 days and may expire. If the latest run failed or is still running, use an earlier successful run with an available artifact.
-
-### Install and run
-
-Install Flatpak using your Linux distribution's package manager, or follow the [Flatpak setup guide](https://flatpak.org/setup/). Then add Flathub for the required GNOME runtime:
+Install Flatpak using your distribution's package manager or the [Flatpak setup guide](https://flatpak.org/setup/), then add Flathub for the required runtime:
 
 ```sh
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 ```
 
-Open a terminal in the extracted folder, containing only one extracted build. The `*` in the commands below automatically matches the commit identifier in the filename:
+Open a terminal in the directory containing a single downloaded bundle and its checksum:
 
 ```sh
-sha256sum -c DriveSync-experimental-x86_64-*.flatpak.sha256
-flatpak install --user ./DriveSync-experimental-x86_64-*.flatpak
+sha256sum -c DriveSync-*.flatpak.sha256
+```
+
+Continue only if the checksum reports `OK`:
+
+```sh
+flatpak install --user ./DriveSync-*.flatpak
 flatpak run com.rtosta.DriveSync
 ```
 
-Continue with installation only if the checksum reports `OK`. Flatpak may download the required runtime during installation. You can also launch **DriveSync** from your desktop's application menu.
-
-Read the short setup guide and its links, then check **I have read the steps** to enable credential creation and import. Choose **Create personal credentials** and use the Google account you want to sync. Create a Personal Mode Desktop client and download its JSON. In that same project, confirm **Google Drive API** is enabled under **APIs & Services → Library**; automatic enablement can fail while credential creation still succeeds. Then choose **Import credentials**. Authorization opens automatically in your system browser. Each Google account needs its own credentials; the same account can reuse its JSON on another computer. Credentials and tokens remain in your system secret store. Do not share the JSON.
-
-### Google sign-in status
-
-Releases contain no shared OAuth client. Google Personal Mode authorizes only the account that created the client and is exempt from public OAuth verification; this does not mean DriveSync is publicly certified by Google. API quotas and institutional administrator restrictions still apply. If the setup URL changes, open Google Auth Platform, create a Personal project and Desktop client, and enable Google Drive API manually. If DriveSync detects a disabled Drive API while choosing folders, it opens the official activation page in your browser, selecting the project when Google supplies its identifier. Click **Enable**, wait for propagation and choose the folder again; the app never enables services or accepts Google terms for you.
-
-Existing accounts using the old shared client must import personal credentials and authorize the same account again; synchronization configuration and inventory are preserved.
+You can also launch DriveSync from your desktop's application menu. The Flathub remote is used for runtime dependencies; DriveSync itself is not advertised as available on Flathub.
 
 ### Update or uninstall
 
-These standalone bundles do not provide automatic updates. To update, download and extract a newer successful build, verify its checksum, and run the same `flatpak install --user ./...flatpak` command with the new filename. Accept the update prompt.
+Standalone Flatpak bundles do not update automatically. To update, close DriveSync, download a newer bundle, verify its checksum and repeat the installation command.
 
 To uninstall:
 
@@ -85,56 +77,80 @@ To uninstall:
 flatpak uninstall --user com.rtosta.DriveSync
 ```
 
-To report a problem, include the commit identifier from the installer filename and your Linux distribution and desktop environment. Do not attach OAuth tokens or private files.
+## Getting started
 
-## Install the local checkout
+1. Open DriveSync and start adding a Google account.
+2. Read the in-app setup guide and check **I have read the steps**.
+3. Select **Create personal credentials**, sign in to the Google account you want to synchronize and create a Personal Mode Desktop OAuth client.
+4. Download its JSON credentials and confirm that the Google Drive API is enabled in the same project under **APIs & Services → Library**.
+5. Select **Import credentials** in DriveSync and authorize access in your browser.
+6. Choose your local and remote folders, review synchronization preferences and complete setup.
 
-Build and install for the current user:
+Each Google account needs its own personal credentials. The same account can reuse its credentials on another computer. Keep the JSON private.
+
+DriveSync does not ship a shared OAuth client. Google Personal Mode is intended for the account that created the client; it is not public certification of DriveSync by Google. Google API quotas and institutional account restrictions may apply.
+
+If the credential creation link changes, use [Google Auth Platform](https://console.cloud.google.com/auth/overview) to create a Personal project and Desktop client. If the Drive API is disabled, enable it in the browser and retry folder selection. Existing users of the former shared client must import personal credentials and authorize the same account again; their synchronization configuration and inventory are preserved.
+
+### On-demand files
+
+Enable on-demand synchronization in the account preferences to keep supported remote files as local `.dsync` placeholders. Open a placeholder to download the file and launch it with your default application.
+
+Native Google Workspace documents are represented by local DriveSync references and open in your browser. They are not offline copies or exported Office documents.
+
+## Desktop integration
+
+DriveSync works without extensions. Optional integrations provide additional desktop feedback:
+
+| Integration | Description |
+| --- | --- |
+| [GNOME Shell](https://github.com/drivesync-org/gnome-shell) | Monitor global and per-account synchronization status from GNOME Quick Settings. |
+| [Nautilus](https://github.com/drivesync-org/nautilus) | Identify managed folders and synchronization states through file-manager emblems and access DriveSync from context actions. |
+
+Follow the installation instructions in each integration repository. Enable **Share Synchronization Details** in DriveSync preferences under **Background → Desktop Integration** to share live synchronization details with compatible extensions.
+
+## System requirements
+
+- A Linux desktop with Flatpak support on x86_64.
+- GNOME 50 Flatpak runtime, installed automatically as needed.
+- A working desktop Secret Service and XDG Desktop Portal for credential storage, folder access and desktop integration.
+- A Google account, internet access and a web browser for authorization and online documents.
+
+GNOME is the primary desktop target. Compatibility with other desktop environments depends on their system services and has not been comprehensively validated.
+
+## Synchronization and safety
+
+DriveSync only synchronizes configured folders. Each account supports one local and remote synchronization root pair.
+
+Deletion propagation is enabled by default, with explicit confirmation for each proposed deletion. Missing folder access is not treated as evidence of deletion. Unsupported operations and uncertain changes may require user attention. Do not modify the reserved `.drivesync` directory inside a synchronization root.
+
+On-demand files require a connection to download their contents, and native Google documents require online access for editing. Some Google file types and shortcuts are unsupported.
+
+See [validation and known limitations](docs/VALIDATION.md) for technical acceptance requirements and remaining validation gaps.
+
+## Development
+
+Build and install from a local checkout:
 
 ```sh
 ./scripts/install-user.sh normal
-# Or install the development variant:
+# Separate development installation:
 ./scripts/install-user.sh devel
 ```
 
-The script checks and installs missing dependencies: Flatpak (using apt-get, dnf,
-pacman or zypper, with administrative privileges when needed), the user Flathub
-remote, Flatpak Builder, and the runtime, SDK and extensions declared in the
-selected manifest. Package managers may ask for confirmation. It uses the host
-`flatpak-builder` when available; otherwise it installs `org.flatpak.Builder`
-for the current user. On other distributions, install Flatpak before running it.
-The normal variant requires personal credentials imported at runtime. Development
-can use `data/oauth/development.json` or `DRIVESYNC_GOOGLE_OAUTH_FILE`; these
-bootstrap overrides are ignored by the production app. Builds use separate
-directories under `_build/`; repeating the command updates the selected variant.
-The normal and development apps use separate application IDs and account storage.
-Close an existing instance before launching the installed update:
+The script prepares the required Flatpak build environment. Production and development variants use separate application IDs and account storage.
 
-```sh
-flatpak run com.rtosta.DriveSync
-# Development variant:
-flatpak run com.rtosta.DriveSync.Devel
-```
+See the [technical documentation index](docs/README.md) for Engine architecture, development requirements, desktop integration and the test Harness.
 
-## Architecture and development
+## Feedback
 
-DriveSync separates the desktop interface from its Rust synchronization Engine. Local and remote observation, context and file analysis, orchestration, operations, persistent inventory and provider-specific behavior have distinct responsibilities.
+[Report a problem or suggest an improvement](https://github.com/drivesync-org/drivesync/issues).
 
-The interface consumes public Engine-wide and account-scoped synchronization views. Selecting a different account does not stop other account workers.
-
-Development and validation use the GNOME 50 Flatpak SDK and the Rust extension defined in the manifests. The production workflow runs formatting, Clippy, workspace tests and documentation checks before packaging. Controlled tests do not replace installed-app and real-provider acceptance.
-
-Technical documentation:
-
-- [Documentation index](docs/README.md)
-- [Engine architecture](docs/engine/README.md)
-- [Public synchronization API](docs/SYNCHRONIZATION_API.md)
-- [Synchronization dashboard](docs/GUI_ARCHITECTURE.md)
-- [Validation and known limitations](docs/VALIDATION.md)
+Include your Linux distribution, desktop environment, DriveSync version and source revision (available in **About**), steps to reproduce and relevant error messages. Do not share credentials, tokens or private files.
 
 ## Support development
 
-DriveSync is free and open source, developed and maintained in my spare time. If you find the project useful, you can support its development using the same donation channels as ZapZap:
+DriveSync is free and open source, developed and maintained in my spare time. You can support its development through:
 
 | Method | Link |
 | --- | --- |
@@ -144,33 +160,12 @@ DriveSync is free and open source, developed and maintained in my spare time. If
 | Wise | [Donate with Wise](https://wise.com/pay/me/rafaelt2487) |
 | Pix (Brazil) | [Donate with Pix](https://nubank.com.br/pagar/3c3r2/LS2hiJJKzv) |
 
-All contributions are voluntary. DriveSync remains free and open source.
+All contributions are voluntary.
 
-## License and copyright
+## License
 
 Copyright (C) 2026 Rafael Tosta Santos.
 
-DriveSync is free software distributed under the **GNU General Public License, version 3.0 only (GPL-3.0-only)**. You may use, study, modify, and redistribute it under the terms of that license. See the [LICENSE](LICENSE) file for the full license text.
-
-## Feedback
-
-Found a problem or have a suggestion? [Open an issue](https://github.com/rafatosta/drivesync/issues).
+DriveSync is distributed under the [GNU General Public License, version 3.0 only (GPL-3.0-only)](LICENSE).
 
 DriveSync is an independent project and is not affiliated with Google.
-
-## Build identification
-
-About, Welcome, and the account sidebar display the package version and source
-revision, for example `0.1.0 (a1b2c3d)`. About's troubleshooting information
-contains the full revision. Both Flatpak application IDs use the same format.
-`-modified` indicates changes to tracked files; untracked and ignored files are
-not included in this check. The revision identifies source code, not a unique
-build invocation.
-
-The build detects Git metadata automatically, including the local directory
-sources copied by the current Flatpak manifests. When packaging sources without
-Git metadata, set `DRIVESYNC_BUILD_REVISION` in the build environment to the full
-commit hash (optionally followed by `-modified`) before running Cargo. In a
-Flatpak manifest, set it under the module's `build-options.env`. Without Git or
-an explicit revision, the app displays `unknown`. No Git access is needed at
-runtime.
