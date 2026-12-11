@@ -47,6 +47,16 @@ modules:
       - install -Dm644 data/com.rtosta.DriveSync.Devel.desktop /app/share/applications/com.rtosta.DriveSync.Devel.desktop
       - install -Dm644 data/com.rtosta.DriveSync.Devel.metainfo.xml /app/share/metainfo/com.rtosta.DriveSync.Devel.metainfo.xml
       - install -Dm644 data/mime/com.rtosta.DriveSync.xml /app/share/mime/packages/com.rtosta.DriveSync.Devel.xml
+      - install -Dm644 data/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-cloud-pdf.svg /app/share/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync.Devel-cloud-pdf.svg
+      - install -Dm644 data/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-cloud-image.svg /app/share/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync.Devel-cloud-image.svg
+      - install -Dm644 data/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-cloud-audio.svg /app/share/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync.Devel-cloud-audio.svg
+      - install -Dm644 data/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-cloud-video.svg /app/share/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync.Devel-cloud-video.svg
+      - install -Dm644 data/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-cloud-archive.svg /app/share/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync.Devel-cloud-archive.svg
+      - install -Dm644 data/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-cloud-document.svg /app/share/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync.Devel-cloud-document.svg
+      - install -Dm644 data/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-cloud-spreadsheet.svg /app/share/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync.Devel-cloud-spreadsheet.svg
+      - install -Dm644 data/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-cloud-presentation.svg /app/share/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync.Devel-cloud-presentation.svg
+      - install -Dm644 data/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-cloud-text.svg /app/share/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync.Devel-cloud-text.svg
+      - install -Dm644 data/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-cloud-file.svg /app/share/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync.Devel-cloud-file.svg
       - install -Dm644 data/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-document.svg /app/share/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync.Devel-document.svg
       - install -Dm644 data/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-spreadsheet.svg /app/share/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync.Devel-spreadsheet.svg
       - install -Dm644 data/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-presentation.svg /app/share/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync.Devel-presentation.svg

@@ -14,4 +14,4 @@ Keywords[pt_BR]=Google;Drive;Nuvem;Contas;
 StartupNotify=true
 DBusActivatable=true
 X-GNOME-UsesNotifications=true
-MimeType=x-scheme-handler/drivesync;application/x-drivesync-placeholder;application/x-drivesync-google-document;application/x-drivesync-google-spreadsheet;application/x-drivesync-google-presentation;application/x-drivesync-google-form;application/x-drivesync-google-drawing;
+MimeType=x-scheme-handler/drivesync;application/x-drivesync-placeholder;application/x-drivesync-cloud-pdf;application/x-drivesync-cloud-image;application/x-drivesync-cloud-audio;application/x-drivesync-cloud-video;application/x-drivesync-cloud-archive;application/x-drivesync-cloud-document;application/x-drivesync-cloud-spreadsheet;application/x-drivesync-cloud-presentation;application/x-drivesync-cloud-text;application/x-drivesync-google-document;application/x-drivesync-google-spreadsheet;application/x-drivesync-google-presentation;application/x-drivesync-google-form;application/x-drivesync-google-drawing;

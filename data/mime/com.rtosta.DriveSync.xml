@@ -3,7 +3,7 @@
   <mime-type type="application/x-drivesync-placeholder">
     <comment>DriveSync remote file</comment>
     <comment xml:lang="pt_BR">Arquivo remoto do DriveSync</comment>
-    <sub-class-of type="application/json"/>
+    <icon name="com.rtosta.DriveSync-cloud-file"/>
     <glob pattern="*.dsync" weight="50"/>
     <magic priority="80"><match type="string" value="DriveSync placeholder&#10;" offset="0"/></magic>
   </mime-type>
@@ -36,5 +36,197 @@
     <glob pattern="*.dsgdraw" weight="50"/>
     <icon name="com.rtosta.DriveSync-drawing"/>
     <magic priority="80"><match type="string" value="DriveSync native reference&#10;" offset="0"><match type="string" value="&quot;mime_type&quot;:&quot;application/vnd.google-apps.drawing&quot;" offset="26:16384"/></match></magic>
+  </mime-type>
+  <mime-type type="application/x-drivesync-cloud-pdf">
+    <comment>PDF in the cloud (DriveSync)</comment>
+    <comment xml:lang="pt_BR">PDF na nuvem (DriveSync)</comment>
+    <sub-class-of type="application/x-drivesync-placeholder"/>
+    <icon name="com.rtosta.DriveSync-cloud-pdf"/>
+    <glob pattern="*.pdf.dsync" weight="80"/>
+    <glob pattern="*.PDF.dsync" weight="80" case-sensitive="true"/>
+  </mime-type>
+  <mime-type type="application/x-drivesync-cloud-image">
+    <comment>Image in the cloud (DriveSync)</comment>
+    <comment xml:lang="pt_BR">Imagem na nuvem (DriveSync)</comment>
+    <sub-class-of type="application/x-drivesync-placeholder"/>
+    <icon name="com.rtosta.DriveSync-cloud-image"/>
+    <glob pattern="*.png.dsync" weight="80"/>
+    <glob pattern="*.PNG.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.jpg.dsync" weight="80"/>
+    <glob pattern="*.JPG.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.jpeg.dsync" weight="80"/>
+    <glob pattern="*.JPEG.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.gif.dsync" weight="80"/>
+    <glob pattern="*.GIF.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.webp.dsync" weight="80"/>
+    <glob pattern="*.WEBP.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.svg.dsync" weight="80"/>
+    <glob pattern="*.SVG.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.bmp.dsync" weight="80"/>
+    <glob pattern="*.BMP.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.tif.dsync" weight="80"/>
+    <glob pattern="*.TIF.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.tiff.dsync" weight="80"/>
+    <glob pattern="*.TIFF.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.avif.dsync" weight="80"/>
+    <glob pattern="*.AVIF.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.heic.dsync" weight="80"/>
+    <glob pattern="*.HEIC.dsync" weight="80" case-sensitive="true"/>
+  </mime-type>
+  <mime-type type="application/x-drivesync-cloud-audio">
+    <comment>Audio in the cloud (DriveSync)</comment>
+    <comment xml:lang="pt_BR">Áudio na nuvem (DriveSync)</comment>
+    <sub-class-of type="application/x-drivesync-placeholder"/>
+    <icon name="com.rtosta.DriveSync-cloud-audio"/>
+    <glob pattern="*.mp3.dsync" weight="80"/>
+    <glob pattern="*.MP3.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.ogg.dsync" weight="80"/>
+    <glob pattern="*.OGG.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.oga.dsync" weight="80"/>
+    <glob pattern="*.OGA.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.flac.dsync" weight="80"/>
+    <glob pattern="*.FLAC.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.wav.dsync" weight="80"/>
+    <glob pattern="*.WAV.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.m4a.dsync" weight="80"/>
+    <glob pattern="*.M4A.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.aac.dsync" weight="80"/>
+    <glob pattern="*.AAC.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.opus.dsync" weight="80"/>
+    <glob pattern="*.OPUS.dsync" weight="80" case-sensitive="true"/>
+  </mime-type>
+  <mime-type type="application/x-drivesync-cloud-video">
+    <comment>Video in the cloud (DriveSync)</comment>
+    <comment xml:lang="pt_BR">Vídeo na nuvem (DriveSync)</comment>
+    <sub-class-of type="application/x-drivesync-placeholder"/>
+    <icon name="com.rtosta.DriveSync-cloud-video"/>
+    <glob pattern="*.mp4.dsync" weight="80"/>
+    <glob pattern="*.MP4.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.mkv.dsync" weight="80"/>
+    <glob pattern="*.MKV.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.webm.dsync" weight="80"/>
+    <glob pattern="*.WEBM.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.avi.dsync" weight="80"/>
+    <glob pattern="*.AVI.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.mov.dsync" weight="80"/>
+    <glob pattern="*.MOV.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.m4v.dsync" weight="80"/>
+    <glob pattern="*.M4V.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.mpeg.dsync" weight="80"/>
+    <glob pattern="*.MPEG.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.mpg.dsync" weight="80"/>
+    <glob pattern="*.MPG.dsync" weight="80" case-sensitive="true"/>
+  </mime-type>
+  <mime-type type="application/x-drivesync-cloud-archive">
+    <comment>Archive in the cloud (DriveSync)</comment>
+    <comment xml:lang="pt_BR">Arquivo compactado na nuvem (DriveSync)</comment>
+    <sub-class-of type="application/x-drivesync-placeholder"/>
+    <icon name="com.rtosta.DriveSync-cloud-archive"/>
+    <glob pattern="*.zip.dsync" weight="80"/>
+    <glob pattern="*.ZIP.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.tar.dsync" weight="80"/>
+    <glob pattern="*.TAR.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.tar.gz.dsync" weight="80"/>
+    <glob pattern="*.TAR.GZ.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.tgz.dsync" weight="80"/>
+    <glob pattern="*.TGZ.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.gz.dsync" weight="80"/>
+    <glob pattern="*.GZ.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.bz2.dsync" weight="80"/>
+    <glob pattern="*.BZ2.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.xz.dsync" weight="80"/>
+    <glob pattern="*.XZ.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.7z.dsync" weight="80"/>
+    <glob pattern="*.7Z.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.rar.dsync" weight="80"/>
+    <glob pattern="*.RAR.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.zst.dsync" weight="80"/>
+    <glob pattern="*.ZST.dsync" weight="80" case-sensitive="true"/>
+  </mime-type>
+  <mime-type type="application/x-drivesync-cloud-document">
+    <comment>Document in the cloud (DriveSync)</comment>
+    <comment xml:lang="pt_BR">Documento na nuvem (DriveSync)</comment>
+    <sub-class-of type="application/x-drivesync-placeholder"/>
+    <icon name="com.rtosta.DriveSync-cloud-document"/>
+    <glob pattern="*.doc.dsync" weight="80"/>
+    <glob pattern="*.DOC.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.docx.dsync" weight="80"/>
+    <glob pattern="*.DOCX.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.odt.dsync" weight="80"/>
+    <glob pattern="*.ODT.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.rtf.dsync" weight="80"/>
+    <glob pattern="*.RTF.dsync" weight="80" case-sensitive="true"/>
+  </mime-type>
+  <mime-type type="application/x-drivesync-cloud-spreadsheet">
+    <comment>Spreadsheet in the cloud (DriveSync)</comment>
+    <comment xml:lang="pt_BR">Planilha na nuvem (DriveSync)</comment>
+    <sub-class-of type="application/x-drivesync-placeholder"/>
+    <icon name="com.rtosta.DriveSync-cloud-spreadsheet"/>
+    <glob pattern="*.xls.dsync" weight="80"/>
+    <glob pattern="*.XLS.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.xlsx.dsync" weight="80"/>
+    <glob pattern="*.XLSX.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.ods.dsync" weight="80"/>
+    <glob pattern="*.ODS.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.csv.dsync" weight="80"/>
+    <glob pattern="*.CSV.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.tsv.dsync" weight="80"/>
+    <glob pattern="*.TSV.dsync" weight="80" case-sensitive="true"/>
+  </mime-type>
+  <mime-type type="application/x-drivesync-cloud-presentation">
+    <comment>Presentation in the cloud (DriveSync)</comment>
+    <comment xml:lang="pt_BR">Apresentação na nuvem (DriveSync)</comment>
+    <sub-class-of type="application/x-drivesync-placeholder"/>
+    <icon name="com.rtosta.DriveSync-cloud-presentation"/>
+    <glob pattern="*.ppt.dsync" weight="80"/>
+    <glob pattern="*.PPT.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.pptx.dsync" weight="80"/>
+    <glob pattern="*.PPTX.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.odp.dsync" weight="80"/>
+    <glob pattern="*.ODP.dsync" weight="80" case-sensitive="true"/>
+  </mime-type>
+  <mime-type type="application/x-drivesync-cloud-text">
+    <comment>Text in the cloud (DriveSync)</comment>
+    <comment xml:lang="pt_BR">Texto na nuvem (DriveSync)</comment>
+    <sub-class-of type="application/x-drivesync-placeholder"/>
+    <icon name="com.rtosta.DriveSync-cloud-text"/>
+    <glob pattern="*.txt.dsync" weight="80"/>
+    <glob pattern="*.TXT.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.md.dsync" weight="80"/>
+    <glob pattern="*.MD.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.log.dsync" weight="80"/>
+    <glob pattern="*.LOG.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.json.dsync" weight="80"/>
+    <glob pattern="*.JSON.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.xml.dsync" weight="80"/>
+    <glob pattern="*.XML.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.yaml.dsync" weight="80"/>
+    <glob pattern="*.YAML.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.yml.dsync" weight="80"/>
+    <glob pattern="*.YML.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.toml.dsync" weight="80"/>
+    <glob pattern="*.TOML.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.ini.dsync" weight="80"/>
+    <glob pattern="*.INI.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.sh.dsync" weight="80"/>
+    <glob pattern="*.SH.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.py.dsync" weight="80"/>
+    <glob pattern="*.PY.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.rs.dsync" weight="80"/>
+    <glob pattern="*.RS.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.c.dsync" weight="80"/>
+    <glob pattern="*.C.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.h.dsync" weight="80"/>
+    <glob pattern="*.H.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.cpp.dsync" weight="80"/>
+    <glob pattern="*.CPP.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.js.dsync" weight="80"/>
+    <glob pattern="*.JS.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.ts.dsync" weight="80"/>
+    <glob pattern="*.TS.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.css.dsync" weight="80"/>
+    <glob pattern="*.CSS.dsync" weight="80" case-sensitive="true"/>
+    <glob pattern="*.html.dsync" weight="80"/>
+    <glob pattern="*.HTML.dsync" weight="80" case-sensitive="true"/>
   </mime-type>
 </mime-info>

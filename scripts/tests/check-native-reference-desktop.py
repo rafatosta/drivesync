@@ -40,6 +40,27 @@ with tempfile.TemporaryDirectory(prefix='drivesync-native-mime-') as directory:
         result = subprocess.check_output(['gio', 'info', '-a', 'standard::content-type', str(path)],
                                          env=environment, text=True)
         assert expected in result, result
+    # Real placeholders carry magic; suffix classification must survive that sniffing.
+    cloud_types = {
+        'pdf': ('pdf',), 'image': ('png', 'jpeg', 'JPEG'), 'audio': ('flac',),
+        'video': ('mp4',), 'archive': ('tar.gz',), 'document': ('docx',),
+        'spreadsheet': ('xlsx',), 'presentation': ('odp',), 'text': ('txt', 'rs'),
+    }
+    for category, suffixes in cloud_types.items():
+        for suffix in suffixes:
+            path = root / f'file.{suffix}.dsync'
+            path.write_text('DriveSync placeholder\n{}\n')
+            result = subprocess.check_output(
+                ['gio', 'info', '-a', 'standard::content-type,standard::icon', str(path)],
+                env=environment, text=True)
+            expected = f'application/x-drivesync-cloud-{category}'
+            assert expected in result, result
+            assert f'com.rtosta.DriveSync-cloud-{category}' in result, result
+            for profile in ('', '.Devel'):
+                desktop = configparser.ConfigParser(interpolation=None)
+                desktop.read(ROOT / f'data/com.rtosta.DriveSync{profile}.desktop')
+                assert expected in desktop['Desktop Entry']['MimeType'].split(';')
+        print(f'{category}: cloud MIME, icon and activation handler recognized')
     for profile in ('', '.Devel'):
         app_id = f'com.rtosta.DriveSync{profile}'
         desktop = configparser.ConfigParser(interpolation=None)
