@@ -20,11 +20,12 @@ md-5 = "0.10"
 # Refuse symlinks and special files when opening private account metadata.
 libc = "0.2"
 tokio = { version = "1", features = ["fs", "io-util", "rt", "sync", "rt-multi-thread", "net", "time", "macros"] }
-jsonwebtoken = "9.3"
+# Google ID tokens use RSA components from JWK, without PEM/ASN.1 parsing.
+jsonwebtoken = { version = "9.3", default-features = false }
 # Private Accounts backend; all blocking D-Bus access runs on account workers.
 secret-service = { version = "=4.0.0", features = ["rt-async-io-crypto-rust"] }
-# Private per-account synchronization inventory.
-rusqlite = { version = "0.37", features = ["bundled"] }
+# Private per-account synchronization inventory; SQLite is provided by the GNOME runtime.
+rusqlite = "0.37"
 
 [features]
 # Allows tests to point the Google provider at a local HTTP server.
@@ -32,6 +33,8 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 test-endpoints = []
 
 [dev-dependencies]
+# Only synthetic OIDC tests sign tokens with the PEM fixture.
+jsonwebtoken = { version = "9.3", default-features = false, features = ["use_pem"] }
 # Self dev-dependency: enables `test-endpoints` for unit and integration tests only.
 drivesync-engine = { path = ".", features = ["test-endpoints"] }
 tokio = { version = "1", features = ["rt", "macros", "time", "test-util"] }
