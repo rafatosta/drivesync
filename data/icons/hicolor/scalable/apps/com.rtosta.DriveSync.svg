@@ -1,69 +1,110 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="1254" height="1254" viewBox="0 0 1254 1254">
-  <title>DriveSync</title>
-  <desc>Vector reconstruction of the supplied DriveSync icon: blue drive, silver platter and white cloud with synchronization arrows.</desc>
-  <defs>
-    <linearGradient id="blue-base" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#076cff"/><stop offset="1" stop-color="#0052ec"/>
+<?xml version="1.0" encoding="utf-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" style="display:inline;enable-background:new" version="1.0" id="svg11300" height="128" width="128">
+  <title id="title4162">Adwaita Icon Template</title>
+  <defs id="defs3">
+    <linearGradient id="linearGradient1245">
+      <stop id="stop1241" offset="0" style="stop-color:#9a9996;stop-opacity:1"/>
+      <stop id="stop1243" offset="1" style="stop-color:#c0bfbc;stop-opacity:1"/>
     </linearGradient>
+    <linearGradient id="linearGradient1697">
+      <stop style="stop-color:#deddda;stop-opacity:1" offset="0" id="stop1685"/>
+      <stop id="stop1687" offset="0.0455" style="stop-color:#eeeeec;stop-opacity:1"/>
+      <stop style="stop-color:#deddda;stop-opacity:1" offset="0.0909" id="stop1689"/>
+      <stop id="stop1691" offset="0.9091" style="stop-color:#deddda;stop-opacity:1"/>
+      <stop style="stop-color:#eeeeec;stop-opacity:1" offset="0.9545" id="stop1693"/>
+      <stop style="stop-color:#c0bfbc;stop-opacity:1" offset="1" id="stop1695"/>
+    </linearGradient>
+    <linearGradient y2="238" x2="74" y1="238" x1="50" gradientTransform="translate(2,-22)" gradientUnits="userSpaceOnUse" id="linearGradient1185" href="#linearGradient1697"/>
+    <linearGradient y2="200" x2="65" y1="204" x1="65" gradientUnits="userSpaceOnUse" id="linearGradient1348" href="#linearGradient1245"/>
     <linearGradient id="metal-edge" x1="0" y1="0" x2="0.2" y2="1">
-      <stop offset="0" stop-color="#aeb5c2"/><stop offset="0.55" stop-color="#b7beca"/><stop offset="1" stop-color="#cbd0da"/>
+      <stop offset="0" stop-color="#aeb5c2"/>
+      <stop offset="0.55" stop-color="#b7beca"/>
+      <stop offset="1" stop-color="#cbd0da"/>
     </linearGradient>
     <linearGradient id="metal-top" x1="0" y1="0" x2="0.9" y2="1">
-      <stop offset="0" stop-color="#e3e7ef"/><stop offset="0.5" stop-color="#dce0e8"/><stop offset="1" stop-color="#e1e5ed"/>
+      <stop offset="0" stop-color="#e3e7ef"/>
+      <stop offset="0.5" stop-color="#dce0e8"/>
+      <stop offset="1" stop-color="#e1e5ed"/>
     </linearGradient>
     <linearGradient id="platter-edge" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#d6dae2"/><stop offset="1" stop-color="#b5bbc7"/>
+      <stop offset="0" stop-color="#d6dae2"/>
+      <stop offset="1" stop-color="#b5bbc7"/>
     </linearGradient>
     <radialGradient id="platter-top" cx=".42" cy=".37" r=".75">
-      <stop offset="0" stop-color="#f0f2f6"/><stop offset="1" stop-color="#e4e8ee"/>
+      <stop offset="0" stop-color="#f0f2f6"/>
+      <stop offset="1" stop-color="#e4e8ee"/>
     </radialGradient>
     <linearGradient id="cloud-top" x1="0" y1="0" x2="0.7" y2="1">
-      <stop offset="0" stop-color="#f7f8fa"/><stop offset="1" stop-color="#f3f5f8"/>
-    </linearGradient>
-    <linearGradient id="sync-blue" x1="0" y1="0" x2="0.8" y2="1">
-      <stop offset="0" stop-color="#0068ff"/><stop offset="1" stop-color="#0058f1"/>
+      <stop offset="0" stop-color="#f7f8fa"/>
+      <stop offset="1" stop-color="#f3f5f8"/>
     </linearGradient>
     <linearGradient id="screw" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#aab2bf"/><stop offset="1" stop-color="#b9c0cc"/>
+      <stop offset="0" stop-color="#aab2bf"/>
+      <stop offset="1" stop-color="#b9c0cc"/>
     </linearGradient>
     <linearGradient id="led" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#92d900"/><stop offset="1" stop-color="#83d500"/>
+      <stop offset="0" stop-color="#92d900"/>
+      <stop offset="1" stop-color="#83d500"/>
     </linearGradient>
-    <filter id="disk-shadow" x="-.2" y="-.2" width="1.4" height="1.5" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="6"/></filter>
-    <filter id="cloud-shadow" x="-.15" y="-.15" width="1.35" height="1.45" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="10"/></filter>
-    <g id="screw-head"><ellipse rx="32" ry="29" fill="#8e98a8"/><ellipse rx="21" ry="19" fill="url(#screw)"/></g>
-    <path id="cloud-outline" d="M 634,558 C 548,558 478,492 477,409 C 476,330 541,265 625,264 C 650,198 711,155 780,155 C 852,155 914,199 932,264 C 999,268 1048,330 1048,405 C 1048,488 986,558 905,558 Z"/>
-    <clipPath id="drive-clip"><path d="M 174,812 L 233,412 Q 244,330 329,330 H 887 Q 965,330 981,412 L 1048,810 Q 1060,906 979,907 H 248 Q 164,907 174,812 Z"/></clipPath>
-  </defs>
-  <g id="drive">
-    <path id="base" fill="url(#blue-base)" d="M 171,824 H 1053 V 984 C 1053,1041 1011,1083 952,1083 H 272 C 212,1083 171,1040 171,983 Z"/>
-    <path id="metal-rim" fill="url(#metal-edge)" d="M 174,812 L 233,412 Q 244,330 329,330 H 887 Q 965,330 981,412 L 1048,810 Q 1060,906 979,907 H 248 Q 164,907 174,812 Z"/>
-    <path id="metal-face" fill="url(#metal-top)" stroke="#eff1f5" stroke-width="12" d="M 195,805 L 248,414 Q 259,348 329,348 H 885 Q 949,348 963,416 L 1027,805 Q 1039,873 975,873 H 251 Q 186,873 195,805 Z"/>
-    <g id="screws">
-      <use href="#screw-head" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#screw-head" transform="translate(339 410) scale(.99 .92)"/>
-      <use href="#screw-head" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#screw-head" transform="translate(286 797)"/>
-      <use href="#screw-head" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#screw-head" transform="translate(939 797)"/>
+    <filter id="disk-shadow" x="-.2" y="-.2" width="1.4" height="1.5" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+    <g id="screw-head">
+      <ellipse rx="32" ry="29" fill="#8e98a8"/>
+      <ellipse rx="21" ry="19" fill="url(#screw)"/>
     </g>
-    <g id="platter">
-      <ellipse cx="593" cy="645" rx="246" ry="177" fill="#7e8796" opacity=".26" filter="url(#disk-shadow)"/>
-      <ellipse cx="593" cy="645" rx="244" ry="175" fill="url(#platter-edge)" stroke="#a4abb7" stroke-width="3"/>
-      <ellipse cx="593" cy="624" rx="239" ry="168" fill="url(#platter-top)" stroke="#f3f5f8" stroke-width="10"/>
-      <g id="ds-monogram" fill="#b9c0cd" opacity=".29">
-        <path d="M 484,581 C 512,574 552,572 579,584 C 610,597 616,617 595,635 C 571,654 531,660 474,659 L 512,585 Z M 536,587 L 507,644 C 542,645 565,636 577,622 C 592,604 573,587 536,587 Z" fill-rule="evenodd"/>
-        <path d="M 710,614 L 695,626 C 679,614 655,611 644,620 C 631,631 650,636 667,643 C 697,654 706,666 695,683 C 682,703 653,708 620,700 C 584,692 542,667 485,696 C 517,669 555,663 589,674 C 622,684 651,694 668,680 C 682,668 660,659 641,652 C 615,642 608,629 622,615 C 641,597 682,598 710,614 Z"/>
+    <path id="cloud-outline" d="M 634,558 C 548,558 478,492 477,409 C 476,330 541,265 625,264 C 650,198 711,155 780,155 C 852,155 914,199 932,264 C 999,268 1048,330 1048,405 C 1048,488 986,558 905,558 Z"/>
+    <linearGradient id="gradient-1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#aab2bf"/>
+      <stop offset="1" stop-color="#b9c0cc"/>
+    </linearGradient>
+  </defs>
+  <title>DriveSync</title>
+  <desc>Vector reconstruction of the supplied DriveSync icon: blue drive, silver platter and white cloud with synchronization arrows.</desc>
+  <g transform="matrix(1, 0, 0, 1, 0.241072, -0.507832)">
+    <g transform="matrix(1, 0, 0, 1.06176, -95.40961, -8.724954)" style="">
+      <g transform="matrix(0.683967, 0, 0, 0.683967, 11.079981, 35.659608)">
+        <path id="path-1" d="M 152.242 83.446 L 280.243 83.446 L 280.243 108.639 C 280.243 117.614 274.147 124.227 265.585 124.227 L 166.9 124.227 C 158.193 124.227 152.242 117.457 152.242 108.481 L 152.242 83.446 Z" style="stroke-width: 0.151; fill: rgb(26, 95, 180);"/>
+        <path id="path-2" d="M 152.242 80.446 L 280.243 80.446 L 280.243 105.639 C 280.243 114.614 274.147 121.227 265.585 121.227 L 166.9 121.227 C 158.193 121.227 152.242 114.457 152.242 105.481 L 152.242 80.446 Z" style="stroke-width: 0.151; fill: rgb(53, 132, 228);"/>
+      </g>
+      <g transform="matrix(0.691725, 0, 0, 0.746893, 8.271294, 29.60049)" style="">
+        <path id="metal-rim" fill="url(#metal-edge)" d="M 154.423 79.933 L 162.985 16.95 C 164.049 8.342 168.693 4.038 176.917 4.038 L 257.897 4.038 C 265.443 4.038 269.991 8.342 271.539 16.95 L 281.262 79.618 C 282.423 89.695 279.085 94.787 271.248 94.892 L 165.162 94.892 C 157.035 94.892 153.455 89.905 154.423 79.933 Z" style="stroke-width: 0.151;"/>
+        <path id="metal-face" fill="url(#metal-top)" stroke="#eff1f5" stroke-width="12" d="M 157.47 78.831 L 165.162 17.265 C 166.226 10.337 170.145 6.873 176.917 6.873 L 257.607 6.873 C 263.799 6.873 267.572 10.442 268.926 17.58 L 278.214 78.831 C 279.375 85.969 276.86 89.538 270.668 89.538 L 165.597 89.538 C 159.309 89.538 156.6 85.969 157.47 78.831 Z" style="stroke-width: 1.815;"/>
+        <g>
+          <ellipse rx="4.598" ry="4.201" fill="#8e98a8" cx="178.368" cy="16.635" style="stroke-width: 0.144;"/>
+          <ellipse rx="3.017" ry="2.752" fill="url(#screw)" cx="178.368" cy="16.635" style="stroke-width: 0.144;"/>
+        </g>
+        <ellipse rx="4.644" ry="4.566" fill="#8e98a8" cx="170.677" cy="77.571" style="stroke-width: 0.151;"/>
+        <ellipse rx="3.048" ry="2.992" fill="url(#screw)" cx="170.677" cy="77.571" style="stroke-width: 0.151;"/>
+        <ellipse rx="4.644" ry="4.566" fill="#8e98a8" cx="265.443" cy="77.571" style="stroke-width: 0.151;"/>
+        <ellipse rx="3.048" ry="2.992" fill="url(#screw)" cx="265.443" cy="77.571" style="stroke-width: 0.151;"/>
+        <ellipse cx="215.23" cy="53.638" rx="35.701" ry="27.87" fill="#7e8796" opacity=".26" filter="url(#disk-shadow)" style="stroke-width: 0.151;"/>
+        <ellipse cx="215.23" cy="53.638" rx="35.411" ry="27.555" fill="url(#platter-edge)" stroke="#a4abb7" stroke-width="3" style="stroke-width: 0.454;"/>
+        <ellipse cx="215.23" cy="50.331" rx="34.685" ry="26.453" fill="url(#platter-top)" stroke="#f3f5f8" stroke-width="10" style="stroke-width: 1.513;"/>
+        <path d="M 199.412 43.56 C 203.475 42.458 209.28 42.143 213.198 44.033 C 217.697 46.08 218.568 49.229 215.52 52.063 C 212.037 55.055 206.232 55.999 197.96 55.842 L 203.475 44.19 L 199.412 43.56 Z M 206.958 44.505 L 202.749 53.48 C 207.829 53.638 211.167 52.22 212.908 50.016 C 215.085 47.182 212.328 44.505 206.958 44.505 Z" fill-rule="evenodd" fill="#b9c0cd" opacity=".29" style="stroke-width: 0.151;"/>
+        <path d="M 232.21 48.756 L 230.033 50.646 C 227.711 48.756 224.228 48.284 222.632 49.701 C 220.745 51.433 223.502 52.22 225.969 53.323 C 230.323 55.055 231.629 56.944 230.033 59.621 C 228.146 62.77 223.938 63.557 219.149 62.298 C 213.924 61.038 207.829 57.102 199.557 61.668 C 204.201 57.417 209.715 56.472 214.65 58.204 C 219.439 59.778 223.647 61.353 226.115 59.149 C 228.146 57.259 224.954 55.842 222.196 54.74 C 218.423 53.165 217.407 51.118 219.439 48.914 C 222.196 46.08 228.146 46.237 232.21 48.756 Z" fill="#b9c0cd" opacity=".29" style="stroke-width: 0.151;"/>
+        <g transform="matrix(1, 0, 0, 1, 77.924265, 1.232417)">
+          <ellipse rx="4.598" ry="4.201" fill="#8e98a8" cx="178.368" cy="16.635" style="stroke-width: 0.144;"/>
+          <ellipse rx="3.017" ry="2.752" fill="url(#gradient-1)" cx="178.368" cy="16.635" style="stroke-width: 0.144;"/>
+        </g>
+      </g>
+      <g transform="matrix(0.683967, 0, 0, 0.683967, 10.192242, 66.566454)">
+        <g id="use1092" transform="matrix(1, 0, 0, -1, 118.23917, 263.6316)" style="display: inline;">
+          <path d="m 55,196 h 18 c 1.662,0 3,1 3,3 v 5 H 72.03125 L 72,200 H 56 l 0.03125,4 H 52 v -5 c 0,-1.662 1.338,-3 3,-3 z" style="opacity:1;vector-effect:none;fill:url(#linearGradient1185);fill-opacity:1;stroke:none;stroke-width:0.01184966px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal"/>
+          <rect style="opacity:0.1;fill:#000000;fill-opacity:1;stroke:none;stroke-width:4;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1" width="24" height="4" x="52" y="202" ry="1.5"/>
+          <path style="opacity:1;fill:url(#linearGradient1348);fill-opacity:1;stroke:none;stroke-width:4;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1" d="m 55,200 c -1.662,0 -3,1.338 -3,3 v 1 h 4 v -2 h 16 v 2 h 4 v -1 c 0,-1.662 -1.338,-3 -3,-3 z"/>
+          <rect y="202" x="56" height="2" width="16" style="opacity:0.1;fill:#000000;fill-opacity:1;stroke:none;stroke-width:4;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1"/>
+        </g>
+        <circle id="power-led" cx="912" cy="991" r="37.5" fill="url(#led)" transform="matrix(0.145125, 0, 0, 0.157458, 131.195286, -93.409297)"/>
       </g>
     </g>
-    <rect id="status-slot" x="284" y="957" width="179" height="68" rx="34" fill="#f6f7fa"/>
-    <circle id="power-led" cx="912" cy="991" r="37.5" fill="url(#led)"/>
-  </g>
-  <g id="cloud">
-    <g clip-path="url(#drive-clip)"><use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#cloud-outline" transform="translate(0 12)" fill="#697181" opacity=".28" filter="url(#cloud-shadow)"/></g>
-    <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#cloud-outline" transform="translate(0 5)" fill="#a2aab8" stroke="#929aa8" stroke-width="11" stroke-linejoin="round"/>
-    <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#cloud-outline" fill="url(#cloud-top)" stroke="#aeb5c2" stroke-width="15" stroke-linejoin="round"/>
-    <g id="sync-arrows" fill="url(#sync-blue)">
-      <path id="sync-top" d="M 676,343 C 696,300 737,272 783,272 C 816,272 846,286 868,311 L 889,293 Q 896,286 904,292 Q 910,296 910,305 L 910,376 Q 910,392 894,389 L 829,370 Q 813,365 820,352 L 840,335 C 826,319 806,310 783,310 C 750,310 722,328 710,356 C 705,367 694,372 684,367 C 674,362 671,352 676,343 Z"/>
-      <path id="sync-bottom" d="M 894,431 C 878,477 836,508 786,508 C 750,508 718,492 696,463 L 677,480 Q 669,487 661,481 Q 656,477 656,468 L 656,400 Q 656,383 672,386 L 738,404 Q 753,409 747,421 L 726,439 C 741,458 762,469 786,469 C 819,469 847,450 859,419 C 863,408 873,402 884,407 C 894,412 899,421 894,431 Z"/>
+    <g transform="matrix(0.733543, 0, 0, 0.733543, -98.780086, 31.755303)" style="">
+      <path d="M 223.502 27.354 C 211.388 27.354 201.528 18.057 201.387 6.366 C 201.246 -4.762 210.402 -13.918 222.234 -14.058 C 225.755 -23.355 234.348 -29.412 244.067 -29.412 C 254.209 -29.412 262.942 -23.214 265.477 -14.058 C 274.915 -13.495 281.817 -4.762 281.817 5.803 C 281.817 17.494 273.084 27.354 261.674 27.354 L 223.502 27.354 Z" fill="#a2aab8" stroke="#929aa8" stroke-width="11" stroke-linejoin="round" style="stroke-width: 1.549;"/>
+      <path d="M 223.502 26.65 C 211.388 26.65 201.528 17.353 201.387 5.662 C 201.246 -5.466 210.402 -14.622 222.234 -14.763 C 225.755 -24.059 234.348 -30.116 244.067 -30.116 C 254.209 -30.116 262.942 -23.918 265.477 -14.763 C 274.915 -14.199 281.817 -5.466 281.817 5.098 C 281.817 16.789 273.084 26.65 261.674 26.65 L 223.502 26.65 Z" fill="url(#cloud-top)" stroke="#aeb5c2" stroke-width="15" stroke-linejoin="round" style="stroke-width: 2.113;"/>
+      <path id="sync-top" d="M 229.418 -3.635 C 232.235 -9.692 238.01 -13.636 244.49 -13.636 C 249.138 -13.636 253.364 -11.664 256.463 -8.142 L 259.421 -10.678 C 260.078 -11.335 260.782 -11.382 261.533 -10.819 C 262.097 -10.443 262.379 -9.833 262.379 -8.988 L 262.379 1.013 C 262.379 2.516 261.627 3.126 260.125 2.845 L 250.969 0.168 C 249.467 -0.301 249.044 -1.146 249.701 -2.367 L 252.519 -4.762 C 250.546 -7.016 247.729 -8.283 244.49 -8.283 C 239.841 -8.283 235.897 -5.748 234.207 -1.804 C 233.503 -0.254 231.953 0.45 230.545 -0.254 C 229.136 -0.959 228.714 -2.367 229.418 -3.635 Z" style="stroke-width: 0.141; fill: rgb(26, 95, 180);"/>
+      <path id="sync-bottom" d="M 260.125 8.761 C 257.871 15.24 251.955 19.607 244.912 19.607 C 239.841 19.607 235.334 17.353 232.235 13.268 L 229.559 15.663 C 228.807 16.32 228.056 16.367 227.305 15.803 C 226.835 15.428 226.601 14.817 226.601 13.972 L 226.601 4.394 C 226.601 2.798 227.352 2.14 228.854 2.422 L 238.151 4.957 C 239.56 5.427 239.982 6.225 239.419 7.352 L 236.461 9.887 C 238.574 12.564 241.532 14.113 244.912 14.113 C 249.56 14.113 253.505 11.437 255.195 7.07 C 255.758 5.521 257.167 4.676 258.716 5.38 C 260.125 6.084 260.829 7.352 260.125 8.761 Z" style="stroke-width: 0.141; fill: rgb(26, 95, 180);"/>
     </g>
   </g>
+  <title>GTasks</title>
+  <desc>Lista de tarefas com caixas de seleção e uma marca verde de conclusão, no estilo GNOME.</desc>
 </svg>
