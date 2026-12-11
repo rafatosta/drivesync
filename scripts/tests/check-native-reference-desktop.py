@@ -44,7 +44,9 @@ with tempfile.TemporaryDirectory(prefix='drivesync-native-mime-') as directory:
     cloud_types = {
         'pdf': ('pdf',), 'image': ('png', 'jpeg', 'JPEG'), 'audio': ('flac',),
         'video': ('mp4',), 'archive': ('tar.gz',), 'document': ('docx',),
-        'spreadsheet': ('xlsx',), 'presentation': ('odp',), 'text': ('txt', 'rs'),
+        'spreadsheet': ('xlsx',), 'presentation': ('odp',), 'text': ('txt',),
+        'html': ('html', 'htm', 'HTML'), 'code': ('rs', 'py', 'tsx'),
+        'ebook': ('epub', 'mobi'), 'font': ('ttf', 'woff2'),
     }
     for category, suffixes in cloud_types.items():
         for suffix in suffixes:
