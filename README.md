@@ -50,9 +50,10 @@ Release publication runs only when a `v*` tag is pushed. Supported tags are
 zeros in numeric components. Before tagging, set the exact version (without
 `v`, including any pre-release suffix) in both Cargo manifests and `Cargo.lock`,
 and add the matching release as the first entry in
-`data/com.rtosta.DriveSync.metainfo.xml`, with its date and release notes.
-The release validator rejects inconsistent versions and missing notes; run it
-locally with `python3 .github/scripts/release_metadata.py v0.1.0 --notes /tmp/release-notes.md`
+both Production and Devel MetaInfo files in `data/`, with its date and release
+notes. Keep their descriptions, developer, license and official links aligned.
+The release validator rejects inconsistent metadata and missing notes; run it
+locally with `python3 .github/scripts/release_metadata.py v0.1.0-alpha.1 --notes /tmp/release-notes.md`
 using the intended tag.
 
 After validation, the release workflow runs the production Flatpak build,

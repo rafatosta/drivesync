@@ -21,10 +21,14 @@ class ReleaseMetadataTests(unittest.TestCase):
             for name in ("drivesync", "drivesync-engine")
         ))
         self.xml = root / "data/com.rtosta.DriveSync.metainfo.xml"
-        self.xml.write_text(f'''<component><releases><release version="{version}">
+        self.xml.write_text(f'''<component><id>com.rtosta.DriveSync</id><releases><release version="{version}">
           <description><p>New <em>release</em>.</p><p xml:lang="pt_BR">Tradução</p>
           <ul><li>First item</li></ul><ol><li>Second item</li></ol></description>
           </release><release version="0.0.1"/></releases></component>''')
+
+        (root / "data/com.rtosta.DriveSync.Devel.metainfo.xml").write_text(
+            self.xml.read_text().replace("<id>com.rtosta.DriveSync</id>", "<id>com.rtosta.DriveSync.Devel</id>")
+        )
 
     def test_supported_versions_and_notes(self):
         for version in ("0.1.0", "0.1.0-alpha.1", "0.1.0-beta.1", "0.1.0-rc.1", "12.3.4-rc.0"):
@@ -56,6 +60,15 @@ class ReleaseMetadataTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     release.metadata(root, "v0.1.0")
 
+    def test_devel_metadata_drift(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.fixture(root, "0.1.0-alpha.1")
+            path = root / "data/com.rtosta.DriveSync.Devel.metainfo.xml"
+            path.write_text(path.read_text().replace("0.1.0-alpha.1", "0.1.0"))
+            with self.assertRaises(ValueError):
+                release.metadata(root, "v0.1.0-alpha.1")
+
     def test_missing_duplicate_old_and_empty_notes(self):
         for entries in (
             '<release version="0.1.0"/>',
@@ -66,7 +79,10 @@ class ReleaseMetadataTests(unittest.TestCase):
             with self.subTest(entries=entries), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 self.fixture(root, "0.1.0")
-                self.xml.write_text(f'<component><releases>{entries}</releases></component>')
+                self.xml.write_text(f'<component><id>com.rtosta.DriveSync</id><releases>{entries}</releases></component>')
+                (root / "data/com.rtosta.DriveSync.Devel.metainfo.xml").write_text(
+                    self.xml.read_text().replace("<id>com.rtosta.DriveSync</id>", "<id>com.rtosta.DriveSync.Devel</id>")
+                )
                 with self.assertRaises(ValueError):
                     release.metadata(root, "v0.1.0")
 

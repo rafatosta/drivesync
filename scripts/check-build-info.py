@@ -27,11 +27,11 @@ with tempfile.TemporaryDirectory(prefix='drivesync-build-info-') as temporary:
     source.mkdir()
     env = {key: value for key, value in os.environ.items()
            if not key.startswith('DRIVESYNC_BUILD_REVISION')}
-    env['CARGO_PKG_VERSION'] = '0.1.0'
+    env['CARGO_PKG_VERSION'] = '0.1.0-alpha.1'
 
     def check(expected, settings=None, cwd=source):
         output = run([str(executable)], cwd, env={**env, **(settings or {})})
-        assert f'cargo:rustc-env=DRIVESYNC_VERSION=0.1.0 ({expected})' in output, output
+        assert f'cargo:rustc-env=DRIVESYNC_VERSION=0.1.0-alpha.1 ({expected})' in output, output
         return output
 
     check('unknown')

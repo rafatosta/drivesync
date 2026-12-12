@@ -401,7 +401,7 @@ dependencies = [
 
 [[package]]
 name = "drivesync"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "drivesync-engine",
  "gettext-rs",
@@ -412,7 +412,7 @@ dependencies = [
 
 [[package]]
 name = "drivesync-engine"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 dependencies = [
  "base64 0.22.1",
  "drivesync-engine",

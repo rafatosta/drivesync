@@ -4,10 +4,13 @@ resolver = "2"
 
 [package]
 name = "drivesync"
-version = "0.1.0"
+version = "0.1.0-alpha.1"
 edition = "2021"
-description = "DriveSync GNOME prototype"
+description = "Synchronize local files with Google Drive on Linux"
 license = "GPL-3.0-only"
+authors = ["Rafael Tosta Santos"]
+homepage = "https://drivesync-org.github.io/"
+repository = "https://github.com/drivesync-org/drivesync"
 default-run = "drivesync"
 
 [dependencies]

@@ -45,8 +45,22 @@ pub(crate) fn install(app: &adw::Application, window: &adw::ApplicationWindow) {
                     "Source revision: {}",
                     crate::core::build_info::REVISION
                 ))
-                .comments(gettext("Connect and manage your Google accounts securely."))
+                .developer_name("Rafael Tosta Santos")
+                .developers(["Rafael Tosta Santos"])
+                .copyright("© 2026 Rafael Tosta Santos")
+                .license_type(gtk::License::Gpl30Only)
+                .website("https://drivesync-org.github.io/")
+                .issue_url("https://github.com/drivesync-org/drivesync/issues")
+                .comments(gettext("Keep your files synchronized with Google Drive"))
                 .build();
+            about.add_link(
+                &gettext("Source Code"),
+                "https://github.com/drivesync-org/drivesync",
+            );
+            about.add_link(
+                &gettext("Privacy Policy"),
+                "https://drivesync-org.github.io/privacidade/",
+            );
             about.present();
         }
     });

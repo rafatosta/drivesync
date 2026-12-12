@@ -204,9 +204,9 @@ msgstr "Atualizado"
 msgid "Unavailable"
 msgstr "Indisponível"
 
-#: src/ui/components/main_menu.rs:48
-msgid "Connect and manage your Google accounts securely."
-msgstr "Conecte e gerencie suas contas do Google com segurança."
+#: src/ui/components/main_menu.rs:55
+msgid "Keep your files synchronized with Google Drive"
+msgstr "Mantenha seus arquivos sincronizados com o Google Drive"
 
 #: src/ui/dashboard/pages/conflicts/mod.rs:123
 #: src/ui/dashboard/pages/diagnostic.rs:189
@@ -1995,3 +1995,11 @@ msgstr "Mostrar sugestão de extensões"
 
 msgid "Show a banner about desktop extensions on the home page."
 msgstr "Exibir um banner sobre extensões para o desktop na página inicial."
+
+#: src/ui/components/main_menu.rs
+msgid "Source Code"
+msgstr "Código-fonte"
+
+#: src/ui/components/main_menu.rs
+msgid "Privacy Policy"
+msgstr "Política de privacidade"

@@ -26,6 +26,14 @@ def metadata(root, tag):
         if len(packages) != 1 or packages[0]["version"] != version:
             raise ValueError(f"Cargo.lock: inconsistent version for {name}")
     component = ET.parse(root / "data/com.rtosta.DriveSync.metainfo.xml").getroot()
+    devel = ET.parse(root / "data/com.rtosta.DriveSync.Devel.metainfo.xml").getroot()
+    if component.findtext("id") != "com.rtosta.DriveSync" or devel.findtext("id") != "com.rtosta.DriveSync.Devel":
+        raise ValueError("MetaInfo must preserve Production and Devel application IDs")
+    for field in ("name", "summary", "description", "project_license", "developer", "url", "releases"):
+        if [ET.tostring(node) for node in devel.findall(field)] != [
+            ET.tostring(node) for node in component.findall(field)
+        ]:
+            raise ValueError(f"Production and Devel MetaInfo differ in {field}")
     releases = component.findall("releases/release")
     matches = [r for r in releases if r.get("version") == version]
     if len(matches) != 1 or not releases or releases[0] is not matches[0]:

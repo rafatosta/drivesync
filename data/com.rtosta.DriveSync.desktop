@@ -1,16 +1,16 @@
 [Desktop Entry]
 Type=Application
 Name=DriveSync
-GenericName=Google Drive Account Manager
-GenericName[pt_BR]=Gerenciador de contas do Google Drive
-Comment=Connect and manage Google accounts
-Comment[pt_BR]=Conecte e gerencie contas do Google
+GenericName=Google Drive Synchronization
+GenericName[pt_BR]=Sincronização com o Google Drive
+Comment=Keep your files synchronized with Google Drive
+Comment[pt_BR]=Mantenha seus arquivos sincronizados com o Google Drive
 Exec=drivesync %U
 Icon=com.rtosta.DriveSync
 Terminal=false
-Categories=Network;Utility;
-Keywords=Google;Drive;Cloud;Accounts;
-Keywords[pt_BR]=Google;Drive;Nuvem;Contas;
+Categories=Network;
+Keywords=Google;Drive;Cloud;Files;Sync;Synchronization;
+Keywords[pt_BR]=Google;Drive;Nuvem;Arquivos;Sincronização;
 StartupNotify=true
 DBusActivatable=true
 X-GNOME-UsesNotifications=true
