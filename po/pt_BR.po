@@ -1983,3 +1983,9 @@ msgstr "Outros aplicativos da sua sessão poderão consultar nomes de arquivos, 
 
 msgid "Allow"
 msgstr "Permitir"
+
+msgid "Extend DriveSync with desktop extensions."
+msgstr "Amplie a integração do DriveSync com extensões para o desktop."
+
+msgid "Explore Extensions"
+msgstr "Conhecer extensões"

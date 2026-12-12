@@ -171,12 +171,47 @@ fn synchronization_details_require_consent() {
     crate::services::preferences::Preferences::default()
         .save()
         .unwrap();
+    let app = adw::Application::builder()
+        .application_id("com.rtosta.DriveSync.DesktopFixture")
+        .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    app.register(None::<&gtk::gio::Cancellable>).unwrap();
     let nav = adw::NavigationView::new();
     let toasts = adw::ToastOverlay::new();
-    let page = crate::ui::preferences::test_build(&nav, &toasts);
-    let window = adw::Window::new();
-    window.set_content(Some(&page));
+    let context = crate::application::Context::default();
+    let dashboard = crate::ui::dashboard::build(&context, &nav);
+    nav.add(&dashboard);
+    toasts.set_child(Some(&nav));
+    let window = adw::ApplicationWindow::builder()
+        .application(&app)
+        .default_width(960)
+        .default_height(720)
+        .content(&toasts)
+        .build();
+    crate::ui::preferences::install(&app, &nav, &toasts, &context);
     window.present();
+    let banner = find(
+        dashboard.upcast_ref(),
+        "dashboard-desktop-integration-banner",
+    )
+    .unwrap()
+    .downcast::<adw::Banner>()
+    .unwrap();
+    assert!(banner.is_visible() && banner.is_revealed());
+    if std::env::var_os("DRIVESYNC_UI_PREVIEW_DIR").is_some() {
+        capture_dialog(window.upcast_ref(), "desktop-home-banner");
+    }
+    banner.emit_by_name::<()>("button-clicked", &[]);
+    let page = nav.visible_page().unwrap();
+    assert_eq!(page.widget_name(), "drivesync-preferences");
+    let pages = find(page.upcast_ref(), "preferences-pages")
+        .unwrap()
+        .downcast::<gtk::Stack>()
+        .unwrap();
+    assert_eq!(pages.visible_child_name().as_deref(), Some("desktop"));
+    if std::env::var_os("DRIVESYNC_UI_PREVIEW_DIR").is_some() {
+        capture_dialog(window.upcast_ref(), "desktop-preferences");
+    }
     let share = find(page.upcast_ref(), "preferences-share-sync-details")
         .unwrap()
         .downcast::<adw::SwitchRow>()

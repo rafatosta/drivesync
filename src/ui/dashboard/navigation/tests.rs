@@ -64,10 +64,13 @@ fn home_and_account_navigation() {
         let page = build_with_accounts(&context, &navigation, vec![account, second]);
         navigation.add(&page);
         let window = gtk::Window::builder().child(&navigation).build();
+        window.present();
         let accounts = find(page.upcast_ref(), "dashboard-accounts")
             .unwrap()
             .downcast::<gtk::ListBox>()
             .unwrap();
+        let banner = find(page.upcast_ref(), "dashboard-desktop-integration-banner").unwrap();
+        assert!(banner.is_visible());
         let home = find(page.upcast_ref(), "dashboard-home-navigation")
             .unwrap()
             .downcast::<gtk::ListBox>()
@@ -108,7 +111,9 @@ fn home_and_account_navigation() {
         assert!(home.selected_row().is_none());
         assert_eq!(title.title(), "Fixture");
         assert_eq!(stack.visible_child_name().as_deref(), Some("account"));
+        assert!(!banner.is_visible());
         home.select_row(home.row_at_index(0).as_ref());
+        assert!(banner.is_visible());
         health_list.emit_by_name::<()>("row-activated", &[&health_list.row_at_index(1).unwrap()]);
         assert_eq!(accounts.selected_row().unwrap().index(), 1);
         assert_eq!(title.title(), "Second");

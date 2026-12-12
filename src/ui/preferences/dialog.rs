@@ -13,25 +13,31 @@ pub(crate) fn install(
 ) {
     adw::StyleManager::default()
         .set_color_scheme(super::appearance(Preferences::load().color_scheme));
-    let action = gtk::gio::SimpleAction::new("preferences", None);
-    let weak_navigation = navigation.downgrade();
-    let weak_toasts = toasts.downgrade();
-    let context = context.clone();
-    action.connect_activate(move |_, _| {
-        let (Some(nav), Some(toasts)) = (weak_navigation.upgrade(), weak_toasts.upgrade()) else {
-            return;
-        };
-        if nav.root().is_none() || !nav.is_sensitive() {
-            return;
-        }
-        if let Some(page) = nav.visible_page() {
-            if page.widget_name() == "drivesync-preferences" {
+    for (name, section) in [
+        ("preferences", "accounts"),
+        ("desktop-integration", "desktop"),
+    ] {
+        let action = gtk::gio::SimpleAction::new(name, None);
+        let weak_navigation = navigation.downgrade();
+        let weak_toasts = toasts.downgrade();
+        let context = context.clone();
+        action.connect_activate(move |_, _| {
+            let (Some(nav), Some(toasts)) = (weak_navigation.upgrade(), weak_toasts.upgrade())
+            else {
+                return;
+            };
+            if nav.root().is_none() || !nav.is_sensitive() {
                 return;
             }
-        }
-        nav.push(&build_with_context(&context, &nav, &toasts, None));
-    });
-    app.add_action(&action);
+            if let Some(page) = nav.visible_page() {
+                if page.widget_name() == "drivesync-preferences" {
+                    return;
+                }
+            }
+            nav.push(&build_with_context(&context, &nav, &toasts, None, section));
+        });
+        app.add_action(&action);
+    }
     app.set_accels_for_action("app.preferences", &["<Primary>comma"]);
 }
 
@@ -46,6 +52,7 @@ pub(crate) fn build(
         navigation,
         toasts,
         None,
+        "accounts",
     )
 }
 fn build_with_context(
@@ -53,6 +60,7 @@ fn build_with_context(
     navigation: &adw::NavigationView,
     toasts: &adw::ToastOverlay,
     selected_account: Option<drivesync_engine::AccountId>,
+    selected_section: &str,
 ) -> adw::NavigationPage {
     let split = adw::NavigationSplitView::builder()
         .min_sidebar_width(220.0)
@@ -248,7 +256,16 @@ fn build_with_context(
             }
         }
     });
-    list.select_row(list.row_at_index(0).as_ref());
+    list.select_row(
+        sections
+            .iter()
+            .position(|(name, _, _, _)| *name == selected_section)
+            .and_then(|index| list.row_at_index(index as i32))
+            .as_ref(),
+    );
+    if selected_section == "desktop" {
+        split.set_show_content(true);
+    }
     list.connect_row_activated(move |_, _| {
         if let Some(split) = weak_split.upgrade() {
             split.set_show_content(true);
@@ -403,5 +420,6 @@ pub(crate) fn show_account(
         navigation,
         toasts,
         Some(account),
+        "accounts",
     ));
 }
