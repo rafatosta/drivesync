@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      flathub_checks:
+        description: Run strict Flathub package checks, including screenshots and OSTree mirroring
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       version:
@@ -30,7 +35,9 @@ jobs:
           persist-credentials: false
 
       - name: Validate release tooling
-        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+        run: |
+          python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'
+          python3 -B -m unittest discover -s scripts/tests -p test_flatpak_manifest.py
         working-directory: source
 
       - name: Install Flatpak tools and runtimes
@@ -38,36 +45,50 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y flatpak flatpak-builder
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user --noninteractive flathub org.gnome.Platform//50 org.gnome.Sdk//50 org.freedesktop.Sdk.Extension.rust-stable//25.08
+          flatpak install --user --noninteractive flathub org.gnome.Platform//50 org.gnome.Sdk//50 org.freedesktop.Sdk.Extension.rust-stable//25.08 org.flatpak.Builder
+
+      - name: Check generated Cargo sources and lint release manifest
+        run: |
+          flatpak run --command=flatpak-cargo-generator org.flatpak.Builder source/Cargo.lock -o "$RUNNER_TEMP/cargo-sources.json"
+          diff -u source/flatpak/cargo-sources.json "$RUNNER_TEMP/cargo-sources.json"
+          flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest source/flatpak/com.rtosta.DriveSync.yml
 
       - name: Prepare validation manifest
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
-          flatpak-builder --show-manifest source/flatpak/com.rtosta.DriveSync.yml > "$RUNNER_TEMP/production-manifest.json"
-          python3 - <<'PY'
-          import json, os, pathlib
-          manifest = json.loads(pathlib.Path(os.environ["RUNNER_TEMP"], "production-manifest.json").read_text())
-          module = next(m for m in manifest["modules"] if m["name"] == "drivesync")
-          module["build-commands"] = [
-              "cargo fmt --all --check",
-              "cargo clippy --locked --workspace --all-targets -- -D warnings",
-              "cargo test --locked --workspace",
-              "cargo doc --locked --workspace --no-deps --document-private-items",
-              "cargo test --locked --workspace --doc",
-          ] + module["build-commands"]
-          pathlib.Path("source/flatpak/production-ci.json").write_text(json.dumps(manifest, indent=2))
-          PY
+          args=(--local)
+          if [[ -n "$RELEASE_VERSION" ]]; then
+            args=(--tag "v$RELEASE_VERSION" --commit "$GITHUB_SHA")
+          fi
+          python3 source/scripts/prepare-flatpak-manifest.py "${args[@]}" \
+            --validate --output "$RUNNER_TEMP/production-ci.json"
+
+      - name: Download and verify production sources
+        run: |
+          flatpak-builder --user --download-only --disable-rofiles-fuse \
+            --state-dir="$RUNNER_TEMP/flatpak-state" \
+            "$RUNNER_TEMP/flatpak-build" "$RUNNER_TEMP/production-ci.json"
 
       - name: Validate, build and export production application
         run: |
-          flatpak-builder --user --force-clean --disable-rofiles-fuse \
+          flatpak-builder --user --force-clean --disable-download --disable-rofiles-fuse \
             --state-dir="$RUNNER_TEMP/flatpak-state" \
             --repo="$RUNNER_TEMP/flatpak-repo" \
-            "$RUNNER_TEMP/flatpak-build" source/flatpak/production-ci.json
+            "$RUNNER_TEMP/flatpak-build" "$RUNNER_TEMP/production-ci.json"
           test -x "$RUNNER_TEMP/flatpak-build/files/bin/drivesync"
           test ! -e "$RUNNER_TEMP/flatpak-build/files/share/drivesync/oauth.json"
           python3 source/scripts/check-oauth-build.py "$RUNNER_TEMP/flatpak-build/files"
           grep -Fx 'name=com.rtosta.DriveSync' "$RUNNER_TEMP/flatpak-build/metadata"
           grep -Fx 'runtime=org.gnome.Platform/x86_64/50' "$RUNNER_TEMP/flatpak-build/metadata"
+
+      - name: Check Flathub package readiness
+        if: github.event_name == 'workflow_dispatch' && inputs.flathub_checks
+        run: |
+          status=0
+          flatpak run --command=flatpak-builder-lint org.flatpak.Builder builddir "$RUNNER_TEMP/flatpak-build" || status=1
+          flatpak run --command=flatpak-builder-lint org.flatpak.Builder repo "$RUNNER_TEMP/flatpak-repo" || status=1
+          exit "$status"
 
       - name: Generate installable bundle and checksum
         env:

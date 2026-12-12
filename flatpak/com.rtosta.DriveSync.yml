@@ -14,25 +14,21 @@ finish-args:
   - --device=dri
   # Per-account OAuth credentials in the desktop Secret Service.
   - --talk-name=org.freedesktop.secrets
-  # Read-only synchronization status for desktop extensions. Owns only the
-  # profile-specific subname; the full session bus remains unavailable.
-  - --own-name=com.rtosta.DriveSync.Desktop
+  # The app ID and its subnames are implicitly owned; no extra bus grant.
+  # Synchronization folders are granted exclusively through the Document Portal.
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin
-  # Development build method; switch to vendored/offline Cargo sources
-  # before submission to Flathub.
-  build-args:
-    - --share=network
 modules:
   - name: drivesync
     buildsystem: simple
     build-options:
       env:
-        CARGO_HOME: /run/build/drivesync/cargo-home
+        CARGO_HOME: /run/build/drivesync/cargo
+        CARGO_NET_OFFLINE: 'true'
         DRIVESYNC_APP_ID: com.rtosta.DriveSync
     build-commands:
       - cargo --version
-      - cargo build --release --locked
+      - cargo build --release --locked --offline
       - install -Dm755 target/release/drivesync /app/bin/drivesync
       - install -Dm644 data/dbus/com.rtosta.DriveSync.service /app/share/dbus-1/services/com.rtosta.DriveSync.service
       - install -d /app/share/locale/pt_BR/LC_MESSAGES
@@ -62,10 +58,10 @@ modules:
       - install -Dm644 data/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-drawing.svg /app/share/icons/hicolor/scalable/mimetypes/com.rtosta.DriveSync-drawing.svg
       - update-mime-database /app/share/mime
     sources:
-      - type: dir
-        path: ..
-        skip:
-          - data/oauth
-          - target
-          - _build
-          - .flatpak-builder
+      # Prepared for the first public tag. Publish it before a Flathub build;
+      # pin its resolved commit here when the tag exists.
+      - type: git
+        url: https://github.com/drivesync-org/drivesync.git
+        tag: v0.1.0-alpha.1
+      # Generated from Cargo.lock with flatpak-cargo-generator.
+      - cargo-sources.json

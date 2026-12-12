@@ -93,6 +93,11 @@ printf 'Verificando e instalando runtime, SDK e extensões do manifesto…\n'
 "$@" --user --install-deps-from=flathub --install-deps-only "$build_dir" "$manifest"
 
 cd "$project_dir"
+if [ "$app_id" = com.rtosta.DriveSync ]; then
+    # Production uses a release tag upstream; local installs use this checkout.
+    manifest="$project_dir/_build/manifests/production-local.json"
+    python3 scripts/prepare-flatpak-manifest.py --local --output "$manifest"
+fi
 printf 'Compilando e instalando %s para o usuário atual…\n' "$app_id"
 "$@" --user --install --force-clean "$build_dir" "$manifest"
 printf '\nInstalação concluída. Para abrir:\nflatpak run %s\n' "$app_id"
