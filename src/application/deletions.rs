@@ -241,3 +241,24 @@ pub(super) fn exercise(parent: &gtk::Window, capture: impl Fn(&gtk::Window, &str
     dialog.response("no");
     dialog.destroy();
 }
+
+/// Renders the real confirmations without installing the deletion controller.
+#[cfg(test)]
+pub(crate) fn screenshot_dialogs(parent: &gtk::Window, capture: &crate::screenshots::Capture) {
+    let target = DeletionTarget::Remote;
+    let batch = vec![DeletionRequest {
+        id: "demo-trash".into(),
+        path: crate::screenshots::fictional("Travel itinerary.pdf", "Roteiro de viagem.pdf").into(),
+        target,
+        display_name: crate::screenshots::fictional(
+            "Travel itinerary.pdf",
+            "Roteiro de viagem.pdf",
+        )
+        .into(),
+        is_directory: false,
+    }];
+    let dialog = build_dialog(parent, "alex.silva@example.com", target, &batch);
+    dialog.present();
+    capture.dialog(parent, dialog.upcast_ref(), "09-deletion-confirmation");
+    dialog.destroy();
+}

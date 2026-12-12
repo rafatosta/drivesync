@@ -61,6 +61,16 @@ pub(in crate::ui::dashboard) fn populate(
     let feedback = feedback.downgrade();
     gtk::glib::spawn_future_local(async move {
         let result = engine.list_conflicts(account.id.clone()).await;
+        #[cfg(test)]
+        let result = if std::env::var_os("DRIVESYNC_SCREENSHOT_OUTPUT").is_some() {
+            Ok(if account.id.0 == "screenshot-studio" {
+                crate::screenshots::conflicts()
+            } else {
+                Vec::new()
+            })
+        } else {
+            result
+        };
         let (Some(body), Some(feedback)) = (body.upgrade(), feedback.upgrade()) else {
             return;
         };
@@ -358,3 +368,32 @@ async fn apply_choice(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(in crate::ui::dashboard) fn screenshot_conflicts(
+    parent: &gtk::Window,
+    capture: &crate::screenshots::Capture,
+) {
+    let view = ConflictResolver::new();
+    view.window.set_transient_for(Some(parent));
+    view.set_conflict(ConflictView {
+        id: "demo-conflict".into(),
+        revision: 1,
+        name: crate::screenshots::fictional("Project proposal.odt", "Proposta do projeto.odt")
+            .into(),
+        account: "alex.design@example.com".into(),
+        local: crate::screenshots::fictional(
+            "Modified today at 10:42 · 128 KB",
+            "Modificado hoje às 10:42 · 128 KB",
+        )
+        .into(),
+        remote: crate::screenshots::fictional(
+            "Modified today at 11:05 · 136 KB",
+            "Modificado hoje às 11:05 · 136 KB",
+        )
+        .into(),
+        differences: gettext("The copies have different content."),
+    });
+    capture.dialog(parent, &view.window, "06-conflict-resolution");
+    view.window.destroy();
+}

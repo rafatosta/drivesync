@@ -6,3 +6,6 @@ mod ui;
 fn main() -> adw::gtk::glib::ExitCode {
     application::run()
 }
+
+#[cfg(test)]
+mod screenshots;

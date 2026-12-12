@@ -96,7 +96,7 @@ def run_inside_sdk(output):
     return bool(failed)
 
 
-def run_headless(command, output):
+def run_headless(command, output, monitor="1280x960"):
     """Supply real compositor frames without borrowing the user's visible desktop."""
     for executable in ("dbus-run-session", "mutter"):
         if shutil.which(executable) is None:
@@ -110,7 +110,7 @@ def run_headless(command, output):
     with log_path.open("w") as log:
         compositor = subprocess.Popen(
             ["dbus-run-session", "--", "mutter", "--headless", "--no-x11",
-             f"--wayland-display={display}", "--virtual-monitor=1280x960"],
+             f"--wayland-display={display}", f"--virtual-monitor={monitor}"],
             stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
         )
         try:

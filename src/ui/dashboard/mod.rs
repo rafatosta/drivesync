@@ -9,3 +9,6 @@ pub(crate) use navigation::build;
 #[cfg(test)]
 pub(crate) use navigation::fixture;
 mod subscription;
+
+#[cfg(test)]
+pub(crate) mod screenshots;

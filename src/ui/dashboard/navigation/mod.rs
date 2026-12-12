@@ -522,3 +522,11 @@ pub(crate) fn fixture(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(super) fn screenshot_roster(
+    navigation: &adw::NavigationView,
+    accounts: Vec<Account>,
+) -> adw::NavigationPage {
+    build_with_accounts(&Context::default(), navigation, accounts)
+}

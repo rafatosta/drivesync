@@ -1,0 +1,60 @@
+{
+  "fictional_data": true,
+  "language": "en_US",
+  "screenshots": [
+    {
+      "dialog_over_application": false,
+      "file": "02-dashboard-syncing.png",
+      "height": 1000,
+      "width": 1200
+    },
+    {
+      "dialog_over_application": false,
+      "file": "01-dashboard-synchronized.png",
+      "height": 1000,
+      "width": 1200
+    },
+    {
+      "dialog_over_application": false,
+      "file": "03-account-details.png",
+      "height": 1000,
+      "width": 1200
+    },
+    {
+      "dialog_over_application": false,
+      "file": "04-operation-history.png",
+      "height": 1000,
+      "width": 1200
+    },
+    {
+      "dialog_over_application": false,
+      "file": "05-conflict-list.png",
+      "height": 1000,
+      "width": 1200
+    },
+    {
+      "dialog_over_application": true,
+      "file": "06-conflict-resolution.png",
+      "height": 1000,
+      "width": 1200
+    },
+    {
+      "dialog_over_application": false,
+      "file": "08-diagnostics.png",
+      "height": 1000,
+      "width": 1200
+    },
+    {
+      "dialog_over_application": false,
+      "file": "07-duplicate-names.png",
+      "height": 1000,
+      "width": 1200
+    },
+    {
+      "dialog_over_application": true,
+      "file": "09-deletion-confirmation.png",
+      "height": 1000,
+      "width": 1200
+    }
+  ]
+}
