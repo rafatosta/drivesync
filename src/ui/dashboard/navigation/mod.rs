@@ -213,7 +213,7 @@ fn build_with_accounts(
     let desktop_banner = adw::Banner::builder()
         .title(gettext("Extend DriveSync with desktop extensions."))
         .button_label(gettext("Explore Extensions"))
-        .revealed(true)
+        .revealed(crate::services::preferences::Preferences::load().show_extensions_banner)
         .build();
     desktop_banner.set_widget_name("dashboard-desktop-integration-banner");
     desktop_banner.connect_button_clicked(|banner| {
@@ -224,6 +224,16 @@ fn build_with_accounts(
         .transform_to(|_, name: Option<String>| Some(name.as_deref() == Some("home")))
         .sync_create()
         .build();
+    navigation.connect_visible_page_notify({
+        let banner = desktop_banner.downgrade();
+        move |_| {
+            if let Some(banner) = banner.upgrade() {
+                banner.set_revealed(
+                    crate::services::preferences::Preferences::load().show_extensions_banner,
+                );
+            }
+        }
+    });
     content.add_bottom_bar(&desktop_banner);
     history_split.set_content(Some(&content));
     split.set_content(Some(&adw::NavigationPage::new(&history_bin, "DriveSync")));

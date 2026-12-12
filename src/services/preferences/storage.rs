@@ -49,6 +49,9 @@ impl Preferences {
     pub(crate) fn from_key_file(file: &glib::KeyFile) -> Self {
         let defaults = Self::default();
         Self {
+            show_extensions_banner: file
+                .boolean(GROUP, "show-extensions-banner")
+                .unwrap_or(defaults.show_extensions_banner),
             activity_sidebar_visible: file
                 .boolean(GROUP, "activity-sidebar-visible")
                 .unwrap_or(defaults.activity_sidebar_visible),
@@ -76,6 +79,7 @@ impl Preferences {
             "activity-sidebar-visible",
             self.activity_sidebar_visible,
         );
+        file.set_boolean(GROUP, "show-extensions-banner", self.show_extensions_banner);
         file.set_boolean(GROUP, "keep-running", self.keep_running);
         file.set_boolean(GROUP, "notify-on-close", self.notify_on_close);
         file.set_boolean(

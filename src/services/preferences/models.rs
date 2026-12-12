@@ -25,6 +25,8 @@ impl ColorScheme {
 pub(crate) struct Preferences {
     pub color_scheme: ColorScheme,
     pub activity_sidebar_visible: bool,
+    /// Shows the extensions suggestion in the Home footer.
+    pub show_extensions_banner: bool,
     /// Keeps DriveSync running when the window is closed; otherwise closing quits.
     pub keep_running: bool,
     /// Posts a notification when the window is hidden and DriveSync keeps running.
@@ -38,6 +40,7 @@ impl Default for Preferences {
         Self {
             color_scheme: ColorScheme::default(),
             activity_sidebar_visible: false,
+            show_extensions_banner: true,
             keep_running: true,
             notify_on_close: true,
             share_synchronization_details: false,

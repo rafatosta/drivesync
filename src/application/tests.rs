@@ -253,6 +253,31 @@ fn synchronization_details_require_consent() {
         .unwrap();
     dialog.emit_by_name::<()>("response", &[&"cancel"]);
     dialog.force_close();
+    let show_banner = find(page.upcast_ref(), "preferences-show-extensions-banner")
+        .unwrap()
+        .downcast::<adw::SwitchRow>()
+        .unwrap();
+    assert!(show_banner.is_active());
+    show_banner.set_active(false);
+    assert!(!crate::services::preferences::Preferences::load().show_extensions_banner);
+    nav.pop();
+    assert!(!banner.is_revealed());
+    let rebuilt = crate::ui::dashboard::build(&context, &adw::NavigationView::new());
+    let rebuilt_banner = find(rebuilt.upcast_ref(), "dashboard-desktop-integration-banner")
+        .unwrap()
+        .downcast::<adw::Banner>()
+        .unwrap();
+    assert!(!rebuilt_banner.is_revealed());
+    app.activate_action("desktop-integration", None);
+    let reopened = nav.visible_page().unwrap();
+    let show_banner = find(reopened.upcast_ref(), "preferences-show-extensions-banner")
+        .unwrap()
+        .downcast::<adw::SwitchRow>()
+        .unwrap();
+    assert!(!show_banner.is_active());
+    show_banner.set_active(true);
+    nav.pop();
+    assert!(banner.is_revealed());
     window.destroy();
 }
 

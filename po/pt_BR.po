@@ -1989,3 +1989,9 @@ msgstr "Amplie a integração do DriveSync com extensões para o desktop."
 
 msgid "Explore Extensions"
 msgstr "Conhecer extensões"
+
+msgid "Show Extensions Suggestion"
+msgstr "Mostrar sugestão de extensões"
+
+msgid "Show a banner about desktop extensions on the home page."
+msgstr "Exibir um banner sobre extensões para o desktop na página inicial."

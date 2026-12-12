@@ -224,6 +224,19 @@ fn build_with_context(
         extensions.add(&row);
     }
     desktop_page.add(&extensions);
+    let home = adw::PreferencesGroup::builder()
+        .title(gettext("Home"))
+        .build();
+    let show_banner = adw::SwitchRow::builder()
+        .title(gettext("Show Extensions Suggestion"))
+        .subtitle(gettext(
+            "Show a banner about desktop extensions on the home page.",
+        ))
+        .active(current.show_extensions_banner)
+        .build();
+    show_banner.set_widget_name("preferences-show-extensions-banner");
+    home.add(&show_banner);
+    desktop_page.add(&home);
     pages.add_named(&desktop_page, Some("desktop"));
 
     pages.add_named(
@@ -324,6 +337,22 @@ fn build_with_context(
     let save_keep = report.clone();
     let save_notify = report.clone();
     let save_share = report.clone();
+    let banner_updating = Cell::new(false);
+    show_banner.connect_active_notify(move |row| {
+        if banner_updating.get() {
+            return;
+        }
+        let mut value = Preferences::load();
+        let previous = value.show_extensions_banner;
+        value.show_extensions_banner = row.is_active();
+        let result = value.save();
+        if result.is_err() {
+            banner_updating.set(true);
+            row.set_active(previous);
+            banner_updating.set(false);
+        }
+        report(result);
+    });
     theme.connect_selected_notify(move |row| {
         let scheme = ColorScheme::ALL
             .get(row.selected() as usize)
