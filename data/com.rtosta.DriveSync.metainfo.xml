@@ -53,24 +53,38 @@
   </developer>
   <!-- No age-sensitive content is provided by the application itself. -->
   <content_rating type="oars-1.1"/>
-  <!--
-    Add screenshots here once real public image URLs are available. Use direct
-    image URLs pinned to a commit or tag when hosted in a Git repository.
-    The first screenshot should show the synchronization dashboard.
-    Keep this template commented until every image has a real URL.
-    <screenshots>
-      <screenshot type="default">
-        <image type="source"/>
-        <caption>Synchronization status across accounts</caption>
-        <caption xml:lang="pt_BR">Estado da sincronização das contas</caption>
-      </screenshot>
-      <screenshot>
-        <image type="source"/>
-        <caption>Folder selection and synchronization preferences</caption>
-        <caption xml:lang="pt_BR">Seleção de pastas e preferências de sincronização</caption>
-      </screenshot>
-    </screenshots>
-  -->
+  <screenshots>
+    <screenshot type="default">
+      <caption>Synchronization status across accounts</caption>
+      <caption xml:lang="pt_BR">Estado da sincronização das contas</caption>
+      <image type="source" width="1200" height="1000">https://raw.githubusercontent.com/drivesync-org/drivesync/c89840ae9a59f171b4eb3b762968eb76a80f5ae2/data/screenshots/en_US/01-dashboard-synchronized.png</image>
+      <image type="source" xml:lang="pt_BR" width="1200" height="1000">https://raw.githubusercontent.com/drivesync-org/drivesync/c89840ae9a59f171b4eb3b762968eb76a80f5ae2/data/screenshots/pt_BR/01-dashboard-synchronized.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>File synchronization in progress</caption>
+      <caption xml:lang="pt_BR">Sincronização de arquivos em andamento</caption>
+      <image type="source" width="1200" height="1000">https://raw.githubusercontent.com/drivesync-org/drivesync/c89840ae9a59f171b4eb3b762968eb76a80f5ae2/data/screenshots/en_US/02-dashboard-syncing.png</image>
+      <image type="source" xml:lang="pt_BR" width="1200" height="1000">https://raw.githubusercontent.com/drivesync-org/drivesync/c89840ae9a59f171b4eb3b762968eb76a80f5ae2/data/screenshots/pt_BR/02-dashboard-syncing.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Account synchronization details</caption>
+      <caption xml:lang="pt_BR">Detalhes da sincronização da conta</caption>
+      <image type="source" width="1200" height="1000">https://raw.githubusercontent.com/drivesync-org/drivesync/c89840ae9a59f171b4eb3b762968eb76a80f5ae2/data/screenshots/en_US/03-account-details.png</image>
+      <image type="source" xml:lang="pt_BR" width="1200" height="1000">https://raw.githubusercontent.com/drivesync-org/drivesync/c89840ae9a59f171b4eb3b762968eb76a80f5ae2/data/screenshots/pt_BR/03-account-details.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Recent file activity and operation history</caption>
+      <caption xml:lang="pt_BR">Atividades recentes dos arquivos e histórico de operações</caption>
+      <image type="source" width="1200" height="1000">https://raw.githubusercontent.com/drivesync-org/drivesync/c89840ae9a59f171b4eb3b762968eb76a80f5ae2/data/screenshots/en_US/04-operation-history.png</image>
+      <image type="source" xml:lang="pt_BR" width="1200" height="1000">https://raw.githubusercontent.com/drivesync-org/drivesync/c89840ae9a59f171b4eb3b762968eb76a80f5ae2/data/screenshots/pt_BR/04-operation-history.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>File conflict resolution</caption>
+      <caption xml:lang="pt_BR">Resolução de conflitos de arquivos</caption>
+      <image type="source" width="1200" height="1000">https://raw.githubusercontent.com/drivesync-org/drivesync/c89840ae9a59f171b4eb3b762968eb76a80f5ae2/data/screenshots/en_US/06-conflict-resolution.png</image>
+      <image type="source" xml:lang="pt_BR" width="1200" height="1000">https://raw.githubusercontent.com/drivesync-org/drivesync/c89840ae9a59f171b4eb3b762968eb76a80f5ae2/data/screenshots/pt_BR/06-conflict-resolution.png</image>
+    </screenshot>
+  </screenshots>
   <!-- Canonical user-visible changelog, newest release first. -->
   <releases>
     <release version="0.1.0-alpha.1" date="2026-12-12" type="development">
