@@ -1598,9 +1598,6 @@ msgstr "Coletando informações"
 msgid "Desktop Integration"
 msgstr "Integração com o desktop"
 
-msgid "DriveSync publishes read-only synchronization status on the session bus. Details already received by other applications cannot be revoked."
-msgstr "O DriveSync publica o estado da sincronização somente para leitura no barramento da sessão. Os detalhes já recebidos por outros aplicativos não podem ser revogados."
-
 #: src/ui/preferences/dialog.rs:175
 msgid "Share Synchronization Details"
 msgstr "Compartilhar detalhes da sincronização"
@@ -1839,9 +1836,6 @@ msgstr "Não foi possível abrir o arquivo de credenciais. Tente novamente."
 msgid "Download your personal Desktop OAuth JSON, then import it here to authorize the same Google account."
 msgstr "Baixe seu JSON OAuth pessoal de aplicativo para computador e importe-o aqui para autorizar a mesma conta Google."
 
-msgid "Allow session-bus applications to see file names, account labels and synchronization folder paths"
-msgstr "Permitir que aplicativos do barramento da sessão vejam nomes de arquivos, identificações de contas e caminhos das pastas de sincronização"
-
 #: src/application/navigation/mod.rs:71
 msgid "Checking account configuration…"
 msgstr "Verificando a configuração da conta…"
@@ -1962,3 +1956,30 @@ msgstr "Última modificação"
 #: src/ui/dashboard/pages/conflicts/mod.rs:283
 msgid "Size"
 msgstr "Tamanho"
+
+msgid "Follow synchronization directly on your desktop and in file managers compatible with DriveSync."
+msgstr "Acompanhe a sincronização diretamente no ambiente de trabalho e nos gerenciadores de arquivos compatíveis com o DriveSync."
+
+msgid "Allow extensions and other applications to access information about synchronized accounts, files and folders."
+msgstr "Permitir que extensões e outros aplicativos consultem informações das contas, arquivos e pastas sincronizadas."
+
+msgid "Extensions"
+msgstr "Extensões"
+
+msgid "Extend DriveSync integration with your desktop by installing the available extensions."
+msgstr "Amplie a integração do DriveSync com seu ambiente de trabalho instalando as extensões disponíveis."
+
+msgid "Follow synchronization from the top bar."
+msgstr "Acompanhe a sincronização pela barra superior."
+
+msgid "View synchronization status directly on files and folders."
+msgstr "Visualize o estado da sincronização diretamente nos arquivos e pastas."
+
+msgid "Share synchronization details?"
+msgstr "Compartilhar detalhes da sincronização?"
+
+msgid "Other applications in your session will be able to access file names, visible account identifiers and synchronized folder paths.\n\nTurning this option off prevents further sharing of these details, but does not remove information received previously."
+msgstr "Outros aplicativos da sua sessão poderão consultar nomes de arquivos, identificadores visíveis das contas e caminhos das pastas sincronizadas.\n\nDesativar esta opção impede novos compartilhamentos desses detalhes, mas não remove informações recebidas anteriormente."
+
+msgid "Allow"
+msgstr "Permitir"

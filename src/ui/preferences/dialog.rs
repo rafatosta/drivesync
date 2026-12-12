@@ -2,7 +2,7 @@
 use super::{ColorScheme, Preferences};
 use adw::{gtk, prelude::*};
 use gettextrs::gettext;
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 /// Applies the stored color scheme and registers `app.preferences` (Ctrl+,).
 pub(crate) fn install(
@@ -167,21 +167,56 @@ fn build_with_context(
     background.add(&notify);
     background_page.add(&background);
 
+    pages.add_named(&background_page, Some("background"));
+
+    let desktop_page = adw::PreferencesPage::new();
     let desktop = adw::PreferencesGroup::builder()
         .title(gettext("Desktop Integration"))
-        .description(gettext("DriveSync publishes read-only synchronization status on the session bus. Details already received by other applications cannot be revoked."))
+        .description(gettext("Follow synchronization directly on your desktop and in file managers compatible with DriveSync."))
         .build();
     let share = adw::SwitchRow::builder()
         .title(gettext("Share Synchronization Details"))
         .subtitle(gettext(
-            "Allow session-bus applications to see file names, account labels and synchronization folder paths",
+            "Allow extensions and other applications to access information about synchronized accounts, files and folders.",
         ))
         .active(current.share_synchronization_details)
         .build();
     share.set_widget_name("preferences-share-sync-details");
     desktop.add(&share);
-    background_page.add(&desktop);
-    pages.add_named(&background_page, Some("background"));
+    desktop_page.add(&desktop);
+    let extensions = adw::PreferencesGroup::builder()
+        .title(gettext("Extensions"))
+        .description(gettext("Extend DriveSync integration with your desktop by installing the available extensions."))
+        .build();
+    for (title, subtitle, icon, uri) in [
+        (
+            "GNOME Shell",
+            "Follow synchronization from the top bar.",
+            "preferences-desktop-display-symbolic",
+            "https://github.com/drivesync-org/gnome-shell",
+        ),
+        (
+            "Nautilus",
+            "View synchronization status directly on files and folders.",
+            "folder-symbolic",
+            "https://github.com/drivesync-org/nautilus",
+        ),
+    ] {
+        let row = adw::ActionRow::builder()
+            .title(title)
+            .subtitle(gettext(subtitle))
+            .activatable(true)
+            .build();
+        row.add_prefix(&gtk::Image::from_icon_name(icon));
+        row.add_suffix(&gtk::Image::from_icon_name("external-link-symbolic"));
+        row.connect_activated(move |row| {
+            let parent = row.root().and_downcast::<gtk::Window>();
+            gtk::UriLauncher::new(uri).launch(parent.as_ref(), gtk::gio::Cancellable::NONE, |_| {});
+        });
+        extensions.add(&row);
+    }
+    desktop_page.add(&extensions);
+    pages.add_named(&desktop_page, Some("desktop"));
 
     pages.add_named(
         &super::configuration::build(context, navigation, toasts, selected_account),
@@ -190,7 +225,8 @@ fn build_with_context(
     let sections = [
         ("accounts", "Accounts", "avatar-default-symbolic", "accounts nickname name local remote folder configuration"),
         ("appearance", "Appearance", "preferences-desktop-appearance-symbolic", "color scheme choose between the system setting follow system light or dark"),
-        ("background", "Background", "application-x-executable-symbolic", "drivesync continues running after the window is closed notify when running in background show a notification when the window is closed desktop integration share synchronization details file names account labels session bus"),
+        ("background", "Background", "application-x-executable-symbolic", "drivesync continues running after the window is closed notify when running in background show a notification when the window is closed"),
+        ("desktop", "Desktop Integration", "application-x-addon-symbolic", "share synchronization details extensions gnome shell nautilus files folders accounts privacy"),
     ];
     for (_, title, icon, _) in sections {
         let row = adw::ActionRow::builder()
@@ -296,14 +332,58 @@ fn build_with_context(
         save_notify(value.save());
     });
     let share_context = context.clone();
+    let updating = Rc::new(Cell::new(false));
     share.connect_active_notify(move |row| {
-        let mut value = Preferences::load();
-        value.share_synchronization_details = row.is_active();
-        save_share(value.save());
-        crate::services::desktop_integration::set_share_details(
-            &share_context.desktop,
-            row.is_active(),
-        );
+        if updating.get() {
+            return;
+        }
+        if row.is_active() {
+            updating.set(true);
+            row.set_active(false);
+            updating.set(false);
+            let dialog = adw::AlertDialog::builder()
+                .heading(gettext("Share synchronization details?"))
+                .body(gettext("Other applications in your session will be able to access file names, visible account identifiers and synchronized folder paths.\n\nTurning this option off prevents further sharing of these details, but does not remove information received previously."))
+                .build();
+            dialog.add_responses(&[("cancel", &gettext("Cancel")), ("allow", &gettext("Allow"))]);
+            dialog.set_response_appearance("allow", adw::ResponseAppearance::Suggested);
+            dialog.set_default_response(Some("cancel"));
+            dialog.set_close_response("cancel");
+            dialog.set_widget_name("share-sync-details-confirmation");
+            let weak_row = row.downgrade();
+            let updating = updating.clone();
+            let context = share_context.clone();
+            let report = save_share.clone();
+            dialog.connect_response(None, move |_, response| {
+                if response != "allow" {
+                    return;
+                }
+                let Some(row) = weak_row.upgrade() else { return };
+                let mut value = Preferences::load();
+                value.share_synchronization_details = true;
+                let result = value.save();
+                if result.is_ok() {
+                    updating.set(true);
+                    row.set_active(true);
+                    updating.set(false);
+                    crate::services::desktop_integration::set_share_details(&context.desktop, true);
+                }
+                report(result);
+            });
+            dialog.present(Some(row));
+        } else {
+            let mut value = Preferences::load();
+            value.share_synchronization_details = false;
+            let result = value.save();
+            if result.is_err() {
+                updating.set(true);
+                row.set_active(true);
+                updating.set(false);
+            } else {
+                crate::services::desktop_integration::set_share_details(&share_context.desktop, false);
+            }
+            save_share(result);
+        }
     });
     page
 }

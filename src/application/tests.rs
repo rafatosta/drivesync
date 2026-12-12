@@ -138,7 +138,8 @@ fn account_only_layout_and_initial_name_editor() {
         .downcast::<gtk::ListBox>()
         .unwrap();
     assert!(sections.row_at_index(2).is_some());
-    assert!(sections.row_at_index(3).is_none());
+    assert!(sections.row_at_index(3).is_some());
+    assert!(sections.row_at_index(4).is_none());
     assert!(find(preferences.upcast_ref(), "preferences-keep-running").is_some());
     assert!(find(preferences.upcast_ref(), "preferences-interval").is_none());
     let keep = find(preferences.upcast_ref(), "preferences-keep-running")
@@ -153,6 +154,68 @@ fn account_only_layout_and_initial_name_editor() {
     capture(&window, &preferences, "preferences");
     super::deletions::exercise(window.upcast_ref(), capture_dialog);
     crate::ui::setup::tests::exercise(&window, &account, capture_dialog);
+    window.destroy();
+}
+
+#[test]
+#[ignore = "requires an isolated display and XDG profile"]
+fn synchronization_details_require_consent() {
+    let profile = std::env::var("XDG_CONFIG_HOME").expect("isolated XDG profile required");
+    assert!(profile.starts_with("/tmp/drivesync-ui-test-"));
+    adw::init().unwrap();
+    gtk::Settings::default()
+        .unwrap()
+        .set_gtk_enable_animations(false);
+    crate::services::preferences::Preferences::default()
+        .save()
+        .unwrap();
+    let nav = adw::NavigationView::new();
+    let toasts = adw::ToastOverlay::new();
+    let page = crate::ui::preferences::test_build(&nav, &toasts);
+    let window = adw::Window::new();
+    window.set_content(Some(&page));
+    window.present();
+    let share = find(page.upcast_ref(), "preferences-share-sync-details")
+        .unwrap()
+        .downcast::<adw::SwitchRow>()
+        .unwrap();
+    assert!(!share.is_active());
+    for response in ["cancel", "allow"] {
+        share.set_active(true);
+        assert!(!share.is_active());
+        assert!(!crate::services::preferences::Preferences::load().share_synchronization_details);
+        let dialog = window
+            .visible_dialog()
+            .unwrap()
+            .downcast::<adw::AlertDialog>()
+            .unwrap();
+        assert_eq!(
+            dialog.response_appearance("allow"),
+            adw::ResponseAppearance::Suggested
+        );
+        dialog.emit_by_name::<()>("response", &[&response]);
+        dialog.force_close();
+        while gtk::glib::MainContext::default().pending() {
+            gtk::glib::MainContext::default().iteration(false);
+        }
+        assert_eq!(share.is_active(), response == "allow");
+        assert_eq!(
+            crate::services::preferences::Preferences::load().share_synchronization_details,
+            response == "allow"
+        );
+    }
+    share.set_active(false);
+    assert!(!crate::services::preferences::Preferences::load().share_synchronization_details);
+    assert!(window.visible_dialog().is_none());
+    share.set_active(true);
+    assert!(!share.is_active());
+    let dialog = window
+        .visible_dialog()
+        .unwrap()
+        .downcast::<adw::AlertDialog>()
+        .unwrap();
+    dialog.emit_by_name::<()>("response", &[&"cancel"]);
+    dialog.force_close();
     window.destroy();
 }
 

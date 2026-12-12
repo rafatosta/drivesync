@@ -107,7 +107,7 @@ DriveSync works without extensions. Optional integrations provide additional des
 | [GNOME Shell](https://github.com/drivesync-org/gnome-shell) | Monitor global and per-account synchronization status from GNOME Quick Settings. |
 | [Nautilus](https://github.com/drivesync-org/nautilus) | Identify managed folders and synchronization states through file-manager emblems and access DriveSync from context actions. |
 
-Follow the installation instructions in each integration repository. Enable **Share Synchronization Details** in DriveSync preferences under **Background → Desktop Integration** to share live synchronization details with compatible extensions.
+Follow the installation instructions in each integration repository. Enable **Share Synchronization Details** in DriveSync preferences under **Desktop Integration** to share live synchronization details with compatible extensions.
 
 ## System requirements
 
