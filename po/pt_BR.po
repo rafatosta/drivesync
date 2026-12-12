@@ -1957,17 +1957,17 @@ msgstr "Última modificação"
 msgid "Size"
 msgstr "Tamanho"
 
-msgid "Follow synchronization directly on your desktop and in file managers compatible with DriveSync."
-msgstr "Acompanhe a sincronização diretamente no ambiente de trabalho e nos gerenciadores de arquivos compatíveis com o DriveSync."
+msgid "Follow synchronization in GNOME Shell and Nautilus. DriveSync works independently of these optional extensions."
+msgstr "Acompanhe a sincronização no GNOME Shell e no Nautilus. O DriveSync funciona independentemente dessas extensões opcionais."
 
-msgid "Allow extensions and other applications to access information about synchronized accounts, files and folders."
-msgstr "Permitir que extensões e outros aplicativos consultem informações das contas, arquivos e pastas sincronizadas."
+msgid "Share account display names, file names and local folder paths with applications in this session. Required for Nautilus; GNOME Shell can show basic status without it."
+msgstr "Compartilhe nomes de exibição das contas, nomes de arquivos e caminhos de pastas locais com aplicativos desta sessão. Necessário para o Nautilus; o GNOME Shell pode mostrar o estado básico sem isso."
 
 msgid "Extensions"
 msgstr "Extensões"
 
-msgid "Extend DriveSync integration with your desktop by installing the available extensions."
-msgstr "Amplie a integração do DriveSync com seu ambiente de trabalho instalando as extensões disponíveis."
+msgid "Install extensions separately, then activate GNOME Shell or restart Nautilus. Status is available while DriveSync is running."
+msgstr "Instale as extensões separadamente e ative a extensão do GNOME Shell ou reinicie o Nautilus. O estado fica disponível enquanto o DriveSync está em execução."
 
 msgid "Follow synchronization from the top bar."
 msgstr "Acompanhe a sincronização pela barra superior."
@@ -1978,8 +1978,8 @@ msgstr "Visualize o estado da sincronização diretamente nos arquivos e pastas.
 msgid "Share synchronization details?"
 msgstr "Compartilhar detalhes da sincronização?"
 
-msgid "Other applications in your session will be able to access file names, visible account identifiers and synchronized folder paths.\n\nTurning this option off prevents further sharing of these details, but does not remove information received previously."
-msgstr "Outros aplicativos da sua sessão poderão consultar nomes de arquivos, identificadores visíveis das contas e caminhos das pastas sincronizadas.\n\nDesativar esta opção impede novos compartilhamentos desses detalhes, mas não remove informações recebidas anteriormente."
+msgid "Other applications in your session will be able to access file names, account display names and synchronized folder paths.\n\nTurning this option off prevents further sharing of these details, but does not remove information received previously."
+msgstr "Outros aplicativos da sua sessão poderão consultar nomes de arquivos, nomes de exibição das contas e caminhos das pastas sincronizadas.\n\nDesativar esta opção impede novos compartilhamentos desses detalhes, mas não remove informações recebidas anteriormente."
 
 msgid "Allow"
 msgstr "Permitir"

@@ -180,12 +180,12 @@ fn build_with_context(
     let desktop_page = adw::PreferencesPage::new();
     let desktop = adw::PreferencesGroup::builder()
         .title(gettext("Desktop Integration"))
-        .description(gettext("Follow synchronization directly on your desktop and in file managers compatible with DriveSync."))
+        .description(gettext("Follow synchronization in GNOME Shell and Nautilus. DriveSync works independently of these optional extensions."))
         .build();
     let share = adw::SwitchRow::builder()
         .title(gettext("Share Synchronization Details"))
         .subtitle(gettext(
-            "Allow extensions and other applications to access information about synchronized accounts, files and folders.",
+            "Share account display names, file names and local folder paths with applications in this session. Required for Nautilus; GNOME Shell can show basic status without it.",
         ))
         .active(current.share_synchronization_details)
         .build();
@@ -194,7 +194,7 @@ fn build_with_context(
     desktop_page.add(&desktop);
     let extensions = adw::PreferencesGroup::builder()
         .title(gettext("Extensions"))
-        .description(gettext("Extend DriveSync integration with your desktop by installing the available extensions."))
+        .description(gettext("Install extensions separately, then activate GNOME Shell or restart Nautilus. Status is available while DriveSync is running."))
         .build();
     for (title, subtitle, icon, uri) in [
         (
@@ -389,7 +389,7 @@ fn build_with_context(
             updating.set(false);
             let dialog = adw::AlertDialog::builder()
                 .heading(gettext("Share synchronization details?"))
-                .body(gettext("Other applications in your session will be able to access file names, visible account identifiers and synchronized folder paths.\n\nTurning this option off prevents further sharing of these details, but does not remove information received previously."))
+                .body(gettext("Other applications in your session will be able to access file names, account display names and synchronized folder paths.\n\nTurning this option off prevents further sharing of these details, but does not remove information received previously."))
                 .build();
             dialog.add_responses(&[("cancel", &gettext("Cancel")), ("allow", &gettext("Allow"))]);
             dialog.set_response_appearance("allow", adw::ResponseAppearance::Suggested);

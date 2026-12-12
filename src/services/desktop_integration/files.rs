@@ -159,8 +159,24 @@ fn root_state(view: &drivesync_engine::sync_view::AccountView) -> &'static str {
     match sync_health::account(view) {
         SyncHealth::NeedsAttention => "attention",
         SyncHealth::Pending => "pending",
-        SyncHealth::Healthy if view.actions().is_empty() => "synced",
-        SyncHealth::Healthy => "syncing",
+        SyncHealth::Healthy | SyncHealth::Checking
+            if view.actions().iter().any(|action| {
+                action.state == drivesync_engine::sync_view::ActivityState::Running
+                    && matches!(
+                        action.kind.key(),
+                        "sync.download"
+                            | "sync.upload"
+                            | "sync.create-folder"
+                            | "sync.move"
+                            | "sync.rename"
+                            | "sync.trash"
+                            | "sync.project-shortcut"
+                    )
+            }) =>
+        {
+            "syncing"
+        }
+        SyncHealth::Healthy => "synced",
         _ => "checking",
     }
 }

@@ -266,7 +266,7 @@ Non-UTF-8 paths are omitted rather than converted lossily.
 
 ### Root states and actions
 
-`GetRootStates() → (t, a{ss})` returns a revision and complete mapping of published native root paths to state keys. `RootStatesChanged(t, a{ss})` replaces that mapping. Its revision is independent of the root-list and Desktop1 revisions. States are `attention`, `pending`, `checking`, `syncing` and `synced`; consumers must tolerate unknown values. Sharing disabled publishes an empty mapping. If accounts share a path, the most urgent state wins in that order. A root emblem alone denotes management, not a convergence proof.
+`GetRootStates() → (t, a{ss})` returns a revision and complete mapping of published native root paths to state keys. `RootStatesChanged(t, a{ss})` replaces that mapping. Its revision is independent of the root-list and Desktop1 revisions. States are `attention`, `pending`, `checking`, `syncing` and `synced`; consumers must tolerate unknown values. Sharing disabled publishes an empty mapping. If accounts share a path, the most urgent state wins in that order. A root emblem alone denotes management, not a convergence proof. Attention and pending intervention take precedence. Running downloads, uploads, folder creation, moves, renames, trash and shortcut projection produce `syncing`, including during initial checking. Routine verification and waiting do not. Healthy idle roots produce `synced`.
 
 `OpenRoot(s path, s action)` accepts only a currently published root while sharing is enabled. `open` presents the account page; `problems` presents its diagnostics. Unknown roots/actions are rejected with `org.freedesktop.DBus.Error.InvalidArgs`; unavailable application navigation returns `com.rtosta.DriveSync.Unavailable`. It does not grant synchronization or deletion consent.
 
@@ -307,6 +307,38 @@ or, for Devel:
 This is the minimum permission needed to publish the interface. The full session bus is
 not exposed and no filesystem permission is added. A sandboxed consumer needs its own
 `--talk-name` permission for the corresponding bus name.
+
+## Optional GNOME extensions
+
+DriveSync starts, synchronizes and shuts down independently of installed extensions.
+Neither consumer is a service dependency or a progress capability acknowledgement.
+The production GNOME Shell extension consumes Desktop1 API 0; Nautilus consumes
+Files1 using the native Nautilus 4 ABI. Devel has an isolated bus and is not consumed.
+KDE/Dolphin is outside the first Alpha.
+
+Fedora 44, 45 and Rawhide packages are prepared in the respective extension repositories:
+[GNOME Shell](https://github.com/drivesync-org/gnome-shell) and
+[Nautilus](https://github.com/drivesync-org/nautilus). After the first tagged COPR
+build, install using:
+
+```sh
+sudo dnf copr enable rafatosta/drivesync
+sudo dnf install gnome-shell-extension-drivesync drivesync-nautilus
+```
+
+Either package can be installed independently. Start a new login session and enable
+`drivesync@drivesync-org.github.io` with GNOME Extensions; restart Nautilus after
+installing/updating its extension. Update through `sudo dnf upgrade`. Refer to the
+consumer repositories for Shell version constraints and standalone release packages.
+
+Preferences → Desktop Integration links to both extensions. Sharing details is
+optional for GNOME Shell basic health and required for Nautilus roots/file states.
+Turning sharing off publishes no labels, file names, roots or file states, but still
+publishes basic Desktop1 health. It does not disable synchronization or uninstall
+extensions. Closing the window leaves status available if background execution
+continues; quitting removes both D-Bus interfaces. Consumers clear live state and
+reconnect to the new owner after restart. Nautilus may retain inactive cached root
+markers, never cached synchronization health.
 
 ## Example snapshot
 
