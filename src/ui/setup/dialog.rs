@@ -33,6 +33,7 @@ pub(super) struct SetupDialog {
     back: gtk::Button,
     next: gtk::Button,
     disconnect: gtk::Button,
+    actions: gtk::Box,
     feedback: gtk::Label,
     provider: ProviderPage,
     connection: ConnectionPage,
@@ -134,6 +135,7 @@ impl SetupDialog {
             back,
             next,
             disconnect,
+            actions,
             feedback,
             provider,
             connection,
@@ -200,6 +202,11 @@ impl SetupDialog {
         self.next.set_sensitive(state.can_continue());
         self.disconnect.set_visible(state.account.is_some());
         self.disconnect.set_sensitive(!state.busy);
+        self.actions.set_halign(if state.step == Step::Review {
+            gtk::Align::Start
+        } else {
+            gtk::Align::End
+        });
         self.feedback.set_label(&state.feedback);
         self.feedback.set_visible(!state.feedback.is_empty());
         self.provider
