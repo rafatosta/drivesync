@@ -20,131 +20,36 @@ DriveSync follows GNOME design guidelines and can also be used on other Linux de
 
 ## Features
 
-| Feature | Description |
-| --- | --- |
-| Multiple accounts | Connect and synchronize multiple Google accounts independently. |
-| Folder selection | Choose a local folder and a Google Drive folder for each account. |
-| Synchronization direction | Choose bidirectional synchronization, download only or upload only. |
-| On-demand files | Save disk space by keeping remote files as lightweight placeholders and downloading them when opened. |
-| Google Workspace documents | Open native Docs, Sheets, Slides, Forms and Drawings in your browser through local document references. |
-| File synchronization | Synchronize supported file changes, folder creation, renames and moves within the selected folders. |
-| Conflict management | Automatically rename incoming files with conflicting names and review content conflicts with options to keep the local version, remote version or both. |
-| Recoverable deletion | Propagate supported deletions through the trash, with confirmation by default. DriveSync does not permanently delete synchronized items. |
-| Concurrent transfers | Process independent synchronization operations concurrently. |
-| Synchronization dashboard | Monitor overall synchronization health, individual accounts, pending operations and items requiring attention. |
-| Transfer progress | View transfer progress and speed when available. |
-| Recent activity | Review recent confirmed file operations for each account. |
-| Background synchronization | Keep synchronization running while using other applications, subject to desktop permissions. |
-| Personal Google authorization | Connect using your own Google OAuth credentials, stored with the desktop secret service. |
-| Desktop integration | Optional GNOME Shell and Nautilus extensions provide synchronization status outside the application. |
+- Synchronize multiple Google accounts independently.
+- Choose local and remote folders, with bidirectional, download-only or upload-only synchronization.
+- Save disk space with on-demand files and open Google Workspace documents in your browser.
+- Review conflicts and send supported deletions to the trash.
+- Monitor synchronization status, transfers and recent activity.
+- Keep synchronization running in the background, subject to desktop permissions.
+- Add optional [GNOME Shell](https://github.com/drivesync-org/gnome-shell) and [Nautilus](https://github.com/drivesync-org/nautilus) extensions. DriveSync works without them.
 
-## Download and installation
+## Install and get started
 
-Experimental Flatpak builds are intended for **x86_64 Linux** (64-bit Intel and AMD).
+Download a Flatpak for **x86_64 Linux** from [GitHub Releases](https://github.com/drivesync-org/drivesync/releases) when available.
+Follow the [installation and user guide](docs/USER_GUIDE.md) for installation, updates and account setup.
 
-Check [GitHub Releases](https://github.com/drivesync-org/drivesync/releases) for published versions. Experimental builds can also be downloaded from successful [Production Flatpak workflow runs](https://github.com/drivesync-org/drivesync/actions/workflows/production-flatpak.yml) when available.
+You need a Google account and your own Google OAuth credentials; the application guides you through setup. DriveSync is not currently distributed through Flathub.
 
-To download a workflow build, sign in to GitHub, select a successful run on `main` and download its `DriveSync-<commit>-x86_64` artifact. Extract the ZIP containing the Flatpak bundle and checksum. Workflow artifacts expire after 30 days.
+## Current limitations
 
-Install Flatpak using your distribution's package manager or the [Flatpak setup guide](https://flatpak.org/setup/), then add Flathub for the required runtime:
+Google Drive is the only supported cloud provider. Each account uses one local and remote folder pair. On-demand downloads and Google Workspace documents require internet access. GNOME is the primary desktop target; KDE/Dolphin integration is not included in this Alpha.
 
-```sh
-flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-```
-
-Open a terminal in the directory containing a single downloaded bundle and its checksum:
-
-```sh
-sha256sum -c DriveSync-*.flatpak.sha256
-```
-
-Continue only if the checksum reports `OK`:
-
-```sh
-flatpak install --user ./DriveSync-*.flatpak
-flatpak run com.rtosta.DriveSync
-```
-
-You can also launch DriveSync from your desktop's application menu. The Flathub remote is used for runtime dependencies; DriveSync itself is not advertised as available on Flathub.
-
-### Update or uninstall
-
-Standalone Flatpak bundles do not update automatically. To update, close DriveSync, download a newer bundle, verify its checksum and repeat the installation command.
-
-To uninstall:
-
-```sh
-flatpak uninstall --user com.rtosta.DriveSync
-```
-
-## Getting started
-
-1. Open DriveSync and start adding a Google account.
-2. Read the in-app setup guide and check **I have read the steps**.
-3. Select **Create personal credentials**, sign in to the Google account you want to synchronize and create a Personal Mode Desktop OAuth client.
-4. Download its JSON credentials and confirm that the Google Drive API is enabled in the same project under **APIs & Services → Library**.
-5. Select **Import credentials** in DriveSync and authorize access in your browser.
-6. Choose your local and remote folders, review synchronization preferences and complete setup.
-
-Each Google account needs its own personal credentials. The same account can reuse its credentials on another computer. Keep the JSON private.
-
-DriveSync does not ship a shared OAuth client. Google Personal Mode is intended for the account that created the client; it is not public certification of DriveSync by Google. Google API quotas and institutional account restrictions may apply.
-
-If the credential creation link changes, use [Google Auth Platform](https://console.cloud.google.com/auth/overview) to create a Personal project and Desktop client. If the Drive API is disabled, enable it in the browser and retry folder selection. Existing users of the former shared client must import personal credentials and authorize the same account again; their synchronization configuration and inventory are preserved.
-
-### On-demand files
-
-Enable on-demand synchronization in the account preferences to keep supported remote files as local `.dsync` placeholders. Open a placeholder to download the file and launch it with your default application.
-
-Native Google Workspace documents are represented by local DriveSync references and open in your browser. They are not offline copies or exported Office documents.
-
-## Desktop integration
-
-DriveSync works without extensions. Optional integrations provide additional desktop feedback:
-
-| Integration | Description |
-| --- | --- |
-| [GNOME Shell](https://github.com/drivesync-org/gnome-shell) | Monitor global and per-account synchronization status from GNOME Quick Settings. |
-| [Nautilus](https://github.com/drivesync-org/nautilus) | Identify managed folders and synchronization states through file-manager emblems and access DriveSync from context actions. |
-
-Follow the installation instructions in each integration repository. GNOME Shell can show basic status without sharing details. Enable **Share Synchronization Details** under **Preferences → Desktop Integration** for account display names and Nautilus file and folder states. This makes names and local folder paths available to other applications in your session. KDE/Dolphin integration is not included in this Alpha.
-
-## System requirements
-
-- A Linux desktop with Flatpak support on x86_64.
-- GNOME 50 Flatpak runtime, installed automatically as needed.
-- A working desktop Secret Service and XDG Desktop Portal for credential storage, folder access and desktop integration.
-- A Google account, internet access and a web browser for authorization and online documents.
-
-GNOME is the primary desktop target. Compatibility with other desktop environments depends on their system services and has not been comprehensively validated.
-
-## Synchronization and safety
-
-DriveSync only synchronizes configured folders. Each account supports one local and remote synchronization root pair.
-
-Deletion propagation is enabled by default, with explicit confirmation for each proposed deletion. Missing folder access is not treated as evidence of deletion. Unsupported operations and uncertain changes may require user attention. Do not modify the reserved `.drivesync` directory inside a synchronization root.
-
-On-demand files require a connection to download their contents, and native Google documents require online access for editing. Some Google file types and shortcuts are unsupported. Google Drive is the only supported cloud provider; other providers are not included.
-
-See [validation and known limitations](docs/VALIDATION.md) for technical acceptance requirements and remaining validation gaps.
+See the [user guide](docs/USER_GUIDE.md) for requirements and synchronization behavior.
 
 ## Developers and contributing
 
-DriveSync provides a **public D-Bus API** so third-party applications and extensions
-can read synchronization status, activity and shared file information through the
-user session bus. See the [D-Bus API documentation](docs/DESKTOP_INTEGRATION.md)
-for the connection contract, privacy and service lifecycle.
+Third-party applications and extensions can communicate with DriveSync through its **public D-Bus API** to read synchronization status and shared file information. See the [API documentation](docs/DESKTOP_INTEGRATION.md).
 
-To build DriveSync, see the [development guide](docs/DEVELOPMENT.md).
-To contribute feedback, translations, documentation or code, see
-[Contributing](CONTRIBUTING.md). Further references are in the
-[technical documentation index](docs/README.md).
+For builds, see [Development](docs/DEVELOPMENT.md). To contribute feedback, translations, documentation or code, see [Contributing](CONTRIBUTING.md) and the [documentation index](docs/README.md).
 
 ## Feedback
 
-[Report a problem or suggest an improvement](https://github.com/drivesync-org/drivesync/issues).
-
-Include your Linux distribution, desktop environment, DriveSync version and source revision (available in **About**), steps to reproduce and relevant error messages. Do not share credentials, tokens or private files.
+[Report a problem or suggest an improvement](https://github.com/drivesync-org/drivesync/issues). Include your DriveSync version and reproduction steps; do not share credentials or private files.
 
 ## Support development
 
