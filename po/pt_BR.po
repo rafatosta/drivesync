@@ -3,7 +3,7 @@ msgstr ""
 "Project-Id-Version: DriveSync\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-11-03 20:49-0300\n"
-"PO-Revision-Date: 2026-11-01 00:00+0000\n"
+"PO-Revision-Date: 2026-12-12 00:00-0300\n"
 "Last-Translator: DriveSync contributors\n"
 "Language-Team: Brazilian Portuguese\n"
 "Language: pt_BR\n"
@@ -12,2367 +12,1513 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
+#: src/ui/dashboard/navigation/mod.rs:53
 msgid "Home"
 msgstr "Início"
 
+#: src/ui/dashboard/components/accounts_group/mod.rs:22
 msgid "My accounts"
 msgstr "Minhas contas"
 
+#: src/ui/components/folder_shortcuts.rs:103
 msgid "Folder in Drive"
 msgstr "Pasta no Drive"
 
+#: src/ui/components/folder_shortcuts.rs:119
 msgid "Folder on this computer"
 msgstr "Pasta neste computador"
 
+#: src/ui/dashboard/components/accounts_group/mod.rs:125
+#: src/ui/dashboard/components/accounts_group/tests.rs:35
 msgid "No accounts are linked."
 msgstr "Nenhuma conta vinculada."
 
+#: src/ui/dashboard/components/accounts_group/mod.rs:69
+#: src/ui/dashboard/components/accounts_group/tests.rs:31
 msgid "Accounts are unavailable."
 msgstr "As contas estão indisponíveis."
 
+#: src/ui/dashboard/components/accounts_group/row.rs:121
 msgid "{used} of {total} used"
 msgstr "{used} de {total} utilizados"
 
+#: src/ui/dashboard/components/accounts_group/row.rs:134
 msgid "{used} used"
 msgstr "{used} utilizados"
 
+#: src/ui/dashboard/presentation/health/models.rs:11
 msgid "Synchronization is working normally."
 msgstr "A sincronização está funcionando normalmente."
 
+#: src/ui/dashboard/presentation/health/models.rs:24
 msgid "Synchronization pending"
 msgstr "Sincronização pendente"
 
+#: src/ui/dashboard/presentation/health/models.rs:25
 msgid "There are issues that need to be resolved."
 msgstr "Existem pendências que precisam ser resolvidas."
 
+#: src/ui/dashboard/presentation/health/models.rs:32
 msgid "Synchronization could not be confirmed."
 msgstr "Não foi possível confirmar a sincronização."
 
-msgid "First synchronization"
-msgstr "Primeira sincronização"
-
-msgid "Preparing and synchronizing your files for the first time."
-msgstr "Preparando e sincronizando seus arquivos pela primeira vez."
-
+#: src/ui/dashboard/pages/home.rs:171
 msgid "Select an account to see its synchronization problems."
 msgstr "Selecione uma conta para ver seus problemas de sincronização."
 
+#: src/ui/dashboard/pages/home.rs:156
 msgid "Synchronization status is unavailable."
 msgstr "O estado da sincronização não está disponível."
 
+#: src/ui/dashboard/pages/home.rs:258
 msgid "No account problems are currently available."
 msgstr "Não há problemas de contas disponíveis no momento."
 
+#: src/ui/dashboard/components/accounts_group/mod.rs:50
+#: src/ui/dashboard/components/accounts_group/tests.rs:29
+#: src/ui/dashboard/pages/home.rs:174
 msgid "Loading accounts…"
 msgstr "Carregando contas…"
 
-msgid "Select an account to see recent activity."
-msgstr "Selecione uma conta para ver as atividades recentes."
-
-#: src/app/main_menu.rs:10
-msgid "Add Account…"
-msgstr "Adicionar conta…"
-
-#: src/app/main_menu.rs:13
+#: src/services/preferences/storage.rs:5 src/ui/components/main_menu.rs:10
+#: src/ui/preferences/dialog.rs:107 src/ui/preferences/dialog.rs:260
 msgid "Preferences"
 msgstr "Preferências"
 
-#: src/app/main_menu.rs:14
+#: src/ui/components/main_menu.rs:11
 msgid "About DriveSync"
 msgstr "Sobre o DriveSync"
 
-#: src/app/main_menu.rs:17
+#: src/application/background/mod.rs:69 src/application/background/mod.rs:76
+#: src/ui/components/main_menu.rs:14
 msgid "Quit"
 msgstr "Sair"
 
-#: src/app/main_menu.rs:21
+#: src/ui/components/main_menu.rs:18
 msgid "Main Menu"
 msgstr "Menu principal"
 
-#: src/app/main_menu.rs:30
+#: src/ui/components/main_menu.rs:9 src/ui/components/main_menu.rs:27
 msgid "Add Account"
 msgstr "Adicionar conta"
 
-#: src/app/main_menu.rs:52
-msgid ""
-"Manage Google accounts and choose local and Drive folders. Files are not "
-"synchronized."
-msgstr ""
-"Gerencie contas do Google e escolha pastas locais e do Drive. Os arquivos "
-"não são sincronizados."
-
-#: src/app/restoration/controller.rs:43 src/app/restoration/view.rs:22
+#: src/ui/dashboard/restoration/view.rs:22
+#: src/ui/dashboard/restoration/mod.rs:40
 msgid "Checking saved accounts…"
 msgstr "Verificando contas salvas…"
 
-#: src/app/restoration/mod.rs:38
-msgid "Welcome"
-msgstr "Boas-vindas"
-
-#: src/app/restoration/view.rs:27
+#: src/ui/dashboard/restoration/view.rs:27
 msgid "Try Again"
 msgstr "Tentar novamente"
 
-#: src/features/accounts/connection/controller.rs:71
-msgid "Cancelling…"
-msgstr "Cancelando…"
-
-#: src/features/accounts/connection/controller.rs:134
-msgid "Copy the current authorization link"
-msgstr "Copiar o link de autorização atual"
-
-#: src/features/accounts/connection/controller.rs:156
-#: src/features/accounts/connection/dialog.rs:109
+#: src/ui/components/connection/dialog.rs:247
 msgid "Available after starting sign-in"
-msgstr "Disponível após iniciar a entrada"
+msgstr "Disponível após iniciar a autenticação"
 
-#: src/features/accounts/connection/dialog.rs:37
+#: src/ui/components/confirmation.rs:16
+#: src/ui/components/connection/dialog.rs:162
+#: src/ui/components/remote_folder_picker/dialog.rs:110
+#: src/ui/dashboard/pages/conflicts/resolver.rs:151
+#: src/ui/dashboard/pages/conflicts/resolver.rs:227
+#: src/ui/dashboard/pages/conflicts/resolver.rs:324
+#: src/ui/dashboard/pages/duplicate_names/rename/mod.rs:127
+#: src/ui/preferences/configuration/folders.rs:43 src/ui/setup/dialog.rs:117
+#: src/ui/setup/tests.rs:234 src/ui/setup/tests.rs:262
 msgid "Cancel"
 msgstr "Cancelar"
 
-#: src/features/accounts/connection/dialog.rs:39
-#: src/features/accounts/connection/dialog.rs:102
+#: src/ui/components/connection/dialog.rs:164
+#: src/ui/components/connection/dialog.rs:227
 msgid "Sign In…"
 msgstr "Entrar…"
 
-#: src/features/accounts/connection/dialog.rs:43
+#: src/ui/components/connection/dialog.rs:168
 msgid "Complete authorization in your web browser, then return here."
 msgstr "Conclua a autorização no navegador e volte para cá."
 
-#: src/features/accounts/connection/dialog.rs:45
+#: src/ui/components/connection/dialog.rs:170
 msgid "Sign in to Google using your web browser."
 msgstr "Entre na sua conta do Google pelo navegador."
 
-#: src/features/accounts/connection/dialog.rs:55
-#: src/features/accounts/connection/dialog.rs:84
+#: src/ui/components/connection/dialog.rs:180
+#: src/ui/components/connection/dialog.rs:209
 msgid "Google Account"
 msgstr "Conta do Google"
 
-#: src/features/accounts/connection/dialog.rs:107
+#: src/ui/components/connection/dialog.rs:245
+#: src/ui/setup/pages/connection.rs:50
 msgid "Copy Link"
 msgstr "Copiar link"
 
-#: src/features/accounts/connection/dialog.rs:113
-msgid ""
-"Copy the authorization link to continue in a different browser after "
-"starting sign-in."
-msgstr ""
-"Após iniciar a entrada, copie o link de autorização para continuar em outro "
-"navegador."
+msgid "Copy the authorization link to continue in a different browser after starting sign-in."
+msgstr "Após iniciar a autenticação, copie o link de autorização para continuar em outro navegador."
 
-#: src/features/dashboard/account_view.rs:52
-msgid "Identity"
-msgstr "Identidade"
-
-#: src/features/dashboard/account_view.rs:75
-#: src/features/dashboard/components/account_actions.rs:54
-msgid "Configure account"
-msgstr "Configurar conta"
-
-#: src/features/dashboard/components/account_actions.rs:63
-msgid "Sign Out"
-msgstr "Sair da conta"
-
-#: src/features/dashboard/components/account_actions.rs:79
+#: src/ui/dashboard/navigation/account_menu.rs:25
 msgid "Account actions"
 msgstr "Ações da conta"
 
-#: src/features/dashboard/page.rs:127 src/features/preferences/accounts.rs:125
-#: src/features/preferences/accounts.rs:138
-msgid "Account"
-msgstr "Conta"
-
-#: src/features/preferences/accounts.rs:93
+#: src/ui/preferences/dialog.rs:191
 msgid "Accounts"
 msgstr "Contas"
 
+#: src/ui/dashboard/navigation/sidebar.rs:152
 msgid "Accounts · {count}"
 msgstr "Contas · {count}"
 
+#: src/ui/dashboard/navigation/mod.rs:99
 msgid "Toggle sidebar"
 msgstr "Mostrar ou ocultar a barra lateral"
 
-#: src/features/preferences/accounts.rs:94
-msgid "Settings apply only to the account shown below."
-msgstr "Os ajustes se aplicam somente à conta exibida abaixo."
-
-#: src/features/preferences/accounts.rs:99
-msgid "No connected accounts"
-msgstr "Nenhuma conta conectada"
-
-#: src/features/preferences/accounts.rs:101
-msgid "Connect an account from the main window to configure it here."
-msgstr "Conecte uma conta pela janela principal para configurá-la aqui."
-
-#: src/features/welcome/page.rs:62
-msgid "DriveSync application icon"
-msgstr "Ícone do aplicativo DriveSync"
-
-#: src/features/welcome/page.rs:65
+#: src/ui/setup/pages/provider.rs:43
 msgid "Welcome to DriveSync"
 msgstr "Boas-vindas ao DriveSync"
 
-#: src/features/welcome/page.rs:66
-msgid "Your Google Drive, a little closer."
-msgstr "Seu Google Drive mais perto de você."
-
-#: src/features/welcome/page.rs:71
-msgid "Account management · Technical preview"
-msgstr "Gerenciamento de contas · Versão de prévia técnica"
-
-#: src/features/welcome/page.rs:77
-msgid "Connect Google Account"
-msgstr "Conectar conta do Google"
-
-#: src/features/welcome/page.rs:80
-msgid "Sign in securely in your web browser"
-msgstr "Entre com segurança pelo navegador"
-
-#: src/features/welcome/page.rs:85
-msgid "A calmer place for the files that matter to you."
-msgstr "Um lugar mais tranquilo para os arquivos importantes para você."
-
-#: src/features/dashboard/components/local_history.rs
-msgid "Local changes"
-msgstr "Alterações locais"
-
-#: src/features/dashboard/components/local_history.rs
-msgid "Temporary history · Most recent 200 entries"
-msgstr "Histórico temporário · 200 registros mais recentes"
-
-#: src/features/dashboard/components/local_history.rs
-msgid "No changes detected in this session."
-msgstr "Nenhuma alteração identificada nesta sessão."
-
-#: src/features/dashboard/components/local_history.rs
-msgid "Starting local observation…"
-msgstr "Iniciando observação local…"
-
-#: src/features/dashboard/components/local_history.rs
-msgid "Choose a local folder to observe changes."
-msgstr "Escolha uma pasta local para observar alterações."
-
-#: src/features/dashboard/components/local_history.rs
-msgid "Could not observe this folder. Check its access permissions."
-msgstr "Não foi possível observar esta pasta. Verifique as permissões de acesso."
-
-#: src/features/dashboard/components/local_history.rs
-msgid "Observing local changes."
-msgstr "Observando alterações locais."
-
-#: src/features/dashboard/components/local_history.rs
-msgid "This folder cannot reliably report changes. Some changes may not appear."
-msgstr "Esta pasta não informa alterações de forma confiável. Algumas alterações podem não aparecer."
-
-#: src/features/dashboard/components/local_history.rs
-msgid "Observation is incomplete. Some changes may not appear."
-msgstr "A observação está incompleta. Algumas alterações podem não aparecer."
-
-#: src/features/dashboard/components/local_history.rs
-msgid "Observation stopped. Check the folder and select it again."
-msgstr "A observação foi interrompida. Verifique a pasta e selecione-a novamente."
-
-#: src/features/dashboard/components/local_history.rs
-msgid "Folder"
-msgstr "Pasta"
-
-#: src/features/dashboard/components/local_history.rs
-msgid "File"
-msgstr "Arquivo"
-
-#: src/features/dashboard/components/local_history.rs
-msgid "Link"
-msgstr "Link"
-
-#: src/features/dashboard/components/local_history.rs
-msgid "Special item"
-msgstr "Item especial"
-
-#: src/features/dashboard/components/local_history.rs
-msgid "Item"
-msgstr "Item"
-
-#: src/features/dashboard/components/local_history.rs
-msgid "Created"
-msgstr "Criação detectada"
-
-#: src/features/dashboard/components/local_history.rs
-msgid "Removed"
-msgstr "Remoção detectada"
-
-#: src/features/dashboard/components/local_history.rs
-msgid "Write detected"
-msgstr "Escrita detectada"
-
-#: src/features/dashboard/components/local_history.rs
-msgid "Closed after opening for writing"
-msgstr "Fechado após abertura para escrita"
-
-#: src/features/dashboard/components/local_history.rs
-msgid "Properties changed"
-msgstr "Propriedades alteradas"
-
-#: src/features/dashboard/components/local_history.rs
-msgid "Entered the observed folder"
-msgstr "Entrou na pasta observada"
-
-#: src/features/dashboard/components/local_history.rs
-msgid "Left the observed folder"
-msgstr "Saiu da pasta observada"
-
-#: src/features/dashboard/components/local_history.rs
+#: src/ui/dashboard/components/recent_activity/mod.rs:207
 msgid "Renamed automatically"
 msgstr "Renomeado automaticamente"
 
-#: src/features/dashboard/components/local_history.rs
+#: src/ui/dashboard/components/recent_activity/mod.rs:208
 msgid "Moved"
-msgstr "Movimentação detectada"
+msgstr "Movido"
 
-#: src/features/dashboard/components/local_history.rs
-msgid "Moved and renamed"
-msgstr "Movimentação e renomeação detectadas"
-
-#: src/features/dashboard/components/local_history.rs
-msgid "Local changes could not be saved. Observation stopped."
-msgstr "Não foi possível registrar as alterações locais. A observação foi interrompida."
-
-#: src/features/dashboard/components/initial_download.rs
-msgid "Checking initial download…"
-msgstr "Verificando o download inicial…"
-
-#: src/features/dashboard/components/initial_download.rs
-msgid "Initial download complete."
-msgstr "Download inicial concluído."
-
-#: src/features/dashboard/components/initial_download.rs
-msgid "Retry after resolving the conflict"
-msgstr "Tentar novamente após resolver o conflito"
-
-#: src/features/dashboard/components/initial_download.rs
-msgid "Resolve the conflict while keeping a copy of your files, then retry."
-msgstr "Resolva o conflito mantendo uma cópia dos seus arquivos e tente novamente."
-
-#: src/features/preferences/window.rs
+#: src/ui/components/remote_folder_picker/browser/mod.rs:43
+#: src/ui/preferences/dialog.rs:68 src/ui/setup/dialog.rs:70
 msgid "Back"
 msgstr "Voltar"
 
-msgid "Activities"
-msgstr "Atividades"
-
-msgid "All accounts"
-msgstr "Todas as contas"
-
-msgid "Back to latest"
-msgstr "Voltar às mais recentes"
-
-msgid "Older activities"
-msgstr "Atividades anteriores"
-
-msgid "Loading activities…"
-msgstr "Carregando atividades…"
-
-msgid "No activities recorded."
-msgstr "Nenhuma atividade registrada."
-
-msgid "Could not load activity history."
-msgstr "Não foi possível carregar o histórico de atividades."
-
-msgid "Today"
-msgstr "Hoje"
-
-msgid "Yesterday"
-msgstr "Ontem"
-
-msgid "Some activities could not be saved to history."
-msgstr "Algumas atividades não puderam ser salvas no histórico."
-
-msgid "Removed from the local folder"
-msgstr "Removido da pasta local"
-
-msgid "Transfers"
-msgstr "Transferências"
-
-msgid "No downloads in this session."
-msgstr "Nenhum download nesta sessão."
-
-msgid "Starting download…"
-msgstr "Iniciando download…"
-
-msgid "Verifying download…"
-msgstr "Verificando download…"
-
-msgid "Downloading"
-msgstr "Baixando"
-
-msgid "Download completed"
-msgstr "Download concluído"
-
-msgid "Download failed"
-msgstr "Falha no download"
-
-msgid "Back to activities"
-msgstr "Voltar às atividades"
-
-msgid "Select an activity to see its details."
-msgstr "Selecione uma atividade para ver seus detalhes."
-
-msgid "Origin"
-msgstr "Origem"
-
+#: src/ui/preferences/configuration/folders.rs:27
+#: src/ui/setup/components/folder_choice.rs:12
+#: src/ui/setup/components/summary.rs:17
 msgid "Local folder"
 msgstr "Pasta local"
 
-msgid "Date and time"
-msgstr "Data e hora"
-
-msgid "Previous path"
-msgstr "Caminho anterior"
-
-msgid "New path"
-msgstr "Novo caminho"
-
-msgid "Path"
-msgstr "Caminho"
-
-msgid "Activity details"
-msgstr "Detalhes da atividade"
-
-msgid "Remote check interval"
-msgstr "Intervalo de verificação remota"
-
-msgid "Minutes between checks for changes in Google Drive"
-msgstr "Minutos entre verificações de alterações no Google Drive"
-
-msgid "Checking for remote changes…"
-msgstr "Verificando alterações remotas…"
-
-msgid "Remote changes are pending review."
-msgstr "Há alterações remotas pendentes de revisão."
-
-msgid "Remote check complete."
-msgstr "Verificação remota concluída."
-
-msgid "Google Drive → local folder"
-msgstr "Google Drive → pasta local"
-
+#: src/ui/dashboard/components/recent_activity/mod.rs:205
 msgid "Downloaded"
 msgstr "Baixado"
 
+#: src/ui/dashboard/components/recent_activity/mod.rs:206
 msgid "Updated"
 msgstr "Atualizado"
 
-msgid "Renamed and updated"
-msgstr "Renomeado e atualizado"
-
-msgid "Moved and updated"
-msgstr "Movido e atualizado"
-
-msgid "Applying changes to the local folder…"
-msgstr "Aplicando alterações na pasta local…"
-
-msgid "Sync now"
-msgstr "Sincronizar agora"
-
-msgid "Download integrity check failed"
-msgstr "Falha na verificação de integridade do download"
-
-msgid "SHA-256 of downloaded bytes"
-msgstr "SHA-256 dos bytes baixados"
-
-msgid "Google Drive SHA-256"
-msgstr "SHA-256 do Google Drive"
-
+#: src/ui/dashboard/pages/diagnostic.rs:251
 msgid "Unavailable"
 msgstr "Indisponível"
 
-msgid "Checksums match"
-msgstr "As assinaturas coincidem"
-
-msgid "Checksums differ"
-msgstr "As assinaturas divergem"
-
-msgid "Remote checksum unavailable for comparison"
-msgstr "Assinatura remota indisponível para comparação"
-
-msgid "Download integrity"
-msgstr "Integridade do download"
-
-msgid "Created locally"
-msgstr "Criado localmente"
-
-msgid "Reading the Google Drive change log…"
-msgstr "Consultando o registro de alterações do Google Drive…"
-
-msgid "Checking folder: %s"
-msgstr "Conferindo a pasta %s"
-
-msgid "Some items were skipped because their formats are not supported."
-msgstr "Alguns itens foram ignorados porque seus formatos ainda não são suportados."
-
-msgid "Initial synchronization in progress"
-msgstr "Sincronização inicial em andamento"
-
-msgid "Initial synchronization complete"
-msgstr "Sincronização inicial concluída"
-
-msgid "Initial synchronization incomplete"
-msgstr "Sincronização inicial incompleta"
-
-msgid "Connect"
-msgstr "Conectar"
-
-msgid "My Drive"
-msgstr "Meu Drive"
-
+#: src/ui/components/main_menu.rs:48
 msgid "Connect and manage your Google accounts securely."
 msgstr "Conecte e gerencie suas contas do Google com segurança."
 
-msgid "Account name"
-msgstr "Nome da conta"
-
-msgid "Account status"
-msgstr "Estado da conta"
-
-msgid "Authorized"
-msgstr "Autorizada"
-
-msgid "Sign-in required"
-msgstr "Autenticação necessária"
-
+#: src/ui/dashboard/pages/conflicts/mod.rs:123
+#: src/ui/dashboard/pages/diagnostic.rs:189
 msgid "Name"
 msgstr "Nome"
 
+#: src/ui/preferences/configuration/folders.rs:44
 msgid "Save"
 msgstr "Salvar"
 
-msgid "Edit account"
-msgstr "Editar conta"
-
+#: src/ui/preferences/configuration/account.rs:104
 msgid "Sign in again"
 msgstr "Autenticar novamente"
 
-msgid "Choose a local name for this account. Your Google profile will not change."
-msgstr "Escolha um nome local para esta conta. Seu perfil do Google não será alterado."
-
+#: src/ui/components/connection/controller.rs:75
+#: src/ui/setup/controller/connection.rs:60
 msgid "Your account is being saved. Please wait."
 msgstr "Sua conta está sendo salva. Aguarde."
 
+#: src/ui/components/connection/controller.rs:113
+#: src/ui/setup/controller/connection.rs:250
 msgid "Could not open the browser. Copy the link to continue."
 msgstr "Não foi possível abrir o navegador. Copie o link para continuar."
 
-msgid "Google sign-in is not configured for this installation."
-msgstr "A autenticação do Google não está configurada nesta instalação."
-
+#: src/core/error_messages.rs:10
 msgid "Sign-in was cancelled."
 msgstr "A autenticação foi cancelada."
 
+#: src/core/error_messages.rs:11
 msgid "Sign-in expired. Please try again."
 msgstr "A autenticação expirou. Tente novamente."
 
-msgid "Google authorization was not completed. Please try again."
-msgstr "A autorização do Google não foi concluída. Tente novamente."
-
+#: src/core/error_messages.rs:16
 msgid "Google could not be reached. Check your connection and try again."
 msgstr "Não foi possível acessar o Google. Verifique sua conexão e tente novamente."
 
+#: src/core/error_messages.rs:25
 msgid "Sign in with the Google account selected in DriveSync."
 msgstr "Autentique-se com a conta do Google selecionada no DriveSync."
 
 msgid "Secure credential storage is unavailable. Unlock your keyring and try again."
 msgstr "O armazenamento seguro de credenciais está indisponível. Desbloqueie seu chaveiro e tente novamente."
 
+#: src/core/error_messages.rs:31
 msgid "Saved accounts could not be accessed. Your data has been kept."
 msgstr "Não foi possível acessar as contas salvas. Seus dados foram preservados."
 
+#: src/core/error_messages.rs:34
 msgid "The account name could not be saved. Check the value and try again."
 msgstr "Não foi possível salvar o nome da conta. Verifique o valor e tente novamente."
 
+#: src/core/error_messages.rs:77
 msgid "The account request could not be completed. Please try again."
 msgstr "Não foi possível concluir a solicitação da conta. Tente novamente."
 
+#: src/ui/setup/dialog.rs:46
 msgid "Set up account"
 msgstr "Configurar conta"
 
-msgid "Connect an account to get started."
-msgstr "Conecte uma conta para começar."
-
-msgid "Choose a provider and configure your account"
-msgstr "Escolha um provedor e configure sua conta"
-
-msgid "Configure synchronization…"
-msgstr "Configurar sincronização…"
-
-msgid "1 of 4 · Choose provider"
-msgstr "1 de 4 · Escolher provedor"
-
-msgid "2 of 4 · Connect account"
-msgstr "2 de 4 · Conectar conta"
-
-msgid "3 of 4 · Configure synchronization"
-msgstr "3 de 4 · Configurar sincronização"
-
-msgid "4 of 4 · Review setup"
-msgstr "4 de 4 · Revisar configuração"
-
-msgid "Choose a provider to connect your account."
-msgstr "Escolha um provedor para conectar sua conta."
-
+#: src/ui/setup/pages/provider.rs:70
 msgid "No providers are registered."
 msgstr "Nenhum provedor cadastrado."
 
-msgid "Connect account"
-msgstr "Conectar conta"
-
-msgid "Authorize DriveSync in your browser. DriveSync does not store your password."
-msgstr "Autorize o DriveSync no navegador. O DriveSync não armazena sua senha."
-
+#: src/ui/setup/pages/connection.rs:140 src/ui/setup/tests.rs:92
 msgid "Cancel sign-in"
 msgstr "Cancelar autenticação"
 
-msgid "Configure synchronization"
-msgstr "Configurar sincronização"
-
+#: src/ui/setup/pages/folders.rs:26
 msgid "Choose where your files will be stored on this computer."
 msgstr "Escolha onde seus arquivos serão armazenados neste computador."
 
+#: src/ui/preferences/configuration/folders.rs:29
+#: src/ui/setup/components/summary.rs:21 src/ui/setup/pages/folders.rs:40
+#: src/ui/setup/pages/folders.rs:43
 msgid "Remote folder"
 msgstr "Pasta remota"
 
-msgid "Not configured"
-msgstr "Não configurada"
-
-msgid "Remote folder selection is not available yet."
-msgstr "A seleção de pasta remota ainda não está disponível."
-
-msgid "Your selection is saved as a draft. No folders are created and no files are changed."
-msgstr "Sua seleção é salva como rascunho. Nenhuma pasta é criada e nenhum arquivo é alterado."
-
+#: src/ui/dashboard/pages/conflicts/resolver.rs:102
+#: src/ui/setup/components/folder_choice.rs:15
 msgid "On this computer"
 msgstr "Neste computador"
 
+#: src/ui/setup/components/folder_choice.rs:16
+#: src/ui/setup/components/folder_choice.rs:39 src/ui/setup/pages/folders.rs:44
+#: src/ui/setup/pages/folders.rs:90
 msgid "Choose a folder"
 msgstr "Escolha uma pasta"
 
+#: src/ui/preferences/configuration/folders.rs:31
+#: src/ui/preferences/configuration/folders.rs:32
+#: src/ui/setup/components/folder_choice.rs:22 src/ui/setup/pages/folders.rs:49
 msgid "Choose…"
 msgstr "Escolher…"
 
+#: src/ui/setup/components/summary.rs:14
 msgid "Provider"
 msgstr "Provedor"
 
+#: src/ui/setup/components/summary.rs:15
 msgid "Connected account"
 msgstr "Conta conectada"
 
-msgid "Review setup"
-msgstr "Revisar configuração"
-
-msgid "Review your connected account and saved folder choice."
-msgstr "Confira a conta conectada e a pasta selecionada."
-
-msgid "Synchronization is not available yet. Remote folder configuration and file checks have not been performed."
-msgstr "A sincronização ainda não está disponível. A configuração de pasta remota e a verificação de arquivos não foram realizadas."
-
-msgid "Start synchronization"
-msgstr "Iniciar sincronização"
-
-msgid "Synchronization is not available yet."
-msgstr "A sincronização ainda não está disponível."
-
-msgid "View account in dashboard"
-msgstr "Ver conta no painel"
-
+#: src/ui/setup/controller/connection.rs:68
 msgid "Cancelling sign-in…"
 msgstr "Cancelando autenticação…"
 
-msgid "Account connected. Continue to configure synchronization."
-msgstr "Conta conectada. Continue para configurar a sincronização."
-
+#: src/ui/setup/controller/connection.rs:306
 msgid "Sign-in cancelled."
 msgstr "Autenticação cancelada."
 
-msgid "The saved setup draft could not be read. Choose a folder again to replace it."
-msgstr "Não foi possível ler o rascunho da configuração. Escolha novamente uma pasta para substituí-lo."
-
+#: src/ui/setup/controller/folders.rs:164
 msgid "Choose local folder"
 msgstr "Escolher pasta local"
 
+#: src/core/error_messages.rs:51 src/services/configuration/mod.rs:43
+#: src/services/configuration/validation.rs:21
+#: src/ui/setup/controller/completion.rs:41
+#: src/ui/setup/controller/completion.rs:106
+#: src/ui/setup/controller/folders.rs:186
 msgid "The selected folder is unavailable. Choose another folder."
 msgstr "A pasta selecionada está indisponível. Escolha outra pasta."
 
+#: src/ui/setup/controller/folders.rs:199
 msgid "The folder chooser could not be opened. Try again."
 msgstr "Não foi possível abrir o seletor de pastas. Tente novamente."
 
-msgid "Folder choice saved as a draft."
-msgstr "Seleção de pasta salva como rascunho."
-
-msgid "The setup draft could not be saved. Try again."
-msgstr "Não foi possível salvar o rascunho da configuração. Tente novamente."
-
-msgid "4 of 4 · Start synchronization"
-msgstr "4 de 4 · Iniciar sincronização"
-
+#: src/ui/components/confirmation.rs:6
 msgid "Disconnect account?"
 msgstr "Desconectar conta?"
 
 msgid "This removes the account and its saved setup from DriveSync. Files on this computer and in the cloud are kept."
-msgstr "Isso remove a conta e seu rascunho de configuração do DriveSync. Os arquivos neste computador e na nuvem são preservados."
+msgstr "Isso remove a conta e sua configuração salva do DriveSync. Os arquivos neste computador e na nuvem são preservados."
 
+#: src/ui/components/confirmation.rs:17
+#: src/ui/dashboard/navigation/account_menu.rs:19
 msgid "Disconnect"
 msgstr "Desconectar"
 
+#: src/ui/preferences/configuration/account.rs:109
 msgid "Disconnect account…"
 msgstr "Desconectar conta…"
 
+#: src/application/accounts.rs:34 src/ui/preferences/configuration/mod.rs:29
+#: src/ui/setup/controller/completion.rs:10
+#: src/ui/setup/controller/folders.rs:35
 msgid "The account service is unavailable. Try again."
 msgstr "O serviço de contas está indisponível. Tente novamente."
 
+#: src/ui/setup/controller/connection.rs:34
 msgid "Account disconnected."
 msgstr "Conta desconectada."
 
+#: src/ui/dashboard/navigation/account_menu.rs:83
+#: src/ui/preferences/configuration/account.rs:156
+#: src/ui/setup/controller/connection.rs:37
 msgid "Account disconnected. The saved setup draft could not be removed."
 msgstr "Conta desconectada. Não foi possível remover o rascunho da configuração."
 
-msgid "Complete account setup and validate both folders before opening the dashboard."
-msgstr "Conclua a configuração da conta e valide as duas pastas antes de abrir o painel."
-
-msgid "Setup pending"
-msgstr "Configuração pendente"
-
-msgid "Continue setup"
-msgstr "Continuar configuração"
-
-msgid "Checking synchronization configuration…"
-msgstr "Verificando a configuração da sincronização…"
-
-msgid "Finish or cancel account authorization before disconnecting."
-msgstr "Conclua ou cancele a autenticação antes de desconectar a conta."
-
+#: src/application/navigation/mod.rs:83
 msgid "Could not validate account configuration."
 msgstr "Não foi possível validar a configuração da conta."
 
+#: src/application/navigation/mod.rs:87
+#: src/ui/components/remote_folder_picker/browser/mod.rs:64
 msgid "Try again"
 msgstr "Tentar novamente"
 
-msgid "Your choices are kept only while setup is open. Closing without completing setup disconnects the account."
-msgstr "Suas escolhas são mantidas apenas enquanto a configuração estiver aberta. Fechar sem concluir desconecta a conta."
-
+#: src/ui/setup/pages/review.rs:37
 msgid "Review your connected account and selected folder."
 msgstr "Confira a conta conectada e a pasta selecionada."
 
-msgid "Signing out before closing…"
-msgstr "Desconectando a conta antes de fechar…"
-
-msgid "The saved setup could not be discarded. Try closing again."
-msgstr "Não foi possível descartar a configuração salva. Tente fechar novamente."
-
-msgid "The saved setup could not be discarded. Try again."
-msgstr "Não foi possível descartar a configuração salva. Tente novamente."
-
+#: src/ui/setup/controller/folders.rs:190 src/ui/setup/tests.rs:123
 msgid "Local folder selected. Nothing is saved until setup is completed."
 msgstr "Pasta local selecionada. Nada será salvo até a configuração ser concluída."
 
+#: src/ui/components/remote_folder_picker/dialog.rs:18
+#: src/ui/components/remote_folder_picker/dialog.rs:45
 msgid "Select remote folder"
 msgstr "Selecionar pasta remota"
 
+#: src/ui/components/remote_folder_picker/dialog.rs:52
 msgid "Choose a remote folder to synchronize"
 msgstr "Escolha a pasta remota para sincronizar"
 
+#: src/services/local_folder.rs:231
+#: src/ui/components/remote_folder_picker/dialog.rs:101
 msgid "Selected folder"
 msgstr "Pasta selecionada"
 
+#: src/ui/components/remote_folder_picker/dialog.rs:114
+#: src/ui/components/remote_folder_picker/tests.rs:170
+#: src/ui/setup/tests.rs:249 src/ui/setup/tests.rs:422
+#: src/ui/setup/tests.rs:514 src/ui/setup/tests.rs:673
 msgid "Select folder"
 msgstr "Selecionar pasta"
 
+#: src/ui/components/remote_folder_picker/browser/mod.rs:163
 msgid "Select current folder using the last breadcrumb"
 msgstr "Selecione a pasta atual pelo último item do caminho"
 
+#: src/ui/components/remote_folder_picker/browser/state.rs:82
 msgid "Loading folders…"
 msgstr "Carregando pastas…"
 
-msgid "Access to this folder is not authorized."
-msgstr "O acesso a esta pasta não foi autorizado."
-
+#: src/core/error_messages.rs:74
+#: src/ui/components/remote_folder_picker/browser/state.rs:152
 msgid "Folder not found."
 msgstr "Pasta não encontrada."
 
+#: src/core/error_messages.rs:76
+#: src/ui/components/remote_folder_picker/browser/state.rs:154
 msgid "Unable to load folders. Try again."
 msgstr "Não foi possível carregar as pastas. Tente novamente."
 
+#: src/ui/components/remote_folder_picker/browser/mod.rs:212
+#: src/ui/components/remote_folder_picker/browser/state.rs:155
 msgid "This folder has no subfolders."
 msgstr "Esta pasta não contém subpastas."
 
+#: src/ui/components/remote_folder_picker/browser/state.rs:120
 msgid "Repeated page token"
 msgstr "Token de paginação repetido"
 
+#: src/ui/components/remote_folder_picker/browser/mod.rs:47
 msgid "Refresh"
 msgstr "Atualizar"
 
+#: src/ui/components/remote_folder_picker/browser/mod.rs:45
 msgid "Forward"
 msgstr "Avançar"
 
+#: src/services/background/portal.rs:100
+#: src/ui/components/remote_folder_picker/dialog.rs:62
+#: src/ui/dashboard/pages/conflicts/resolver.rs:326
 msgid "Close"
 msgstr "Fechar"
 
-msgid "Simulated remote folder"
-msgstr "Pasta remota simulada"
-
-msgid "Folder browsing uses simulated data. Your remote files are not accessed."
-msgstr "A navegação usa dados simulados. Seus arquivos remotos não são acessados."
-
-msgid "Simulated remote folder selected. No remote files were accessed."
-msgstr "Pasta remota simulada selecionada. Nenhum arquivo remoto foi acessado."
-
-msgid "Synchronization is not available yet. The remote folder is simulated and has not been verified."
-msgstr "A sincronização ainda não está disponível. A pasta remota é simulada e não foi verificada."
-
+#: src/ui/setup/controller/folders.rs:14
 msgid "Loading remote folders…"
 msgstr "Carregando pastas remotas…"
 
+#: src/ui/setup/pages/folders.rs:57
 msgid "Choose a folder from your connected account."
 msgstr "Escolha uma pasta da sua conta conectada."
 
+#: src/ui/setup/models.rs:117
 msgid "Remote folder selected. Nothing is saved until setup is completed."
 msgstr "Pasta remota selecionada. Nada será salvo até a configuração ser concluída."
 
+#: src/core/error_messages.rs:66 src/ui/setup/models.rs:136
 msgid "Authorize Drive access again to browse your folders."
 msgstr "Autorize novamente o acesso ao Drive para navegar pelas suas pastas."
 
+#: src/ui/setup/pages/connection.rs:142 src/ui/setup/tests.rs:113
 msgid "Authorize Drive access…"
 msgstr "Autorizar acesso ao Drive…"
 
-msgid "Synchronization is not available yet. Folder choices are kept only while setup is open."
-msgstr "A sincronização ainda não está disponível. As pastas escolhidas são mantidas apenas enquanto a configuração está aberta."
-
+#: src/core/error_messages.rs:72
+#: src/ui/components/remote_folder_picker/engine_source.rs:114
 msgid "You do not have permission to access this folder."
 msgstr "Você não tem permissão para acessar esta pasta."
 
+#: src/ui/components/remote_folder_picker/browser/state.rs:150
 msgid "Access is not authorized. Close this dialog and reconnect your account."
 msgstr "O acesso não foi autorizado. Feche esta janela e reconecte sua conta."
 
-msgid "Connect your cloud storage accounts and keep your files synchronized on your computer."
-msgstr "Conecte suas contas de armazenamento em nuvem e mantenha seus arquivos sincronizados no seu computador."
-
+#: src/ui/setup/pages/provider.rs:54
 msgid "Choose a provider to get started:"
 msgstr "Escolha um provedor para começar:"
 
+#: src/ui/setup/pages/connection.rs:44 src/ui/setup/pages/connection.rs:144
 msgid "Sign in with Google"
 msgstr "Entrar com Google"
 
 msgid "Connect your Google account to allow DriveSync to access your files on Google Drive."
 msgstr "Conecte sua conta do Google para permitir que o DriveSync acesse seus arquivos no Google Drive."
 
-msgid "You will be redirected to Google to authorize access.\nDriveSync does not store your password."
-msgstr "Você será redirecionado ao Google para autorizar o acesso.\nO DriveSync não armazena sua senha."
-
+#: src/services/configuration/storage.rs:15
+#: src/services/configuration/storage.rs:16
+#: src/services/configuration/storage.rs:17
+#: src/services/configuration/storage.rs:18
+#: src/services/configuration/storage.rs:20
+#: src/services/configuration/storage.rs:24
+#: src/services/configuration/storage.rs:25
+#: src/services/configuration/storage.rs:50
+#: src/services/configuration/storage.rs:51
+#: src/services/configuration/storage.rs:65
+#: src/services/configuration/storage.rs:67
+#: src/services/configuration/storage.rs:68
+#: src/services/configuration/storage.rs:69
+#: src/services/configuration/storage.rs:70
 msgid "Configuration"
 msgstr "Configuração"
 
+#: src/services/configuration/validation.rs:7
 msgid "The configuration is incomplete."
 msgstr "A configuração está incompleta."
 
+#: src/services/configuration/tests.rs:137
+#: src/services/configuration/validation.rs:17
 msgid "Authorize your account before completing setup."
 msgstr "Autorize sua conta antes de concluir a configuração."
 
+#: src/services/configuration/mod.rs:64
 msgid "The configuration could not be saved. Try again."
 msgstr "Não foi possível salvar a configuração. Tente novamente."
 
+#: src/application/navigation/mod.rs:44
+#: src/ui/components/folder_shortcuts.rs:84
+#: src/ui/preferences/configuration/mod.rs:115
 msgid "Saved configuration could not be read. Your account has been preserved."
 msgstr "Não foi possível ler a configuração salva. Sua conta foi preservada."
 
-msgid "4 of 4 · Review configuration"
-msgstr "4 de 4 · Revisar configuração"
-
+#: src/ui/setup/pages/review.rs:36
 msgid "Review configuration"
 msgstr "Revisar configuração"
 
+#: src/ui/setup/pages/review.rs:51
 msgid "Finish setup"
 msgstr "Concluir configuração"
 
-msgid "Your configuration will be checked and saved. You can change it later in Preferences."
-msgstr "Sua configuração será verificada e salva. Você poderá alterá-la depois em Preferências."
-
+#: src/ui/setup/controller/completion.rs:29
 msgid "Checking and saving configuration…"
 msgstr "Verificando e salvando a configuração…"
 
+#: src/ui/preferences/configuration/mod.rs:23
 msgid "Loading saved configuration…"
 msgstr "Carregando a configuração salva…"
 
-msgid "No completed configuration."
-msgstr "Nenhuma configuração concluída."
-
+#: src/ui/preferences/configuration/folders.rs:22
 msgid "Changes are checked before they are saved."
 msgstr "As alterações são verificadas antes de serem salvas."
 
+#: src/ui/preferences/configuration/folders.rs:141
 msgid "Configuration saved."
 msgstr "Configuração salva."
 
+#: src/ui/preferences/configuration/folders.rs:175
 msgid "Choose a local folder"
 msgstr "Escolher uma pasta local"
 
-msgid "This account is already configured. Change its settings in Preferences."
-msgstr "Esta conta já está configurada. Altere suas configurações em Preferências."
-
+#: src/ui/preferences/configuration/account.rs:19
+#: src/ui/setup/pages/folders.rs:31
 msgid "Account nickname (optional)"
 msgstr "Apelido da conta (opcional)"
 
+#: src/ui/setup/pages/folders.rs:33
 msgid "Used only in DriveSync. Your Google profile will not change."
 msgstr "Usado apenas no DriveSync. Seu perfil do Google não será alterado."
 
 msgid "The configuration could not be saved or the previous account name restored. Try again."
 msgstr "Não foi possível salvar a configuração nem restaurar o nome anterior da conta. Tente novamente."
 
-msgid "Syncing files"
-msgstr "Sincronizando arquivos"
-
-msgid "Everything is synchronized"
-msgstr "Tudo sincronizado"
-
-msgid "Synchronization status is unknown"
-msgstr "O estado da sincronização é desconhecido"
-
-msgid "No synchronization activity is currently reported."
-msgstr "Nenhuma atividade de sincronização foi informada no momento."
-
-msgid "Your files are up to date between your computer and Google Drive."
-msgstr "Seus arquivos estão atualizados entre o computador e o Google Drive."
-
-msgid "Uploading files…"
-msgstr "Enviando arquivos…"
-
-msgid "Downloading files…"
-msgstr "Baixando arquivos…"
-
+#: src/ui/dashboard/presentation/synchronization/mod.rs:16
 msgid "Checking local files…"
 msgstr "Verificando arquivos locais…"
 
-msgid "Checking cloud changes…"
-msgstr "Verificando alterações na nuvem…"
-
-msgid "Renaming files…"
-msgstr "Renomeando arquivos…"
-
-msgid "Moving files…"
-msgstr "Movendo arquivos…"
-
-msgid "Deleting files…"
-msgstr "Excluindo arquivos…"
-
-msgid "Syncing changes…"
-msgstr "Sincronizando alterações…"
-
-msgid "Waiting to sync"
-msgstr "Aguardando para sincronizar"
-
-msgid "Synchronization stopped"
-msgstr "Sincronização parada"
-
-msgid "Waiting for synchronization work…"
-msgstr "Aguardando trabalho de sincronização…"
-
+#: src/ui/dashboard/presentation/synchronization/mod.rs:60
 msgid "Synchronization failed."
 msgstr "A sincronização falhou."
 
-msgid "Checking local files"
-msgstr "Verificando arquivos locais"
-
-msgid "Checking cloud changes"
-msgstr "Verificando alterações na nuvem"
-
-msgid "Analyzing"
-msgstr "Analisando"
-
-msgid "Syncing changes"
-msgstr "Sincronizando alterações"
-
-msgid "Uploading"
-msgstr "Enviando"
-
-msgid "Creating file"
-msgstr "Criando arquivo"
-
+#: src/ui/dashboard/presentation/operations/labels.rs:11
 msgid "Creating folder"
 msgstr "Criando pasta"
 
-msgid "Updating file"
-msgstr "Atualizando arquivo"
-
-msgid "Renaming"
-msgstr "Renomeando"
-
-msgid "Moving"
-msgstr "Movendo"
-
-msgid "Moving to trash"
-msgstr "Movendo para a lixeira"
-
-msgid "Restoring"
-msgstr "Restaurando"
-
-msgid "Verifying"
-msgstr "Verificando"
-
-msgid "Checking file information"
-msgstr "Verificando informações do arquivo"
-
-msgid "Reconciling file versions"
-msgstr "Conciliando versões do arquivo"
-
-msgid "Checking for conflicts"
-msgstr "Verificando conflitos"
-
-msgid "Planning changes"
-msgstr "Planejando alterações"
-
-msgid "Applying changes"
-msgstr "Aplicando alterações"
-
+#: src/ui/dashboard/presentation/operations/labels.rs:17
 msgid "Verifying changes"
 msgstr "Verificando alterações"
 
-msgid "Checking prerequisites"
-msgstr "Verificando pré-requisitos"
-
-msgid "Waiting for a prerequisite"
-msgstr "Aguardando um pré-requisito"
-
-msgid "Executing operation"
-msgstr "Executando operação"
-
-msgid "Verifying result"
-msgstr "Verificando resultado"
-
-msgid "Operation completed"
-msgstr "Operação concluída"
-
+#: src/ui/dashboard/pages/conflicts/resolver.rs:350
 msgid "Operation failed"
 msgstr "A operação falhou"
 
+#: src/ui/dashboard/components/sync_operations_group/row.rs:244
+#: src/ui/dashboard/presentation/operations/mod.rs:68
 msgid "Transferring file"
 msgstr "Transferindo arquivo"
 
-msgid "Saving file"
-msgstr "Salvando arquivo"
-
-msgid "Verifying file"
-msgstr "Verificando arquivo"
-
-msgid "Finishing transfer"
-msgstr "Finalizando transferência"
-
-msgid "Waiting for file changes"
-msgstr "Aguardando alterações nos arquivos"
-
-msgid "Waiting before retrying"
-msgstr "Aguardando antes de tentar novamente"
-
-msgid "Waiting for the source to recover"
-msgstr "Aguardando a recuperação da origem"
-
-msgid "Waiting to retry detected changes"
-msgstr "Aguardando para repetir o processamento das alterações"
-
-msgid "{action}: {file}"
-msgstr "{action}: {file}"
-
-msgid "A synchronization source needs attention."
-msgstr "Uma origem de sincronização precisa de atenção."
-
-msgid "The local folder could not be read."
-msgstr "Não foi possível ler a pasta local."
-
-msgid "The cloud source is unavailable."
-msgstr "A origem na nuvem está indisponível."
-
-msgid "Synchronization data could not be read or saved."
-msgstr "Não foi possível ler ou salvar os dados de sincronização."
-
-msgid "A detected change could not be saved."
-msgstr "Não foi possível salvar uma alteração detectada."
-
-msgid "A file could not be analyzed."
-msgstr "Não foi possível analisar um arquivo."
-
-msgid "A file operation could not be completed."
-msgstr "Não foi possível concluir uma operação de arquivo."
-
-msgid "Synchronization stopped unexpectedly."
-msgstr "A sincronização foi interrompida inesperadamente."
-
-msgid "File: {file}."
-msgstr "Arquivo: {file}."
-
-msgid "Will retry automatically."
-msgstr "Uma nova tentativa será feita automaticamente."
-
-msgid "Synchronization failed"
-msgstr "A sincronização falhou"
-
-msgid "Synchronization problem"
-msgstr "Problema de sincronização"
-
-msgid "This issue was reported by the synchronization engine. The main card continues to show current activity."
-msgstr "Este problema foi informado pelo mecanismo de sincronização. O cartão principal continua mostrando a atividade atual."
-
-msgid "This issue affects {count} items."
-msgstr "Este problema afeta {count} itens."
-
-msgid "Reconnect the account to access the cloud source."
-msgstr "Reconecte a conta para acessar a origem na nuvem."
-
-msgid "The account does not have permission to access this item."
-msgstr "A conta não tem permissão para acessar este item."
-
-msgid "This file operation is not supported by the provider."
-msgstr "Esta operação de arquivo não é compatível com o provedor."
-
-msgid "Permission is required to complete this file operation."
-msgstr "É necessária permissão para concluir esta operação de arquivo."
-
-msgid "There is not enough storage to complete this file operation."
-msgstr "Não há espaço suficiente para concluir esta operação de arquivo."
-
-msgid "A network problem prevented this file operation."
-msgstr "Um problema de rede impediu esta operação de arquivo."
-
-msgid "Uploading {completed} of {total} files"
-msgstr "Enviando {completed} de {total} arquivos"
-
-msgid "Downloading {completed} of {total} files"
-msgstr "Baixando {completed} de {total} arquivos"
-
+#: src/ui/dashboard/pages/diagnostic.rs:50
+#: src/ui/dashboard/pages/diagnostic.rs:94
+#: src/ui/dashboard/pages/diagnostic.rs:110
 msgid "Synchronization needs attention"
 msgstr "A sincronização precisa de atenção"
 
-msgid "{count} conflict awaits a decision"
-msgid_plural "{count} conflicts await a decision"
-msgstr[0] "{count} conflito aguarda decisão"
-msgstr[1] "{count} conflitos aguardam decisão"
-
-msgid "{count} problem prevents completion"
-msgid_plural "{count} problems prevent completion"
-msgstr[0] "{count} problema impede a conclusão"
-msgstr[1] "{count} problemas impedem a conclusão"
-
-msgid "{conflicts} and {problems}."
-msgstr "{conflicts} e {problems}."
-
-msgid "Overview"
-msgstr "Visão geral"
-
-msgid "Pending conflicts"
-msgstr "Conflitos pendentes"
-
+#: src/ui/dashboard/pages/diagnostic.rs:25
 msgid "Problems found"
 msgstr "Problemas encontrados"
 
-msgid "No items to review"
-msgstr "Nenhum item para revisar"
-
-msgid "Preview account · Modified on this computer and in Google Drive."
-msgstr "Conta de demonstração · Alterado no computador e no Google Drive."
-
-msgid "Preview account · Permission to access this item is missing."
-msgstr "Conta de demonstração · Sem permissão para acessar este item."
-
-msgid "Keep computer version (simulation)"
-msgstr "Manter versão do computador (simulação)"
-
-msgid "Keep Google Drive version (simulation)"
-msgstr "Manter versão do Google Drive (simulação)"
-
-msgid "Keep both versions (simulation)"
-msgstr "Manter ambas as versões (simulação)"
-
-msgid "Retry after adjustment (simulation)"
-msgstr "Tentar novamente após o ajuste (simulação)"
-
-msgid "Account needs reconnection"
-msgstr "A conta precisa ser reconectada"
-
-msgid "Access permission missing"
-msgstr "Sem permissão de acesso"
-
-msgid "Storage is full"
-msgstr "Armazenamento cheio"
-
-msgid "Local folder unavailable"
-msgstr "Pasta local indisponível"
-
-msgid "Reconnect account"
-msgstr "Reconectar conta"
-
-msgid "Review permissions"
-msgstr "Revisar permissões"
-
-msgid "Free up space"
-msgstr "Liberar espaço"
-
-msgid "Select local folder"
-msgstr "Selecionar pasta local"
-
+#: src/ui/dashboard/pages/conflicts/mod.rs:301
 msgid "Modification time unavailable"
 msgstr "Data de modificação indisponível"
 
+#: src/ui/dashboard/pages/conflicts/mod.rs:284
+#: src/ui/dashboard/pages/duplicate_names/rename/mod.rs:384
 msgid "Size unavailable"
 msgstr "Tamanho indisponível"
 
+#: src/ui/dashboard/pages/conflicts/resolver.rs:149
 msgid "Resolve conflict"
 msgstr "Resolver conflito"
 
-msgid "Fix problem"
-msgstr "Corrigir problema"
-
-msgid "Local version"
-msgstr "Versão local"
-
-msgid "Google Drive version"
-msgstr "Versão no Google Drive"
-
-msgid "How would you like to resolve this?"
-msgstr "Como deseja resolver?"
-
+#: src/ui/dashboard/pages/conflicts/resolver.rs:113
 msgid "Keep both versions"
 msgstr "Manter as duas versões"
 
-msgid "Both versions will be preserved with different names."
-msgstr "As duas versões serão preservadas com nomes diferentes."
-
-msgid "Use local version"
-msgstr "Usar a versão local"
-
-msgid "The computer version will replace the Google Drive version."
-msgstr "A versão do computador substituirá a do Google Drive."
-
-msgid "Use Google Drive version"
-msgstr "Usar a versão do Google Drive"
-
-msgid "The cloud version will replace the computer version."
-msgstr "A versão da nuvem substituirá a do computador."
-
-msgid "Reconnect this account to allow synchronization to continue."
-msgstr "Reconecte esta conta para permitir que a sincronização continue."
-
-msgid "Check your access to this item and grant the required permission."
-msgstr "Verifique seu acesso a este item e conceda a permissão necessária."
-
-msgid "Free up space on the affected storage before continuing."
-msgstr "Libere espaço no armazenamento afetado antes de continuar."
-
-msgid "Check that the local folder is accessible or choose it again."
-msgstr "Verifique se a pasta local está acessível ou selecione-a novamente."
-
-msgid "Modified today at 10:35"
-msgstr "Modificado hoje às 10:35"
-
-msgid "Modified today at 10:42"
-msgstr "Modificado hoje às 10:42"
-
-msgid "An adjustment is required before synchronization can continue."
-msgstr "É necessário um ajuste para que a sincronização continue."
-
-msgid "This file was modified on this computer and in Google Drive."
-msgstr "Este arquivo foi modificado no computador e no Google Drive."
-
-msgid "Computer storage"
-msgstr "Armazenamento do computador"
-
+#: src/ui/dashboard/components/recent_activity/mod.rs:55
+#: src/ui/dashboard/navigation/mod.rs:133
+#: src/ui/dashboard/navigation/mod.rs:165
 msgid "Recent activity"
 msgstr "Atividade recente"
 
-msgid "View all"
-msgstr "Ver todas"
-
+#: src/ui/dashboard/components/recent_activity/mod.rs:140
 msgid "No recent activity"
 msgstr "Nenhuma atividade recente"
 
-msgid "Completed activities will appear here."
-msgstr "As atividades concluídas aparecerão aqui."
-
-msgid "Activity history"
-msgstr "Histórico de atividades"
-
+#: src/ui/dashboard/components/recent_activity/mod.rs:204
 msgid "Uploaded"
 msgstr "Enviado"
 
+#: src/ui/dashboard/components/recent_activity/mod.rs:223
 msgid "Just now"
 msgstr "Agora mesmo"
 
-msgid "Date unavailable"
-msgstr "Data indisponível"
-
-msgid "Completed"
-msgstr "Concluído"
-
+#: src/ui/dashboard/components/recent_activity/mod.rs:224
 msgid "{count} minute ago"
 msgid_plural "{count} minutes ago"
 msgstr[0] "há {count} minuto"
 msgstr[1] "há {count} minutos"
 
+#: src/ui/dashboard/components/recent_activity/mod.rs:225
 msgid "{count} hour ago"
 msgid_plural "{count} hours ago"
 msgstr[0] "há {count} hora"
 msgstr[1] "há {count} horas"
 
+#: src/ui/dashboard/components/recent_activity/mod.rs:226
 msgid "{count} day ago"
 msgid_plural "{count} days ago"
 msgstr[0] "há {count} dia"
 msgstr[1] "há {count} dias"
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
-msgid "Configure folders to prepare synchronization."
-msgstr "Configure as pastas para preparar a sincronização."
-
-#: src/ui/dashboard/presentation/synchronization/mod.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs:64
 msgid "Waiting for observations."
 msgstr "Aguardando observações."
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs:59
+#: src/ui/dashboard/presentation/synchronization/tests.rs:22
 msgid "No pending operations."
 msgstr "Nenhuma operação pendente."
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs:12
 msgid "Synchronization stopped."
 msgstr "Sincronização parada."
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
-msgid "Scanning files…"
-msgstr "Verificando arquivos…"
-
-#: src/ui/dashboard/presentation/synchronization/mod.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs:26
 msgid "Analyzing changes…"
 msgstr "Analisando alterações…"
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs:27
 msgid "Uploading…"
 msgstr "Enviando…"
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs:28
 msgid "Downloading…"
 msgstr "Baixando…"
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs:47
 msgid "Applying changes…"
 msgstr "Aplicando alterações…"
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
-msgid "Waiting for more information about this item."
-msgstr "Aguardando mais informações sobre este item."
-
-#: src/ui/dashboard/presentation/synchronization/mod.rs
-msgid "A conflict needs resolution before this item can continue."
-msgstr "Um conflito precisa ser resolvido antes de continuar com este item."
-
-#: src/ui/dashboard/presentation/synchronization/mod.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs:89
 msgid "Initial association needs confirmation before this item can continue."
 msgstr "A associação inicial precisa ser confirmada antes de continuar com este item."
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "The synchronization information is inconsistent. Refresh observations before continuing."
 msgstr "As informações de sincronização estão inconsistentes. Atualize as observações antes de continuar."
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs:93
 msgid "The item changed before execution. Waiting for a fresh observation."
 msgstr "O item mudou antes da execução. Aguardando uma nova observação."
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
-msgid "An operation needs verification before this item can continue."
-msgstr "Uma operação precisa ser verificada antes de continuar com este item."
-
-#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "Synchronization could not continue. Stop and restart it before trying again."
 msgstr "Não foi possível continuar a sincronização. Pare e reinicie antes de tentar novamente."
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
-msgid "{completed} of {total} operations"
-msgstr "{completed} de {total} operações"
-
-#: src/ui/dashboard/presentation/synchronization/mod.rs
+#: src/core/error_messages.rs:39
 msgid "The synchronization folder configuration is invalid."
 msgstr "A configuração das pastas de sincronização é inválida."
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
+#: src/core/error_messages.rs:42
 msgid "Authorize your account before preparing synchronization."
 msgstr "Autorize sua conta antes de preparar a sincronização."
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
+#: src/core/error_messages.rs:45
 msgid "Synchronization is not supported for this provider."
 msgstr "A sincronização não é compatível com este provedor."
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "Synchronization records could not be accessed. Your files have been kept."
 msgstr "Não foi possível acessar os registros de sincronização. Seus arquivos foram preservados."
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
+#: src/core/error_messages.rs:60
 msgid "Stop synchronization before changing its folders."
 msgstr "Pare a sincronização antes de alterar suas pastas."
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
+#: src/application/activation.rs:27 src/core/error_messages.rs:62
 msgid "Synchronization is unavailable. Prepare the account and try again."
 msgstr "A sincronização está indisponível. Prepare a conta e tente novamente."
 
-#: src/core/error_messages.rs
+#: src/core/error_messages.rs:22
 msgid "Finish or cancel the pending sign-in before disconnecting."
-msgstr "Conclua ou cancele a entrada pendente antes de desconectar."
+msgstr "Conclua ou cancele a autenticação pendente antes de desconectar."
 
-#: src/core/error_messages.rs
+#: src/core/error_messages.rs:57
 msgid "Choose a local folder separate from other active accounts."
 msgstr "Escolha uma pasta local separada das outras contas ativas."
 
-#: src/ui/dashboard/pages/conflicts.rs
+#: src/ui/dashboard/pages/conflicts/resolver.rs:71
+#: src/ui/dashboard/pages/conflicts/mod.rs:25
+#: src/ui/dashboard/pages/conflicts/mod.rs:75
+#: src/ui/dashboard/pages/diagnostic.rs:123
 msgid "Synchronization conflicts"
 msgstr "Conflitos de sincronização"
 
-#: src/ui/dashboard/pages/conflicts.rs
+#: src/ui/dashboard/pages/conflicts/resolver.rs:339
+#: src/ui/dashboard/pages/conflicts/mod.rs:41
+#: src/ui/dashboard/pages/diagnostic.rs:128
 msgid "Loading conflicts…"
 msgstr "Carregando conflitos…"
 
-#: src/ui/dashboard/pages/conflicts.rs
+#: src/ui/dashboard/pages/conflicts/mod.rs:83
 msgid "Conflicts could not be loaded. Check that synchronization is running."
 msgstr "Não foi possível carregar os conflitos. Verifique se a sincronização está em execução."
 
-#: src/ui/dashboard/pages/conflicts.rs
+#: src/ui/dashboard/pages/conflicts/resolver.rs:346
+#: src/ui/dashboard/pages/conflicts/mod.rs:102
 msgid "No unresolved conflicts."
 msgstr "Nenhum conflito pendente."
 
-#: src/ui/dashboard/pages/conflicts.rs
 msgid "Choose which version to use. File contents are preserved before replacement."
 msgstr "Escolha qual versão usar. Os conteúdos dos arquivos são preservados antes da substituição."
 
-#: src/ui/dashboard/pages/conflicts.rs
+#: src/ui/dashboard/pages/conflicts/mod.rs:112
+#: src/ui/dashboard/pages/diagnostic.rs:170
+#: src/ui/dashboard/pages/diagnostic.rs:216
 msgid "Unidentified item"
 msgstr "Item não identificado"
 
-#: src/ui/dashboard/pages/conflicts.rs
+#: src/ui/dashboard/pages/conflicts/mod.rs:155
 msgid "Restore compatible file types and access before choosing a version."
 msgstr "Restabeleça tipos de arquivo compatíveis e o acesso antes de escolher uma versão."
 
-#: src/ui/dashboard/pages/conflicts.rs
+#: src/ui/dashboard/pages/conflicts/mod.rs:159
 msgid "A choice is recorded. Synchronization will recheck both copies."
 msgstr "Uma escolha foi registrada. A sincronização verificará novamente as duas cópias."
 
-#: src/ui/dashboard/pages/conflicts.rs
-msgid "Use Drive version"
-msgstr "Usar versão do Drive"
-
-#: src/ui/dashboard/pages/conflicts.rs
+#: src/ui/dashboard/pages/conflicts/resolver.rs:344
 msgid "Choice recorded. Synchronization will recheck both copies."
 msgstr "Escolha registrada. A sincronização verificará novamente as duas cópias."
 
-#: src/ui/dashboard/pages/conflicts.rs
-msgid "The choice could not be applied. Reopen conflicts to review the current versions."
-msgstr "Não foi possível aplicar a escolha. Reabra os conflitos para revisar as versões atuais."
-
-#: src/ui/dashboard/pages/conflicts.rs
-msgid "Review conflicts"
-msgstr "Revisar conflitos"
-
-#: src/ui/dashboard/pages/conflicts.rs
+#: src/ui/dashboard/pages/conflicts/resolver.rs:348
 msgid "The file changed. Reopen conflicts to review its current versions."
 msgstr "O arquivo mudou. Reabra os conflitos para revisar as versões atuais."
 
-#: src/ui/dashboard/pages/conflicts.rs
-msgid "No unresolved conflict remains in the current scope."
-msgstr "Nenhum conflito pendente permanece na pasta sincronizada atual."
-
-#: src/ui/dashboard/pages/conflicts.rs
+#: src/ui/dashboard/pages/conflicts/mod.rs:162
 msgid "Open preserved copies"
 msgstr "Abrir cópias preservadas"
 
-#: src/ui/dashboard/pages/conflicts.rs
+#: src/ui/dashboard/pages/conflicts/mod.rs:179
 msgid "Preserved copies could not be opened."
 msgstr "Não foi possível abrir as cópias preservadas."
 
-#: src/ui/dashboard/pages/conflicts.rs
+#: src/ui/dashboard/pages/conflicts/mod.rs:122
 msgid "The copies have different content."
 msgstr "As cópias têm conteúdos diferentes."
 
-#: src/ui/dashboard/pages/conflicts.rs
+#: src/ui/dashboard/pages/conflicts/mod.rs:123
 msgid "The copies were renamed differently."
 msgstr "As cópias receberam nomes diferentes."
 
-#: src/ui/dashboard/pages/conflicts.rs
+#: src/ui/dashboard/pages/conflicts/mod.rs:126
 msgid "The copies were moved to different folders."
 msgstr "As cópias foram movidas para pastas diferentes."
 
-#: src/ui/dashboard/pages/conflicts.rs
+#: src/ui/dashboard/pages/conflicts/mod.rs:128
 msgid "The copies have incompatible file types."
 msgstr "As cópias têm tipos de arquivo incompatíveis."
 
-#: src/ui/dashboard/pages/conflicts.rs
+#: src/ui/dashboard/pages/conflicts/mod.rs:131
 msgid "One copy is missing or trashed while the other changed."
 msgstr "Uma cópia está ausente ou na lixeira, enquanto a outra foi alterada."
 
-#: src/ui/dashboard/pages/conflicts.rs
+#: src/ui/dashboard/pages/conflicts/mod.rs:140
 msgid "The copies cannot be associated safely from the available evidence."
 msgstr "As informações disponíveis não permitem associar as cópias com segurança."
 
-msgid "Offline"
-msgstr "Sem conexão"
-
-msgid "In progress"
-msgstr "Em andamento"
-
+#: src/ui/dashboard/pages/conflicts/resolver.rs:341
 msgid "Confirm choice"
 msgstr "Confirmar escolha"
 
-msgid "Decide later"
-msgstr "Decidir depois"
-
+#: src/ui/dashboard/pages/diagnostic.rs:194
 msgid "Computer"
 msgstr "Computador"
 
+#: src/ui/dashboard/pages/diagnostic.rs:195
 msgid "Drive"
 msgstr "Drive"
 
+#: src/ui/dashboard/pages/conflicts/resolver.rs:340
+#: src/ui/dashboard/pages/conflicts/mod.rs:187
+#: src/ui/dashboard/pages/conflicts/mod.rs:260
 msgid "Review versions"
 msgstr "Revisar versões"
 
+#: src/ui/dashboard/pages/conflicts/resolver.rs:342
 msgid "Submitting choice…"
 msgstr "Enviando escolha…"
 
-msgid "File contents are preserved before replacement."
-msgstr "Os conteúdos dos arquivos são preservados antes da substituição."
-
-msgid "Information"
-msgstr "Informação"
-
-msgid "Error"
-msgstr "Erro"
-
+#: src/ui/dashboard/pages/duplicate_names/rename/mod.rs:372
+#: src/ui/dashboard/presentation/synchronization/mod.rs:45
 msgid "Renaming…"
 msgstr "Renomeando…"
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:46
 msgid "Moving…"
 msgstr "Movendo…"
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:44
 msgid "Creating directory…"
 msgstr "Criando pasta…"
 
+#: src/ui/dashboard/pages/conflicts/mod.rs:287
 msgid "Version {version}"
 msgstr "Versão {version}"
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:30
 msgid "Moving to trash…"
 msgstr "Movendo para a lixeira…"
 
+#: src/ui/dashboard/pages/diagnostic.rs:47
 msgid "Move to trash refused"
 msgstr "Envio para a lixeira recusado"
 
-msgid "Move to trash refused for {item}."
-msgstr "Envio de {item} para a lixeira recusado."
-
+#: src/ui/dashboard/pages/diagnostic.rs:49
 msgid "Trash recovery needs verification"
-msgstr "A recuperação da lixeira precisa de verificação"
+msgstr "O resultado do envio para a lixeira precisa de verificação"
 
-msgid "The trash result for {item} requires recovery verification."
-msgstr "É preciso verificar o resultado do envio de {item} para a lixeira durante a recuperação."
-
+#: src/ui/dashboard/presentation/synchronization/mod.rs:39
 msgid "Creating Workspace shortcut…"
 msgstr "Criando atalho do Google Workspace…"
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:41
 msgid "Updating Workspace shortcut…"
 msgstr "Atualizando atalho do Google Workspace…"
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:24
 msgid "Checking what the interrupted operation changed."
 msgstr "Verificando o que a operação interrompida alterou."
 
+#: src/ui/dashboard/pages/diagnostic.rs:48
 msgid "Interrupted operation needs verification"
 msgstr "Operação interrompida precisa de verificação"
 
-msgid "The result of the operation for {item} is still unknown."
-msgstr "O resultado da operação para {item} ainda é desconhecido."
-
+#: src/ui/dashboard/presentation/synchronization/mod.rs:94
+#: src/ui/dashboard/presentation/synchronization/tests.rs:29
 msgid "An operation needs verification before synchronization can continue."
 msgstr "Uma operação precisa de verificação para a sincronização continuar."
 
-msgid "Keep the current copies while DriveSync checks the result."
-msgstr "Mantenha as cópias atuais enquanto o DriveSync verifica o resultado."
-
-#: src/ui/dashboard/pages/diagnostic.rs
+#: src/ui/dashboard/pages/diagnostic.rs:46
 msgid "Item could not be synchronized"
 msgstr "Não foi possível sincronizar o item"
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs:92
 msgid "A synchronization operation failed."
 msgstr "Uma operação de sincronização falhou."
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
-msgid "{item} — {reason}"
-msgstr "{item} — {reason}"
-
-#: src/ui/dashboard/presentation/synchronization/mod.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs:149
 msgid "Symbolic links and special files are skipped."
 msgstr "Links simbólicos e arquivos especiais são ignorados."
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs:150
 msgid "This local file name cannot be used for synchronization."
 msgstr "Este nome de arquivo local não pode ser usado na sincronização."
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs:151
 msgid "This Drive file name cannot be represented on this computer."
 msgstr "O nome deste arquivo do Drive não pode ser usado neste computador."
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs:152
 msgid "Drive shortcuts are skipped."
 msgstr "Atalhos do Drive são ignorados."
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs:153
 msgid "This Google Drive file type cannot be synchronized."
 msgstr "O DriveSync não sincroniza este tipo de arquivo do Google Drive."
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "DriveSync is resolving duplicate names automatically while preserving each file."
 msgstr "O DriveSync está resolvendo nomes duplicados automaticamente e preservando cada arquivo."
 
-#: src/ui/dashboard/pages/diagnostic.rs
+#: src/ui/dashboard/pages/diagnostic.rs:43
 msgid "Duplicate names need attention"
 msgstr "Nomes duplicados precisam de atenção"
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs:155
 msgid "An existing local file occupies the Google Workspace shortcut path."
 msgstr "Um arquivo local já ocupa o caminho do atalho do Google Workspace."
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
 msgid "Drive did not provide the information needed to verify a download. The local file was kept."
 msgstr "O Drive não forneceu os dados necessários para verificar o download. A cópia local foi preservada."
 
-#: src/ui/dashboard/presentation/synchronization/mod.rs
+#: src/ui/dashboard/presentation/synchronization/mod.rs:157
 msgid "DriveSync cannot apply this change. Existing copies were kept."
 msgstr "O DriveSync não conseguiu aplicar esta alteração. As cópias existentes foram preservadas."
 
-msgid "{completed} of {total} confirmed steps for this item"
-msgstr "{completed} de {total} etapas confirmadas deste item"
-
-msgid "Synchronization details"
-msgstr "Detalhes da sincronização"
-
-msgid "Detected problem"
-msgstr "Problema detectado"
-
-msgid "DriveSync could not determine the cause of the synchronization failure."
-msgstr "O DriveSync não conseguiu identificar a causa da falha de sincronização."
-
+#: src/ui/preferences/configuration/account.rs:83
 msgid "Configure folders"
 msgstr "Configurar pastas"
 
 msgid "The folder is accessible, but DriveSync could not verify that it is the original synchronization folder."
 msgstr "A pasta está acessível, mas o DriveSync não conseguiu confirmar que é a pasta original da sincronização."
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:80
 msgid "Waiting for a complete scan of the computer."
 msgstr "Aguardando uma verificação completa no computador."
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:81
 msgid "Waiting for a complete scan on Drive."
 msgstr "Aguardando uma verificação completa no Drive."
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:118
 msgid "Checking the computer and Drive again after the last operation."
 msgstr "Conferindo o resultado da última operação no computador e no Drive."
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:109
 msgid "Computer scan complete. Checking Drive…"
 msgstr "Leitura no computador concluída. Verificando o Drive…"
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:113
 msgid "Drive scan complete. Checking the computer…"
 msgstr "Leitura no Drive concluída. Verificando o computador…"
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:117
 msgid "Scans complete. Checking the result of the last operation…"
 msgstr "Leituras concluídas. Conferindo o resultado da última operação…"
 
 msgid "Waiting for complete scans of the computer and Drive before applying changes."
 msgstr "Aguardando a conclusão das verificações no computador e no Drive para aplicar alterações."
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:86
 msgid "Review the local and Drive versions to resolve the conflict."
 msgstr "Revise as versões do computador e do Drive para resolver o conflito."
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:95
 msgid "DriveSync could not move the item to trash."
 msgstr "O DriveSync não conseguiu mover o item para a lixeira."
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:96
 msgid "DriveSync needs to verify the result of the move to trash."
 msgstr "O DriveSync precisa verificar o resultado da movimentação para a lixeira."
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:21
 msgid "Checking local files and Drive for changes…"
 msgstr "Verificando alterações no computador e no Drive…"
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:62
+#: src/ui/dashboard/presentation/synchronization/tests.rs:19
 msgid "Waiting for the computer and Drive scans to finish."
 msgstr "Aguardando o fim das verificações no computador e no Drive."
 
-msgid "Finalizing synchronization"
-msgstr "Finalizando a sincronização"
-
+#: src/ui/dashboard/presentation/synchronization/mod.rs:18
 msgid "Reading files and folders on Drive…"
 msgstr "Lendo arquivos e pastas no Drive…"
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:77
 msgid "The computer scan did not finish. DriveSync will try again."
 msgstr "A leitura da pasta no computador ficou incompleta. O DriveSync vai tentar novamente."
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:79
 msgid "The Drive scan did not finish. DriveSync will try again."
 msgstr "A leitura da pasta no Drive ficou incompleta. O DriveSync vai tentar novamente."
 
-msgid "DriveSync could not verify that the folders are up to date."
-msgstr "O DriveSync não conseguiu confirmar que as pastas estão atualizadas."
-
+#: src/ui/dashboard/presentation/synchronization/mod.rs:74
 msgid "Waiting for confirmation of the current state before making changes."
 msgstr "Aguardando a confirmação do estado atual antes de fazer alterações."
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:129
 msgid "Waiting to check the copy on the computer."
 msgstr "Aguardando para conferir a cópia no computador."
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:130
+#: src/ui/dashboard/presentation/synchronization/tests.rs:43
 msgid "Waiting to check the copy on Drive."
 msgstr "Aguardando para conferir a cópia no Drive."
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:131
 msgid "Waiting to check the copies on the computer and on Drive."
 msgstr "Aguardando para conferir as cópias no computador e no Drive."
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:132
 msgid "Waiting to verify the item."
 msgstr "Aguardando para conferir o item."
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:138
+#: src/ui/dashboard/presentation/synchronization/tests.rs:42
 msgid "Download confirmed."
-msgstr "Download concluído."
+msgstr "Download confirmado."
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:139
 msgid "Upload confirmed."
 msgstr "Envio confirmado."
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:140
 msgid "Folder created on the computer."
 msgstr "Pasta criada no computador."
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:141
 msgid "Folder created on Drive."
 msgstr "Pasta criada no Drive."
 
+#: src/ui/dashboard/components/recent_activity/mod.rs:142
 msgid "Recent activity is unavailable."
 msgstr "A atividade recente está indisponível."
 
+#: src/ui/dashboard/components/recent_activity/mod.rs:209
 msgid "Moved to trash"
 msgstr "Movido para a lixeira"
 
+#: src/ui/dashboard/components/recent_activity/mod.rs:210
 msgid "Folder created"
 msgstr "Pasta criada"
 
+#: src/ui/dashboard/components/recent_activity/mod.rs:211
 msgid "Shortcut synchronized"
 msgstr "Atalho sincronizado"
 
-#: src/ui/dashboard/sync/public/labels.rs
-msgid "Checking for changes"
-msgstr "Verificando alterações"
-
-#: src/ui/dashboard/sync/public/card.rs
-msgid "Your files are up to date"
-msgstr "Seus arquivos estão atualizados"
-
-#: src/ui/dashboard/sync/public/card.rs
+#: src/ui/dashboard/presentation/operations/mod.rs:166
 msgid "{percent}%"
 msgstr "{percent}%"
 
-msgctxt "Thousands separator"
-msgid ","
-msgstr "."
-
-msgid "Waiting for verification"
-msgstr "Aguardando verificação"
-
-msgid "Waiting for new scans after the last operation."
-msgstr "Aguardando novas leituras após a última operação."
-
-msgid "Reading files and folders"
-msgstr "Lendo arquivos e pastas"
-
+#: src/ui/dashboard/pages/diagnostic.rs:171
 msgid "Pending verification: {name}"
 msgstr "Verificação pendente: {name}"
 
+#: src/ui/dashboard/pages/diagnostic.rs:204
 msgid "Still missing: {evidence}"
 msgstr "Falta conferir: {evidence}"
 
+#: src/ui/dashboard/pages/diagnostic.rs:186
 msgid "Presence"
 msgstr "Presença"
 
+#: src/ui/dashboard/pages/diagnostic.rs:187
 msgid "Item type"
 msgstr "Tipo do item"
 
+#: src/ui/dashboard/pages/conflicts/mod.rs:122
+#: src/ui/dashboard/pages/diagnostic.rs:188
 msgid "Content"
 msgstr "Conteúdo"
 
+#: src/ui/dashboard/pages/diagnostic.rs:190
 msgid "Parent folder"
-msgstr "Pasta de origem"
+msgstr "Pasta superior"
 
+#: src/ui/dashboard/pages/diagnostic.rs:191
 msgid "Trash state"
 msgstr "Estado na lixeira"
 
+#: src/ui/dashboard/pages/diagnostic.rs:196
 msgid "Computer and Drive"
 msgstr "Computador e Drive"
 
+#: src/ui/dashboard/pages/diagnostic.rs:197
 msgid "Unknown source"
 msgstr "Origem desconhecida"
 
-msgid "Synchronization not started"
-msgstr "Sincronização não iniciada"
-
+#: src/ui/dashboard/presentation/operations/labels.rs:5
 msgid "Preparing synchronization"
 msgstr "Preparando sincronização"
 
-msgid "Synchronizing"
-msgstr "Sincronizando"
-
-msgid "Waiting"
-msgstr "Aguardando"
-
+#: src/ui/dashboard/pages/synchronization/mod.rs:63
+#: src/ui/dashboard/pages/synchronization/mod.rs:65
+#: src/ui/dashboard/presentation/health/models.rs:31
 msgid "Attention required"
 msgstr "Atenção necessária"
 
+#: src/ui/dashboard/presentation/health/models.rs:10
 msgid "Synchronized"
 msgstr "Sincronizado"
 
-msgid "Synchronization unverified"
-msgstr "Sincronização não verificada"
-
-msgid "Stopping synchronization"
-msgstr "Encerrando sincronização"
-
-msgid "Please wait"
-msgstr "Aguarde"
-
+#: src/ui/dashboard/presentation/operations/labels.rs:6
 msgid "Checking local changes"
 msgstr "Verificando alterações locais"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:7
 msgid "Checking Drive changes"
 msgstr "Verificando alterações no Drive"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:8
 msgid "Analyzing changes"
 msgstr "Analisando alterações"
 
+#: src/application/activation.rs:42
+#: src/ui/dashboard/components/sync_operations_group/tests.rs:6
+#: src/ui/dashboard/presentation/operations/labels.rs:9
 msgid "Downloading file"
 msgstr "Baixando arquivo"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:10
 msgid "Uploading file"
 msgstr "Enviando arquivo"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:12
 msgid "Moving item"
 msgstr "Movendo item"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:13
 msgid "Renaming item"
 msgstr "Renomeando item"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:14
 msgid "Moving item to trash"
 msgstr "Movendo item para a lixeira"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:15
 msgid "Creating shortcut"
 msgstr "Criando atalho"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:16
 msgid "Updating information"
 msgstr "Atualizando informações"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:18
 msgid "Recovering synchronization"
 msgstr "Recuperando sincronização"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:19
 msgid "Recording conflict"
 msgstr "Registrando conflito"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:20
 msgid "Reading information"
 msgstr "Lendo informações"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:21
 msgid "Synchronization activity"
 msgstr "Atividade de sincronização"
 
-msgid "Preparing"
-msgstr "Preparando"
-
-msgid "Checking previous operation"
-msgstr "Verificando operação anterior"
-
-msgid "Waiting for confirmation"
-msgstr "Aguardando confirmação"
-
-msgid "Waiting for resource"
-msgstr "Aguardando recurso"
-
-msgid "Processing"
-msgstr "Processando"
-
-msgid "Confirmed"
-msgstr "Confirmada"
-
-msgid "Failed"
-msgstr "Falhou"
-
-msgid "Skipped"
-msgstr "Ignorada"
-
-msgid "Interrupted"
-msgstr "Interrompida"
-
-msgid "Unconfirmed"
-msgstr "Não confirmada"
-
-msgid "Awaiting confirmation"
-msgstr "Aguardando confirmação"
-
-msgid "Inconclusive"
-msgstr "Inconclusiva"
-
-msgid "No confirmation available"
-msgstr "Sem confirmação disponível"
-
-msgid "Previous confirmation is out of date"
-msgstr "A confirmação anterior está desatualizada"
-
-msgid "Pending work"
-msgstr "Trabalho pendente"
-
+#: src/ui/dashboard/presentation/health/models.rs:17
 msgid "Verifying synchronization"
 msgstr "Verificando sincronização"
 
-msgid "No known pending changes"
-msgstr "Nenhuma alteração pendente conhecida"
-
-msgid "Unable to confirm synchronization"
-msgstr "Não foi possível confirmar a sincronização"
-
+#: src/ui/dashboard/presentation/operations/labels.rs:26
 msgid "Requests"
 msgstr "Solicitações"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:27
 msgid "Pages"
 msgstr "Páginas"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:28
 msgid "Items"
 msgstr "Itens"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:29
 msgid "Parent folders"
 msgstr "Pastas superiores"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:30
 msgid "Recovery records"
 msgstr "Registros de recuperação"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:31
 msgid "Records"
 msgstr "Registros"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:32
 msgid "Files"
 msgstr "Arquivos"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:33
 msgid "Observations"
 msgstr "Observações"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:34
 msgid "Entries visited"
 msgstr "Entradas visitadas"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:35
 msgid "Entries completed"
 msgstr "Entradas concluídas"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:36
 msgid "Folders"
 msgstr "Pastas"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:37
 msgid "Snapshot items"
 msgstr "Itens na captura"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:38
 msgid "Checksums reused"
-msgstr "Somas reutilizadas"
+msgstr "Somas de verificação reutilizadas"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:39
 msgid "Items compared"
 msgstr "Itens comparados"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:40
 msgid "Pages received"
 msgstr "Páginas recebidas"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:41
 msgid "Pages requested"
 msgstr "Páginas solicitadas"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:42
 msgid "Items collected"
 msgstr "Itens coletados"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:43
 msgid "Pending folders"
 msgstr "Pastas pendentes"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:44
 msgid "Changes"
 msgstr "Alterações"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:45
 msgid "Items checked"
 msgstr "Itens verificados"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:46
 msgid "Queries"
 msgstr "Consultas"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:47
 msgid "Analyses"
 msgstr "Análises"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:48
 msgid "Plan operations"
 msgstr "Operações do plano"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:56
 msgid "Bytes"
 msgstr "Bytes"
 
-msgid "Waiting for access to the folder"
-msgstr "Aguardando acesso à pasta"
-
-msgid "Waiting for local storage"
-msgstr "Aguardando armazenamento local"
-
-msgid "Waiting for authorization"
-msgstr "Aguardando autorização"
-
-msgid "Waiting for Drive"
-msgstr "Aguardando o Drive"
-
-msgid "Waiting for response"
-msgstr "Aguardando resposta"
-
-msgid "Waiting to retry"
-msgstr "Aguardando nova tentativa"
-
-msgid "Waiting for next page"
-msgstr "Aguardando próxima página"
-
-msgid "Waiting in queue"
-msgstr "Aguardando na fila"
-
-msgid "Waiting for next observation"
-msgstr "Aguardando próxima observação"
-
-msgid "Overall synchronization"
-msgstr "Sincronização geral"
-
-msgid "Other activities"
-msgstr "Outras atividades"
-
-msgid "Pending verification"
-msgstr "Verificação pendente"
-
-msgid "Recent outcomes"
-msgstr "Resultados recentes"
-
-msgid "Active accounts"
-msgstr "Contas em atividade"
-
-msgid "Accounts needing attention"
-msgstr "Contas com pendências"
-
-msgid "Conflicts"
-msgstr "Conflitos"
-
+#: src/ui/dashboard/presentation/operations/format.rs:56
 msgid "{done} of {total}"
 msgstr "{done} de {total}"
 
+#: src/ui/dashboard/presentation/operations/mod.rs:136
 msgid "{size}/s"
 msgstr "{size}/s"
 
+#: src/ui/dashboard/components/sync_operations_group/row.rs:142
+#: src/ui/dashboard/components/sync_operations_group/row.rs:192
 msgid "Synchronization progress"
 msgstr "Progresso da sincronização"
 
-msgid "File download"
-msgstr "Download de arquivo"
-
-msgid "File upload"
-msgstr "Upload de arquivo"
-
-msgid "Item move"
-msgstr "Movimentação de item"
-
-msgid "Item rename"
-msgstr "Renomeação de item"
-
-msgid "Move to trash"
-msgstr "Envio para a lixeira"
-
-msgid "Folder creation"
-msgstr "Criação de pasta"
-
-msgid "Shortcut creation"
-msgstr "Criação de atalho"
-
-msgid "Conflict registration"
-msgstr "Registro de conflito"
-
-msgid "Synchronization recovery"
-msgstr "Recuperação da sincronização"
-
+#: src/ui/dashboard/presentation/operations/labels.rs:49
 msgid "Read"
 msgstr "Lidos"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:50
 msgid "Received"
 msgstr "Recebidos"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:51
 msgid "Written"
 msgstr "Gravados"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:52
 msgid "Submitted"
 msgstr "Enviados"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:53
 msgid "Submitted this attempt"
 msgstr "Enviados nesta tentativa"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:54
 msgid "Confirmed bytes"
 msgstr "Bytes confirmados"
 
+#: src/ui/dashboard/presentation/operations/labels.rs:55
 msgid "Hashed"
-msgstr "Verificados por checksum"
+msgstr "Com soma de verificação calculada"
 
+#: src/ui/preferences/configuration/mod.rs:22
 msgid "Connected accounts"
 msgstr "Contas conectadas"
 
+#: src/ui/preferences/configuration/mod.rs:47
 msgid "Manage your accounts and sync folders."
 msgstr "Gerencie suas contas e pastas de sincronização."
 
+#: src/ui/preferences/configuration/mod.rs:87
 msgid "Identification"
 msgstr "Identificação"
 
+#: src/ui/preferences/configuration/mod.rs:100
 msgid "Account settings"
 msgstr "Configurações da conta"
 
+#: src/ui/preferences/configuration/account.rs:79
 msgid "Account management"
 msgstr "Gerenciamento da conta"
 
+#: src/services/configuration/storage.rs:27
+#: src/services/configuration/storage.rs:36
+#: src/services/configuration/storage.rs:41
+#: src/services/configuration/storage.rs:56
+#: src/services/configuration/storage.rs:62
+#: src/services/configuration/storage.rs:63
+#: src/ui/preferences/configuration/folders.rs:21
 msgid "Synchronization"
 msgstr "Sincronização"
 
+#: src/ui/preferences/configuration/mod.rs:125
 msgid "{} connected account"
 msgid_plural "{} connected accounts"
 msgstr[0] "{} conta conectada"
 msgstr[1] "{} contas conectadas"
 
+#: src/ui/preferences/dialog.rs:120 src/ui/preferences/dialog.rs:125
+#: src/ui/preferences/dialog.rs:192
 msgid "Appearance"
 msgstr "Aparência"
 
+#: src/ui/preferences/dialog.rs:148 src/ui/preferences/dialog.rs:193
 msgid "Background"
 msgstr "Execução em segundo plano"
 
+#: src/ui/preferences/dialog.rs:79
 msgid "Search Preferences"
 msgstr "Pesquisar preferências"
 
+#: src/ui/preferences/dialog.rs:94
 msgid "No matching preferences"
 msgstr "Nenhuma preferência encontrada"
 
+#: src/ui/preferences/dialog.rs:130
 msgid "Color Scheme"
 msgstr "Esquema de cores"
 
+#: src/ui/preferences/dialog.rs:131
 msgid "Choose between the system setting, light or dark"
 msgstr "Escolha entre a configuração do sistema, claro ou escuro"
 
+#: src/services/preferences/models.rs:16
 msgid "Follow System"
 msgstr "Seguir o sistema"
 
+#: src/services/preferences/models.rs:17
 msgid "Light"
 msgstr "Claro"
 
+#: src/services/preferences/models.rs:18
 msgid "Dark"
 msgstr "Escuro"
 
 msgid "DriveSync can continue running after the window is closed when background execution is allowed."
 msgstr "O DriveSync pode continuar em execução após fechar a janela quando a execução em segundo plano é permitida."
 
+#: src/ui/preferences/dialog.rs:152
 msgid "Continue in Background When Closed"
 msgstr "Continuar em segundo plano ao fechar"
 
 msgid "Keep DriveSync running after the window is closed; otherwise closing quits"
 msgstr "Manter o DriveSync em execução após fechar a janela; caso contrário, fechar encerra o aplicativo"
 
+#: src/ui/preferences/dialog.rs:161
 msgid "Notify When Running in Background"
 msgstr "Notificar ao executar em segundo plano"
 
+#: src/ui/preferences/dialog.rs:162
 msgid "Show a notification when the window is closed"
 msgstr "Mostrar uma notificação ao fechar a janela"
 
+#: src/ui/preferences/dialog.rs:267
 msgid "Preferences could not be saved"
 msgstr "Não foi possível salvar as preferências"
 
-msgid "Checking remote files"
-msgstr "Verificando arquivos remotos"
-
-msgid "Initializing account resources"
-msgstr "Inicializando os recursos da conta"
-
-msgid "Looking for changes in local storage"
-msgstr "Buscando alterações no armazenamento local"
-
-msgid "Looking for changes in remote storage"
-msgstr "Buscando alterações no armazenamento remoto"
-
-msgid "Comparing local and remote files"
-msgstr "Comparando arquivos locais e remotos"
-
-msgid "Checking previous operations"
-msgstr "Verificando operações anteriores"
-
-msgid "Checking file consistency"
-msgstr "Conferindo a consistência dos arquivos"
-
-msgid "Updating synchronization records"
-msgstr "Atualizando registros da sincronização"
-
-msgid "Reading synchronization records"
-msgstr "Consultando registros da sincronização"
-
-msgid "Downloading file content"
-msgstr "Baixando o conteúdo do arquivo"
-
-msgid "Uploading file content"
-msgstr "Enviando o conteúdo do arquivo"
-
-msgid "Creating a folder"
-msgstr "Criando uma pasta"
-
-msgid "Moving a file or folder"
-msgstr "Movendo um arquivo ou pasta"
-
-msgid "Renaming a file or folder"
-msgstr "Renomeando um arquivo ou pasta"
-
-msgid "Moving a file or folder to trash"
-msgstr "Movendo um arquivo ou pasta para a lixeira"
-
-msgid "Creating an item shortcut"
-msgstr "Criando um atalho para o item"
-
-msgid "Recording a synchronization conflict"
-msgstr "Registrando um conflito de sincronização"
-
-msgid "Processing file changes"
-msgstr "Processando alterações nos arquivos"
-
-msgid "Waiting for initialization"
-msgstr "Aguardando inicialização"
-
-msgid "Looking for file changes"
-msgstr "Buscando alterações nos arquivos"
-
-msgid "Waiting for new changes"
-msgstr "Aguardando novas alterações"
-
-msgid "There are pending synchronization issues"
-msgstr "Existem pendências de sincronização"
-
-msgid "Waiting for synchronization confirmation"
-msgstr "Aguardando confirmação da sincronização"
-
-msgid "Finishing account activities"
-msgstr "Finalizando as atividades da conta"
-
-msgid "Synchronization is not running"
-msgstr "A sincronização não está em execução"
-
-msgid "Running checks and analyses"
-msgstr "Realizando verificações e análises"
-
+#: src/ui/dashboard/components/sync_activities_group/mod.rs:17
 msgid "{count} item found"
 msgid_plural "{count} items found"
 msgstr[0] "{count} item encontrado"
 msgstr[1] "{count} itens encontrados"
 
-msgid "{count} item analyzed"
-msgid_plural "{count} items analyzed"
-msgstr[0] "{count} item analisado"
-msgstr[1] "{count} itens analisados"
-
-msgid "{count} record processed"
-msgid_plural "{count} records processed"
-msgstr[0] "{count} registro processado"
-msgstr[1] "{count} registros processados"
-
+#: src/ui/dashboard/components/sync_activities_group/mod.rs:16
 msgid "{count} item checked"
 msgid_plural "{count} items checked"
 msgstr[0] "{count} item verificado"
 msgstr[1] "{count} itens verificados"
 
+#: src/ui/dashboard/components/sync_activities_group/mod.rs:92
+#: src/ui/dashboard/components/sync_operations_group/row.rs:47
 msgid "Activity in progress"
 msgstr "Atividade em andamento"
 
+#: src/ui/dashboard/components/sync_activities_group/mod.rs:130
 msgid "Synchronization activities"
 msgstr "Atividades de sincronização"
 
+#: src/ui/dashboard/components/sync_operations_group/mod.rs:56
 msgid "Synchronization operations"
 msgstr "Operações de sincronização"
 
+#: src/ui/dashboard/components/sync_operations_group/mod.rs:22
+#: src/ui/dashboard/components/sync_operations_group/mod.rs:66
+#: src/ui/dashboard/components/sync_operations_group/tests.rs:56
 msgid "No operations at the moment."
 msgstr "Nenhuma operação no momento."
 
+#: src/ui/dashboard/components/sync_operations_group/row.rs:190
 msgid "Transfer progress"
 msgstr "Progresso da transferência"
 
+#: src/ui/dashboard/components/sync_operations_group/row.rs:270
+#: src/ui/dashboard/presentation/operations/mod.rs:63
 msgid "Verifying integrity"
 msgstr "Verificando integridade"
 
+#: src/ui/dashboard/presentation/operations/mod.rs:62
 msgid "Hashing file"
-msgstr "Calculando resumo do arquivo"
+msgstr "Calculando soma de verificação do arquivo"
 
+#: src/ui/dashboard/presentation/operations/mod.rs:64
 msgid "Applying change"
 msgstr "Aplicando alteração"
 
+#: src/ui/dashboard/presentation/operations/mod.rs:65
 msgid "Publishing"
 msgstr "Publicando"
 
+#: src/ui/dashboard/presentation/operations/mod.rs:66
 msgid "Saving information"
 msgstr "Salvando informações"
 
+#: src/ui/dashboard/presentation/operations/mod.rs:67
 msgid "Confirming change"
 msgstr "Confirmando alteração"
 
+#: src/ui/dashboard/components/sync_activities_group/mod.rs:133
 msgid "Local files"
 msgstr "Arquivos locais"
 
+#: src/ui/dashboard/components/sync_activities_group/mod.rs:134
 msgid "Remote files"
 msgstr "Arquivos remotos"
 
+#: src/ui/dashboard/components/sync_activities_group/mod.rs:135
 msgid "Change analysis"
 msgstr "Análise de alterações"
 
+#: src/ui/dashboard/components/sync_activities_group/mod.rs:10
+#: src/ui/dashboard/components/sync_activities_group/mod.rs:23
 msgid "Information unavailable"
 msgstr "Informação indisponível"
 
+#: src/ui/dashboard/components/sync_activities_group/mod.rs:84
 msgid "Waiting for activity information"
 msgstr "Aguardando informações da atividade"
 
+#: src/ui/dashboard/components/sync_activities_group/mod.rs:89
 msgid "Activity completed"
 msgstr "Atividade concluída"
 
+#: src/ui/dashboard/components/sync_activities_group/mod.rs:95
 msgid "Activity interrupted or blocked"
-msgstr "Atividade interrompida ou impedida"
+msgstr "Atividade interrompida ou bloqueada"
 
+#: src/ui/dashboard/components/sync_activities_group/mod.rs:27
 msgid "Partial: {count}"
 msgstr "Parcial: {count}"
 
+#: src/ui/dashboard/components/sync_activities_group/mod.rs:14
 msgid "{count} item visited"
 msgid_plural "{count} items visited"
 msgstr[0] "{count} item visitado"
 msgstr[1] "{count} itens visitados"
 
+#: src/ui/dashboard/components/sync_activities_group/mod.rs:15
 msgid "{count} item processed"
 msgid_plural "{count} items processed"
 msgstr[0] "{count} item processado"
 msgstr[1] "{count} itens processados"
 
-msgid "Waiting for activity"
-msgstr "Aguardando atividade"
-
-msgid "Waiting for remote storage"
-msgstr "Aguardando armazenamento remoto"
-
-msgid "Last observed activity"
-msgstr "Última atividade observada"
-
-msgid "{count} page read"
-msgid_plural "{count} pages read"
-msgstr[0] "{count} página lida"
-msgstr[1] "{count} páginas lidas"
-
+#: src/ui/dashboard/components/sync_activities_group/mod.rs:19
 msgid "{count} analysis performed"
 msgid_plural "{count} analyses performed"
 msgstr[0] "{count} análise realizada"
 msgstr[1] "{count} análises realizadas"
 
-msgid "{count} item observed"
-msgid_plural "{count} items observed"
-msgstr[0] "{count} item observado"
-msgstr[1] "{count} itens observados"
-
-msgid "Checking remote changes"
-msgstr "Verificando alterações remotas"
-
-msgid "Synchronization pending items"
-msgstr "Pendências de sincronização"
-
+#: src/ui/dashboard/pages/diagnostic.rs:146 src/ui/dashboard/pages/home.rs:169
+#: src/ui/dashboard/pages/home.rs:181
+#: src/ui/dashboard/pages/synchronization/tests.rs:223
 msgid "Synchronization problems"
 msgstr "Problemas de sincronização"
 
+#: src/ui/dashboard/pages/diagnostic.rs:112
 msgid "Problem details are unavailable. Reopen this page to try again."
 msgstr "Os detalhes do problema estão indisponíveis. Reabra esta página para tentar novamente."
 
+#: src/ui/dashboard/pages/conflicts/mod.rs:93
 msgid "No synchronization pending items"
 msgstr "Nenhuma pendência de sincronização"
 
 msgid "There are no published problems or unresolved conflicts for this account."
 msgstr "Não há problemas informados ou conflitos não resolvidos nesta conta."
 
+#: src/ui/dashboard/pages/duplicate_names/rename/mod.rs:45
+#: src/ui/dashboard/pages/duplicate_names/rename/mod.rs:153
 msgid "Files with duplicate names"
 msgstr "Arquivos com nomes duplicados"
 
@@ -2382,255 +1528,257 @@ msgstr "Selecione qual arquivo deseja renomear. Os demais manterão seus nomes."
 msgid "Only currently identified files are shown. The full file list is not available yet."
 msgstr "São exibidos apenas os arquivos identificados até o momento. A lista completa ainda não está disponível."
 
+#: src/ui/dashboard/pages/duplicate_names/rename/mod.rs:69
 msgid "Select file"
 msgstr "Selecionar arquivo"
 
+#: src/ui/dashboard/pages/duplicate_names/rename/mod.rs:103
 msgid "Automatic"
 msgstr "Automática"
 
+#: src/ui/dashboard/pages/duplicate_names/rename/mod.rs:103
 msgid "Custom"
 msgstr "Personalizada"
 
+#: src/ui/dashboard/pages/duplicate_names/rename/mod.rs:112
 msgid "New name"
 msgstr "Novo nome"
 
+#: src/ui/dashboard/pages/duplicate_names/rename/mod.rs:118
 msgid "Result"
 msgstr "Resultado"
 
+#: src/ui/dashboard/pages/duplicate_names/rename/mod.rs:129
 msgid "Rename"
 msgstr "Renomear"
 
+#: src/ui/dashboard/pages/duplicate_names/rename/mod.rs:110
 msgid "An available numbered name, such as file (1).txt, will be suggested."
 msgstr "Será sugerido um nome numerado disponível, como arquivo (1).txt."
 
+#: src/ui/dashboard/pages/duplicate_names/rename/mod.rs:237
 msgid "Renaming is not available yet."
 msgstr "A renomeação ainda não está disponível."
 
+#: src/ui/dashboard/pages/duplicate_names/rename/mod.rs:299
 msgid "Name preview and renaming are not available yet."
 msgstr "A prévia dos nomes e a renomeação ainda não estão disponíveis."
 
+#: src/ui/dashboard/pages/duplicate_names/rename/mod.rs:303
 msgid "Preparing preview…"
 msgstr "Preparando prévia…"
 
+#: src/ui/dashboard/pages/duplicate_names/rename/mod.rs:346
 msgid "Awaiting name preview"
 msgstr "Aguardando prévia do nome"
 
+#: src/ui/dashboard/pages/duplicate_names/rename/mod.rs:348
 msgid "Will be renamed"
 msgstr "Será renomeado"
 
+#: src/ui/dashboard/pages/duplicate_names/rename/mod.rs:350
 msgid "Unchanged"
 msgstr "Mantido"
 
+#: src/ui/dashboard/pages/duplicate_names/rename/mod.rs:391
 msgid "Modification date unavailable"
 msgstr "Data de modificação indisponível"
 
-msgid "Duplicate names"
-msgstr "Nomes duplicados"
-
-msgid "Multiple files use the same name · {count} identified files"
-msgstr "Vários arquivos usam o mesmo nome · {count} arquivos identificados"
-
-msgid "Multiple files use the same name"
-msgstr "Vários arquivos usam o mesmo nome"
-
-msgid "Resolve"
-msgstr "Resolver"
-
+#: src/ui/dashboard/pages/duplicate_names/rename/mod.rs:97
 msgid "Rename mode"
 msgstr "Renomeação"
 
-msgid "Synchronization status is unavailable"
-msgstr "Não é possível confirmar o estado da sincronização"
-
-msgid "Synchronization status unavailable"
-msgstr "Estado da sincronização indisponível"
-
+#: src/ui/dashboard/components/sync_operations_group/tests.rs:13
+#: src/ui/dashboard/presentation/operations/mod.rs:69
+#: src/ui/dashboard/presentation/operations/mod.rs:181
 msgid "Collecting information"
 msgstr "Coletando informações"
 
-msgid "Wait a little longer"
-msgstr "Aguarde mais um pouco"
-
-msgid "Watching for new changes"
-msgstr "Monitorando novas alterações"
-
-msgid "Review synchronization problems"
-msgstr "Verifique os problemas de sincronização"
-
-msgid "Waiting to resume"
-msgstr "Aguardando retomada"
-
-msgid "Waiting for synchronization information"
-msgstr "Aguardando informações da sincronização"
-
-msgid "Analyzing local and remote files"
-msgstr "Analisando arquivos locais e remotos"
-
+#: src/ui/preferences/dialog.rs:171
 msgid "Desktop Integration"
 msgstr "Integração com o desktop"
 
 msgid "DriveSync publishes read-only synchronization status on the session bus. Details already received by other applications cannot be revoked."
 msgstr "O DriveSync publica o estado da sincronização somente para leitura no barramento da sessão. Os detalhes já recebidos por outros aplicativos não podem ser revogados."
 
+#: src/ui/preferences/dialog.rs:175
 msgid "Share Synchronization Details"
 msgstr "Compartilhar detalhes da sincronização"
 
-msgid "Allow desktop extensions to see file names and account labels"
-msgstr "Permitir que extensões do desktop vejam nomes de arquivos e identificações das contas"
-
+#: src/ui/setup/controller/connection.rs:87
 msgid "Finishing sign-in before closing…"
-msgstr "Concluindo a conexão antes de fechar…"
+msgstr "Concluindo a autenticação antes de fechar…"
 
+#: src/ui/setup/controller/connection.rs:301
 msgid "Account connected. Continue to choose folders."
 msgstr "Conta conectada. Continue para escolher as pastas."
 
+#: src/ui/setup/controller/folders.rs:239
 msgid "This account is already configured. Change its folders in Preferences."
 msgstr "Esta conta já está configurada. Altere suas pastas nas Preferências."
 
+#: src/ui/setup/pages/folders.rs:25
 msgid "Choose folders"
 msgstr "Escolher pastas"
 
 msgid "Folder choices are saved when you finish setup. Closing this window keeps your connected account."
 msgstr "As pastas escolhidas são salvas ao concluir a configuração. Fechar esta janela mantém sua conta conectada."
 
-msgid "Your account and folder choices will be saved. You can change them later in Preferences."
-msgstr "Sua conta e as pastas escolhidas serão salvas. Você poderá alterá-las depois nas Preferências."
-
+#: src/ui/dashboard/presentation/health/models.rs:18
 msgid "Waiting for synchronization verification."
 msgstr "Aguardando a verificação da sincronização."
 
+#: src/ui/components/synchronization_options.rs:31
+#: src/ui/setup/pages/review.rs:91
 msgid "On-demand files"
 msgstr "Arquivos sob demanda"
 
+#: src/ui/components/synchronization_options.rs:32
 msgid "Download remote files only when they are opened."
 msgstr "Baixar arquivos remotos somente quando forem abertos."
-
 
 msgid "DriveSync is downloading the file. It will open when the download finishes."
 msgstr "O DriveSync está baixando o arquivo. Ele será aberto ao concluir o download."
 
+#: src/application/activation.rs:55
 msgid "The file could not be opened"
 msgstr "Não foi possível abrir o arquivo"
 
+#: src/ui/dashboard/pages/diagnostic.rs:218
 msgid "Recent synchronization failure: {name}"
 msgstr "Erro recente de sincronização: {name}"
 
+#: src/ui/components/synchronization_options.rs:19
+#: src/ui/setup/pages/review.rs:83
 msgid "Bidirectional"
 msgstr "Bidirecional"
 
+#: src/ui/components/synchronization_options.rs:20
+#: src/ui/setup/pages/review.rs:84
 msgid "Download only"
 msgstr "Apenas download"
 
+#: src/ui/components/synchronization_options.rs:21
+#: src/ui/setup/pages/review.rs:85
 msgid "Upload only"
 msgstr "Apenas upload"
 
+#: src/ui/components/synchronization_options.rs:25
 msgid "Synchronization direction"
 msgstr "Direção da sincronização"
 
+#: src/ui/components/synchronization_options.rs:37
+#: src/ui/setup/pages/review.rs:93
 msgid "Propagate deletions"
 msgstr "Propagar exclusões"
 
+#: src/ui/components/synchronization_options.rs:39
 msgid "Apply deletions to the other side, following the selected direction."
 msgstr "Aplicar exclusões no outro lado, seguindo a direção escolhida."
 
+#: src/application/deletions.rs:45
+#: src/ui/components/synchronization_options.rs:46
+#: src/ui/setup/pages/review.rs:95
 msgid "Confirm deletions"
 msgstr "Confirmar exclusões"
 
+#: src/ui/components/synchronization_options.rs:48
 msgid "Ask Yes or No before moving files to the trash on the other side."
 msgstr "Perguntar Sim ou Não antes de mover arquivos para a lixeira no outro lado."
 
+#: src/ui/components/synchronization_options.rs:54
 msgid "Always use the trash"
 msgstr "Usar sempre a lixeira"
 
 msgid "Files are never permanently deleted. If recoverable trash is unavailable, the operation is blocked."
 msgstr "Os arquivos nunca são excluídos permanentemente. Se não houver uma lixeira recuperável disponível, a operação será bloqueada."
 
+#: src/ui/dashboard/navigation/account_menu.rs:18
+#: src/ui/setup/pages/preferences.rs:16
 msgid "Account preferences"
 msgstr "Preferências da conta"
 
 msgid "Choose how this account synchronizes. You can change these options later in Preferences."
 msgstr "Escolha como esta conta será sincronizada. Você poderá alterar estas opções depois em Preferências."
 
+#: src/ui/setup/models.rs:27
 msgid "1 of 5 · Choose provider"
 msgstr "1 de 5 · Escolher provedor"
 
+#: src/ui/setup/models.rs:28
 msgid "2 of 5 · Connect account"
 msgstr "2 de 5 · Conectar conta"
 
+#: src/ui/setup/models.rs:29
 msgid "3 of 5 · Choose folders"
 msgstr "3 de 5 · Escolher pastas"
 
+#: src/ui/setup/models.rs:30
 msgid "4 of 5 · Account preferences"
 msgstr "4 de 5 · Preferências da conta"
 
+#: src/ui/setup/models.rs:31
 msgid "5 of 5 · Review configuration"
 msgstr "5 de 5 · Revisar configuração"
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:87
 msgid "A deletion is waiting for your Yes or No confirmation."
 msgstr "Uma exclusão aguarda sua confirmação de Sim ou Não."
 
+#: src/ui/dashboard/presentation/synchronization/mod.rs:88
 msgid "The destination file was kept because you declined this deletion."
 msgstr "O arquivo no destino foi mantido porque você recusou esta exclusão."
 
 msgid "Files are waiting for your confirmation. No deletion will be propagated without your answer."
 msgstr "Há arquivos aguardando sua confirmação. Nenhuma exclusão será propagada sem sua resposta."
 
-msgid "Move these files to the computer’s trash?"
-msgstr "Mover estes arquivos para a lixeira do computador?"
-
-msgid "Move these files to the Google Drive trash?"
-msgstr "Mover estes arquivos para a lixeira do Google Drive?"
-
-msgid "Choose Yes to propagate these deletions. Choose No to keep the destination files."
-msgstr "Escolha Sim para propagar estas exclusões. Escolha Não para manter os arquivos no destino."
-
+#: src/application/deletions.rs:86
 msgid "The deletion list changed"
 msgstr "A lista de exclusões mudou"
 
+#: src/application/deletions.rs:88
 msgid "No new permission was granted. Review the current files again."
 msgstr "Nenhuma nova permissão foi concedida. Revise os arquivos atuais novamente."
 
+#: src/ui/setup/pages/review.rs:87
 msgid "On"
 msgstr "Ativado"
 
+#: src/ui/setup/pages/review.rs:87
 msgid "Off"
 msgstr "Desativado"
 
+#: src/application/deletions.rs:53
 msgid "Review"
 msgstr "Revisar"
 
-msgid "Yes"
-msgstr "Sim"
-
-msgid "No"
-msgstr "Não"
-
-msgid "{} file"
-msgid_plural "{} files"
-msgstr[0] "{} arquivo"
-msgstr[1] "{} arquivos"
-
+#: src/application/deletions.rs:116 src/application/deletions.rs:229
 msgid "Move File to Trash?"
 msgid_plural "Move {} Files to Trash?"
 msgstr[0] "Mover arquivo para a lixeira?"
 msgstr[1] "Mover {} arquivos para a lixeira?"
 
+#: src/application/deletions.rs:179
 msgid "Keep File"
 msgid_plural "Keep Files"
 msgstr[0] "Manter arquivo"
 msgstr[1] "Manter arquivos"
 
+#: src/application/deletions.rs:180 src/application/deletions.rs:205
 msgid "Move to Trash"
 msgstr "Mover para a lixeira"
 
+#: src/application/deletions.rs:143
 msgid "Local Trash"
 msgstr "Lixeira local"
 
+#: src/application/deletions.rs:120
 msgid "A locally removed file will also be moved to the Google Drive trash."
 msgid_plural "These locally removed files will also be moved to the Google Drive trash."
 msgstr[0] "O arquivo removido localmente também será movido para a lixeira do Google Drive."
 msgstr[1] "Os arquivos removidos localmente também serão movidos para a lixeira do Google Drive."
 
+#: src/application/deletions.rs:125
 msgid "A file removed from Google Drive will also be moved to the local trash."
 msgid_plural "These files removed from Google Drive will also be moved to the local trash."
 msgstr[0] "O arquivo removido do Google Drive também será movido para a lixeira local."
@@ -2639,20 +1787,25 @@ msgstr[1] "Os arquivos removidos do Google Drive também serão movidos para a l
 msgid "Keeping these items restores the deleted copies and preserves both sides."
 msgstr "Manter estes itens restaura as cópias excluídas e preserva os dois lados."
 
+#: src/ui/components/connection/dialog.rs:234
+#: src/ui/setup/pages/connection.rs:69
 msgid "Create personal credentials"
 msgstr "Criar credenciais pessoais"
 
+#: src/ui/components/connection/dialog.rs:235
+#: src/ui/setup/pages/connection.rs:71
 msgid "Import credentials"
 msgstr "Importar credenciais"
 
+#: src/ui/components/connection/dialog.rs:34
+#: src/ui/setup/controller/connection.rs:144
 msgid "Import personal Google credentials"
 msgstr "Importar credenciais pessoais do Google"
 
+#: src/ui/components/connection/dialog.rs:38
+#: src/ui/setup/controller/connection.rs:148
 msgid "JSON credentials"
 msgstr "Credenciais JSON"
-
-msgid "Create credentials using the same Google account you want to sync. Each account needs its own personal credentials.\nAlready have credentials? Import your Desktop JSON."
-msgstr "Crie as credenciais usando a mesma conta Google que deseja sincronizar. Cada conta precisa de suas próprias credenciais pessoais.\nJá possui credenciais? Importe seu JSON de aplicativo para computador."
 
 msgid "You will be redirected to Google to authorize access.\nDriveSync does not have access to your Google password. Credentials and tokens are stored on your device."
 msgstr "Você será redirecionado ao Google para autorizar o acesso.\nO DriveSync não tem acesso à sua senha Google. As credenciais e os tokens são armazenados no seu dispositivo."
@@ -2675,9 +1828,11 @@ msgstr "Não foi possível abrir o navegador. Acesse console.cloud.google.com/au
 msgid "Create credentials with the Google account you want to sync. Download the Desktop JSON before closing Google's dialog, then import it here. If the page is unavailable, open Google Auth Platform, create a Personal project and Desktop client, and enable Google Drive API."
 msgstr "Crie as credenciais com a conta Google que deseja sincronizar. Baixe o JSON para computador antes de fechar o diálogo do Google e importe-o aqui. Se a página estiver indisponível, abra a Google Auth Platform, crie um projeto pessoal e um cliente para computador e ative a API do Google Drive."
 
+#: src/ui/setup/controller/connection.rs:174
 msgid "Select a local Desktop OAuth JSON file."
 msgstr "Selecione um arquivo JSON OAuth local de aplicativo para computador."
 
+#: src/ui/setup/controller/connection.rs:182
 msgid "The credentials file could not be opened. Try again."
 msgstr "Não foi possível abrir o arquivo de credenciais. Tente novamente."
 
@@ -2685,19 +1840,26 @@ msgid "Download your personal Desktop OAuth JSON, then import it here to authori
 msgstr "Baixe seu JSON OAuth pessoal de aplicativo para computador e importe-o aqui para autorizar a mesma conta Google."
 
 msgid "Allow session-bus applications to see file names, account labels and synchronization folder paths"
-msgstr "Permitir que aplicativos do barramento da sessão vejam nomes de arquivos, rótulos de contas e caminhos das pastas de sincronização"
+msgstr "Permitir que aplicativos do barramento da sessão vejam nomes de arquivos, identificações de contas e caminhos das pastas de sincronização"
 
+#: src/application/navigation/mod.rs:71
 msgid "Checking account configuration…"
 msgstr "Verificando a configuração da conta…"
 
 msgid "Connect your cloud storage accounts and choose folders to access from DriveSync."
 msgstr "Conecte suas contas de armazenamento na nuvem e escolha as pastas para acessar pelo DriveSync."
+
+#: src/application/deletions.rs:142
+#: src/ui/components/remote_folder_picker/tests.rs:91
+#: src/ui/dashboard/pages/conflicts/resolver.rs:104
 msgid "Google Drive"
 msgstr "Google Drive"
 
+#: src/ui/setup/dialog.rs:111
 msgid "Continue"
 msgstr "Continuar"
 
+#: src/application/deletions.rs:179 src/application/deletions.rs:234
 msgid "Keep Files"
 msgstr "Manter arquivos"
 
@@ -2707,9 +1869,7 @@ msgstr "Importe credenciais pessoais do Google e autorize esta conta novamente. 
 msgid "Google Drive API is disabled in the project used by these credentials. Open Google Cloud Console, select that project, enable Google Drive API, wait a few minutes and try again. You do not need to recreate your credentials."
 msgstr "A API do Google Drive está desativada no projeto destas credenciais. Abra o Google Cloud Console, selecione esse projeto, ative a API do Google Drive, aguarde alguns minutos e tente novamente. Não é necessário recriar suas credenciais."
 
-msgid "Create credentials using the same Google account you want to sync. Each account needs its own personal credentials.\nAlready have credentials? Import your Desktop JSON. Confirm Google Drive API is enabled in the same project."
-msgstr "Crie as credenciais usando a mesma conta Google que deseja sincronizar. Cada conta precisa de suas próprias credenciais pessoais.\nJá possui credenciais? Importe seu JSON de aplicativo para computador. Confirme que a API do Google Drive está ativada no mesmo projeto."
-
+#: src/ui/components/google_setup_guide.rs:49
 msgid "Before connecting your account"
 msgstr "Antes de conectar sua conta"
 
@@ -2725,12 +1885,15 @@ msgstr "3. Importe o JSON aqui. A autorização do Google será aberta automatic
 msgid "4. Return to DriveSync and choose your remote and local folders. If you already have personal credentials, reuse your JSON; you do not need another project."
 msgstr "4. Volte ao DriveSync e escolha suas pastas remota e local. Se já possui credenciais pessoais, reutilize seu JSON; não é necessário criar outro projeto."
 
+#: src/ui/components/google_setup_guide.rs:69
 msgid "Open personal credential setup"
 msgstr "Abrir criação de credenciais pessoais"
 
+#: src/ui/components/google_setup_guide.rs:73
 msgid "Open Google Drive API"
 msgstr "Abrir API do Google Drive"
 
+#: src/ui/components/google_setup_guide.rs:78
 msgid "I have read the steps"
 msgstr "Li o passo a passo"
 
@@ -2740,27 +1903,35 @@ msgstr "A API do Google Drive está desativada. A página de ativação foi aber
 msgid "Could not open the activation page. Open this link in your browser, enable Google Drive API, then choose the remote folder again:"
 msgstr "Não foi possível abrir a página de ativação. Abra este link no navegador, ative a API do Google Drive e escolha a pasta remota novamente:"
 
+#: src/ui/dashboard/pages/conflicts/resolver.rs:111
 msgid "How would you like to resolve this conflict?"
 msgstr "Como deseja resolver este conflito?"
 
 msgid "Synchronizing both versions as separate files is not available yet. Recovery copies are preserved with either choice below."
 msgstr "A sincronização das duas versões como arquivos separados ainda não está disponível. As duas opções abaixo preservam cópias de recuperação."
 
+#: src/ui/dashboard/pages/conflicts/resolver.rs:116
 msgid "Keep the version on this computer"
 msgstr "Manter a versão deste computador"
 
+#: src/ui/dashboard/pages/conflicts/resolver.rs:117
 msgid "Replace the Google Drive version after preserving recovery copies."
 msgstr "Substitui a versão do Google Drive após preservar cópias de recuperação."
 
+#: src/ui/dashboard/pages/conflicts/resolver.rs:121
 msgid "Keep the Google Drive version"
 msgstr "Manter a versão do Google Drive"
 
+#: src/ui/dashboard/pages/conflicts/resolver.rs:122
 msgid "Replace the version on this computer after preserving recovery copies."
 msgstr "Substitui a versão deste computador após preservar cópias de recuperação."
 
+#: src/ui/dashboard/pages/conflicts/resolver.rs:131
 msgid "Expected result"
 msgstr "Resultado esperado"
 
+#: src/ui/dashboard/pages/conflicts/resolver.rs:132
+#: src/ui/dashboard/pages/conflicts/resolver.rs:303
 msgid "Select a version to see the expected result."
 msgstr "Selecione uma versão para ver o resultado esperado."
 
@@ -2773,17 +1944,21 @@ msgstr "A versão deste computador será sincronizada com o Google Drive. O cont
 msgid "The Google Drive version will be synchronized to this computer. Original contents will be preserved in recovery copies before replacement."
 msgstr "A versão do Google Drive será sincronizada com este computador. O conteúdo original será preservado em cópias de recuperação antes da substituição."
 
+#: src/ui/dashboard/pages/conflicts/resolver.rs:225
 msgid "Replace the other version?"
 msgstr "Substituir a outra versão?"
 
 msgid "The selected version will replace the other copy during synchronization. Original contents will be preserved in recovery copies."
 msgstr "A versão selecionada substituirá a outra cópia durante a sincronização. O conteúdo original será preservado em cópias de recuperação."
 
+#: src/ui/dashboard/pages/conflicts/resolver.rs:227
 msgid "Replace"
 msgstr "Substituir"
 
+#: src/ui/dashboard/pages/conflicts/mod.rs:297
 msgid "Last modified"
 msgstr "Última modificação"
 
+#: src/ui/dashboard/pages/conflicts/mod.rs:283
 msgid "Size"
 msgstr "Tamanho"
