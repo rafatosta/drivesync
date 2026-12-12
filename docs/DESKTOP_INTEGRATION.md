@@ -1,4 +1,15 @@
-# Desktop integration
+# Public D-Bus API and desktop integration
+
+This is the API reference for **third-party applications and extensions** communicating
+with DriveSync over D-Bus. No access to DriveSync's database, account storage or
+internal Rust crates is required. Desktop1 provides read-only synchronization
+snapshots; Files1 provides shared roots, file states and account navigation actions.
+This API does not expose general synchronization controls or provider credentials.
+
+Start with [Bus contract](#bus-contract), then [Snapshot model](#snapshot-model)
+for status consumers or [Files1](#files1-managed-synchronization-roots) for file-manager
+consumers. [Privacy](#privacy), [Publication and lifecycle](#publication-and-lifecycle)
+and [Inspecting the interface](#inspecting-the-interface) apply to external clients.
 
 DriveSync publishes a read-only, versioned view of its synchronization state on the
 user session bus. The API lets desktop components such as a GNOME Shell extension show
