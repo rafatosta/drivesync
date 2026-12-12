@@ -13,8 +13,19 @@
     <p xml:lang="pt_BR">Ele não sincroniza, transfere ou exclui arquivos.</p>
   </description>
   <launchable type="desktop-id">com.rtosta.DriveSync.desktop</launchable>
-  <url type="homepage">https://github.com/rafatosta/drivesync</url>
-  <url type="bugtracker">https://github.com/rafatosta/drivesync/issues</url>
+  <url type="homepage">https://github.com/drivesync-org/drivesync</url>
+  <url type="bugtracker">https://github.com/drivesync-org/drivesync/issues</url>
   <developer id="com.rtosta"><name>Rafael Tosta</name></developer>
   <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-12">
+      <description>
+        <p>Initial experimental release of DriveSync for Linux.</p>
+        <ul>
+          <li>Connect Google accounts and configure local synchronization.</li>
+          <li>Install the production application using the Flatpak bundle.</li>
+        </ul>
+      </description>
+    </release>
+  </releases>
 </component>

@@ -1,16 +1,23 @@
-name: Production Flatpak
+name: Production Flatpak validation
 
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 jobs:
   flatpak:
-    if: github.repository == 'rafatosta/drivesync'
+    if: github.repository == 'drivesync-org/drivesync'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     defaults:
@@ -21,6 +28,10 @@ jobs:
         with:
           path: source
           persist-credentials: false
+
+      - name: Validate release tooling
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+        working-directory: source
 
       - name: Install Flatpak tools and runtimes
         run: |
@@ -59,21 +70,24 @@ jobs:
           grep -Fx 'runtime=org.gnome.Platform/x86_64/50' "$RUNNER_TEMP/flatpak-build/metadata"
 
       - name: Generate installable bundle and checksum
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
           mkdir -p artifacts
-          bundle="DriveSync-experimental-x86_64-${GITHUB_SHA:0:12}.flatpak"
+          version="${RELEASE_VERSION:-experimental-${GITHUB_SHA:0:12}}"
+          bundle="DriveSync-${version}-x86_64.flatpak"
           flatpak build-bundle --arch=x86_64 \
             --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
             "$RUNNER_TEMP/flatpak-repo" "artifacts/$bundle" com.rtosta.DriveSync master
           cd artifacts
           sha256sum "$bundle" > "$bundle.sha256"
-          printf 'Experimental DriveSync build\nCommit: %s\nInstall: flatpak install --user ./%s\nRun: flatpak run com.rtosta.DriveSync\nPersonal Google OAuth credentials are required. No automatic updates are provided.\n' \
+          printf 'DriveSync production build\nCommit: %s\nInstall: flatpak install --user ./%s\nRun: flatpak run com.rtosta.DriveSync\nPersonal Google OAuth credentials are required. No automatic updates are provided.\n' \
             "$GITHUB_SHA" "$bundle" > INSTALL.txt
 
-      - name: Upload experimental installer
+      - name: Upload production installer
         uses: actions/upload-artifact@v4
         with:
-          name: DriveSync-experimental-x86_64-${{ github.sha }}
+          name: DriveSync-${{ inputs.version || github.sha }}-x86_64
           path: artifacts/
           if-no-files-found: error
           retention-days: 30

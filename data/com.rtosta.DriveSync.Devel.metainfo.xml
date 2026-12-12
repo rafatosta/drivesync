@@ -13,8 +13,8 @@
     <p xml:lang="pt_BR">Ele não sincroniza, transfere ou exclui arquivos.</p>
   </description>
   <launchable type="desktop-id">com.rtosta.DriveSync.Devel.desktop</launchable>
-  <url type="homepage">https://github.com/rafatosta/drivesync</url>
-  <url type="bugtracker">https://github.com/rafatosta/drivesync/issues</url>
+  <url type="homepage">https://github.com/drivesync-org/drivesync</url>
+  <url type="bugtracker">https://github.com/drivesync-org/drivesync/issues</url>
   <developer id="com.rtosta"><name>Rafael Tosta</name></developer>
   <content_rating type="oars-1.1"/>
 </component>

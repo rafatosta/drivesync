@@ -44,7 +44,25 @@ Experimental Flatpak builds are intended for **x86_64 Linux** (64-bit Intel and 
 
 Check [GitHub Releases](https://github.com/drivesync-org/drivesync/releases) for published versions. Experimental builds can also be downloaded from successful [Production Flatpak workflow runs](https://github.com/drivesync-org/drivesync/actions/workflows/production-flatpak.yml) when available.
 
-To download a workflow build, sign in to GitHub, select a successful run on `main` and download its `DriveSync-experimental-x86_64-<commit>` artifact. Extract the ZIP containing the Flatpak bundle and checksum. Workflow artifacts expire after 30 days.
+Release publication runs only when a `v*` tag is pushed. Supported tags are
+`vMAJOR.MINOR.PATCH`, `vMAJOR.MINOR.PATCH-alpha.N`,
+`vMAJOR.MINOR.PATCH-beta.N` and `vMAJOR.MINOR.PATCH-rc.N`, without leading
+zeros in numeric components. Before tagging, set the exact version (without
+`v`, including any pre-release suffix) in both Cargo manifests and `Cargo.lock`,
+and add the matching release as the first entry in
+`data/com.rtosta.DriveSync.metainfo.xml`, with its date and release notes.
+The release validator rejects inconsistent versions and missing notes; run it
+locally with `python3 .github/scripts/release_metadata.py v0.1.0 --notes /tmp/release-notes.md`
+using the intended tag.
+
+After validation, the release workflow runs the production Flatpak build,
+formatting checks, Clippy, workspace tests and documentation checks in the SDK.
+It publishes `DriveSync-{version}-x86_64.flatpak` and its `.sha256` file, with
+notes extracted from the matching MetaInfo entry. Alpha, Beta and RC versions
+are GitHub pre-releases; stable versions are regular releases. Validation on
+`main`, pull requests to `main` and manual validation runs never publish a release.
+
+To download a workflow build, sign in to GitHub, select a successful run on `main` and download its `DriveSync-<commit>-x86_64` artifact. Extract the ZIP containing the Flatpak bundle and checksum. Workflow artifacts expire after 30 days.
 
 Install Flatpak using your distribution's package manager or the [Flatpak setup guide](https://flatpak.org/setup/), then add Flathub for the required runtime:
 
