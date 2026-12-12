@@ -163,6 +163,8 @@ fn synchronization_details_require_consent() {
     let profile = std::env::var("XDG_CONFIG_HOME").expect("isolated XDG profile required");
     assert!(profile.starts_with("/tmp/drivesync-ui-test-"));
     adw::init().unwrap();
+    let icons = gtk::IconTheme::for_display(&gtk::gdk::Display::default().unwrap());
+    assert!(icons.has_icon("adw-external-link-symbolic"));
     gtk::Settings::default()
         .unwrap()
         .set_gtk_enable_animations(false);
