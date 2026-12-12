@@ -1,29 +1,91 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2026 Rafael Tosta Santos -->
 <component type="desktop-application">
   <id>com.rtosta.DriveSync</id>
   <name>DriveSync</name>
-  <summary>Google account management for Linux</summary>
-  <summary xml:lang="pt_BR">Gerenciamento de contas do Google para Linux</summary>
+  <summary>Keep your files synchronized with Google Drive</summary>
+  <summary xml:lang="pt_BR">Mantenha seus arquivos sincronizados com o Google Drive</summary>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>LicenseRef-proprietary</project_license>
+  <project_license>GPL-3.0-only</project_license>
   <description>
-    <p>DriveSync is an experimental desktop application for connecting Google accounts and editing their local names.</p>
-    <p xml:lang="pt_BR">O DriveSync é um aplicativo experimental para conectar contas do Google e editar seus nomes locais.</p>
-    <p>It does not synchronize, transfer or delete files.</p>
-    <p xml:lang="pt_BR">Ele não sincroniza, transfere ou exclui arquivos.</p>
+    <p>DriveSync is a free and open-source application that keeps your local files synchronized with Google Drive on Linux.</p>
+    <p xml:lang="pt_BR">O DriveSync é um aplicativo livre e de código aberto que mantém seus arquivos locais sincronizados com o Google Drive no Linux.</p>
+    <p>Manage multiple accounts, choose which folders to synchronize and monitor synchronization status from a single interface.</p>
+    <p xml:lang="pt_BR">Gerencie várias contas, escolha quais pastas sincronizar e acompanhe o estado da sincronização em uma única interface.</p>
+    <p>Features:</p>
+    <p xml:lang="pt_BR">Funcionalidades:</p>
+    <ul>
+      <li>Synchronize multiple Google Drive accounts independently.</li>
+      <li xml:lang="pt_BR">Sincronize várias contas do Google Drive de forma independente.</li>
+      <li>Choose bidirectional, download-only or upload-only synchronization.</li>
+      <li xml:lang="pt_BR">Escolha sincronização bidirecional, somente download ou somente upload.</li>
+      <li>Save disk space with on-demand files, downloaded when opened.</li>
+      <li xml:lang="pt_BR">Economize espaço em disco com arquivos sob demanda, baixados ao serem abertos.</li>
+      <li>Open native Google Workspace documents directly in your browser.</li>
+      <li xml:lang="pt_BR">Abra documentos nativos do Google Workspace diretamente no navegador.</li>
+      <li>Resolve file conflicts by choosing the local or remote version, with original contents preserved in recovery copies.</li>
+      <li xml:lang="pt_BR">Resolva conflitos de arquivos escolhendo a versão local ou remota, com o conteúdo original preservado em cópias de recuperação.</li>
+      <li>Monitor synchronization progress and recent file activity.</li>
+      <li xml:lang="pt_BR">Acompanhe o progresso da sincronização e as atividades recentes dos arquivos.</li>
+      <li>Keep your files synchronized in the background when desktop permissions allow it.</li>
+      <li xml:lang="pt_BR">Mantenha seus arquivos sincronizados em segundo plano quando as permissões do ambiente de trabalho permitirem.</li>
+      <li>Extend desktop integration with optional GNOME Shell and Nautilus extensions.</li>
+      <li xml:lang="pt_BR">Amplie a integração com o ambiente de trabalho usando extensões opcionais para o GNOME Shell e o Nautilus.</li>
+    </ul>
+    <p>DriveSync uses personal Google OAuth credentials and follows GNOME design guidelines. It is an independent project and is not affiliated with Google.</p>
+    <p xml:lang="pt_BR">O DriveSync usa credenciais pessoais do Google OAuth e segue as diretrizes de design do GNOME. É um projeto independente, sem afiliação com o Google.</p>
+    <p>This is an experimental application under active development. Back up important files and start with a dedicated test folder.</p>
+    <p xml:lang="pt_BR">Este é um aplicativo experimental em desenvolvimento ativo. Faça backup dos arquivos importantes e comece com uma pasta dedicada a testes.</p>
   </description>
   <launchable type="desktop-id">com.rtosta.DriveSync.desktop</launchable>
-  <url type="homepage">https://github.com/drivesync-org/drivesync</url>
+  <translation type="gettext">drivesync</translation>
+  <url type="homepage">https://drivesync-org.github.io/</url>
+  <url type="vcs-browser">https://github.com/drivesync-org/drivesync</url>
   <url type="bugtracker">https://github.com/drivesync-org/drivesync/issues</url>
-  <developer id="com.rtosta"><name>Rafael Tosta</name></developer>
+  <url type="contact">https://github.com/drivesync-org/drivesync/issues</url>
+  <url type="donation">https://drivesync-org.github.io/doacoes/</url>
+  <!-- AppStream has no standard privacy-policy URL type. -->
+  <custom>
+    <value key="DriveSync::privacy-policy">https://drivesync-org.github.io/privacidade/</value>
+  </custom>
+  <developer id="com.rtosta">
+    <name translate="no">Rafael Tosta Santos</name>
+  </developer>
+  <!-- No age-sensitive content is provided by the application itself. -->
   <content_rating type="oars-1.1"/>
+  <!--
+    Add screenshots here once real public image URLs are available. Use direct
+    image URLs pinned to a commit or tag when hosted in a Git repository.
+    The first screenshot should show the synchronization dashboard.
+    Keep this template commented until every image has a real URL.
+    <screenshots>
+      <screenshot type="default">
+        <image type="source"/>
+        <caption>Synchronization status across accounts</caption>
+        <caption xml:lang="pt_BR">Estado da sincronização das contas</caption>
+      </screenshot>
+      <screenshot>
+        <image type="source"/>
+        <caption>Folder selection and synchronization preferences</caption>
+        <caption xml:lang="pt_BR">Seleção de pastas e preferências de sincronização</caption>
+      </screenshot>
+    </screenshots>
+  -->
+  <!-- Canonical user-visible changelog, newest release first. -->
   <releases>
-    <release version="0.1.0" date="2026-12-12">
+    <release version="0.1.0-alpha.1" date="2026-12-12" type="development">
       <description>
-        <p>Initial experimental release of DriveSync for Linux.</p>
+        <p>First public alpha release of DriveSync. This experimental version is intended for testing with backed-up files.</p>
+        <p xml:lang="pt_BR">Primeira versão alfa pública do DriveSync. Esta versão experimental é destinada a testes com arquivos que tenham backup.</p>
         <ul>
-          <li>Connect Google accounts and configure local synchronization.</li>
-          <li>Install the production application using the Flatpak bundle.</li>
+          <li>Connect multiple Google accounts using personal OAuth credentials and select local and remote synchronization folders.</li>
+          <li xml:lang="pt_BR">Conecte várias contas do Google com credenciais pessoais do OAuth e selecione as pastas locais e remotas de sincronização.</li>
+          <li>Choose synchronization direction, use on-demand files and open native Google Workspace documents in the browser.</li>
+          <li xml:lang="pt_BR">Escolha a direção da sincronização, use arquivos sob demanda e abra documentos nativos do Google Workspace no navegador.</li>
+          <li>Review file conflicts, monitor transfer progress and recent activity, and synchronize in the background with desktop permission.</li>
+          <li xml:lang="pt_BR">Revise conflitos de arquivos, acompanhe o progresso das transferências e as atividades recentes e sincronize em segundo plano com permissão do ambiente de trabalho.</li>
+          <li>Share synchronization status with optional GNOME Shell and Nautilus extensions.</li>
+          <li xml:lang="pt_BR">Compartilhe o estado da sincronização com extensões opcionais para o GNOME Shell e o Nautilus.</li>
         </ul>
       </description>
     </release>
