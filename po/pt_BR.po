@@ -36,14 +36,11 @@ msgstr "{used} de {total} utilizados"
 msgid "{used} used"
 msgstr "{used} utilizados"
 
-msgid "Everything is in order"
-msgstr "Tudo em ordem"
-
 msgid "Synchronization is working normally."
 msgstr "A sincronização está funcionando normalmente."
 
-msgid "Synchronization issues"
-msgstr "Pendências de sincronização"
+msgid "Synchronization pending"
+msgstr "Sincronização pendente"
 
 msgid "There are issues that need to be resolved."
 msgstr "Existem pendências que precisam ser resolvidas."

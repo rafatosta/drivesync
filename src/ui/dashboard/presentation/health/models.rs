@@ -7,7 +7,7 @@ impl SyncHealth {
     ) -> (&'static str, &'static str, &'static str, &'static str, bool) {
         match self {
             Self::Healthy => (
-                "Everything is in order",
+                "Synchronized",
                 "Synchronization is working normally.",
                 "object-select-symbolic",
                 "success",
@@ -21,7 +21,7 @@ impl SyncHealth {
                 false,
             ),
             Self::Pending => (
-                "Synchronization issues",
+                "Synchronization pending",
                 "There are issues that need to be resolved.",
                 "dialog-warning-symbolic",
                 "warning",
