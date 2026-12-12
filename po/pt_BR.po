@@ -2742,3 +2742,51 @@ msgstr "A API do Google Drive está desativada. A página de ativação foi aber
 
 msgid "Could not open the activation page. Open this link in your browser, enable Google Drive API, then choose the remote folder again:"
 msgstr "Não foi possível abrir a página de ativação. Abra este link no navegador, ative a API do Google Drive e escolha a pasta remota novamente:"
+
+msgid "How would you like to resolve this conflict?"
+msgstr "Como deseja resolver este conflito?"
+
+msgid "Synchronizing both versions as separate files is not available yet. Recovery copies are preserved with either choice below."
+msgstr "A sincronização das duas versões como arquivos separados ainda não está disponível. As duas opções abaixo preservam cópias de recuperação."
+
+msgid "Keep the version on this computer"
+msgstr "Manter a versão deste computador"
+
+msgid "Replace the Google Drive version after preserving recovery copies."
+msgstr "Substitui a versão do Google Drive após preservar cópias de recuperação."
+
+msgid "Keep the Google Drive version"
+msgstr "Manter a versão do Google Drive"
+
+msgid "Replace the version on this computer after preserving recovery copies."
+msgstr "Substitui a versão deste computador após preservar cópias de recuperação."
+
+msgid "Expected result"
+msgstr "Resultado esperado"
+
+msgid "Select a version to see the expected result."
+msgstr "Selecione uma versão para ver o resultado esperado."
+
+msgid "Review both copies and choose which version to synchronize. Original contents are preserved in recovery copies before replacement."
+msgstr "Compare as duas cópias e escolha qual versão sincronizar. O conteúdo original é preservado em cópias de recuperação antes da substituição."
+
+msgid "The version on this computer will be synchronized to Google Drive. Original contents will be preserved in recovery copies before replacement."
+msgstr "A versão deste computador será sincronizada com o Google Drive. O conteúdo original será preservado em cópias de recuperação antes da substituição."
+
+msgid "The Google Drive version will be synchronized to this computer. Original contents will be preserved in recovery copies before replacement."
+msgstr "A versão do Google Drive será sincronizada com este computador. O conteúdo original será preservado em cópias de recuperação antes da substituição."
+
+msgid "Replace the other version?"
+msgstr "Substituir a outra versão?"
+
+msgid "The selected version will replace the other copy during synchronization. Original contents will be preserved in recovery copies."
+msgstr "A versão selecionada substituirá a outra cópia durante a sincronização. O conteúdo original será preservado em cópias de recuperação."
+
+msgid "Replace"
+msgstr "Substituir"
+
+msgid "Last modified"
+msgstr "Última modificação"
+
+msgid "Size"
+msgstr "Tamanho"

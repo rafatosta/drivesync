@@ -1,7 +1,7 @@
 use super::*;
-fn named(widget: &gtk::Widget, name: &str) -> Option<gtk::Button> {
+fn named(widget: &gtk::Widget, name: &str) -> Option<gtk::Widget> {
     if widget.widget_name() == name {
-        return widget.clone().downcast().ok();
+        return Some(widget.clone());
     }
     let mut child = widget.first_child();
     while let Some(current) = child {
@@ -88,14 +88,26 @@ fn real_conflict_button_submits_reviewed_choice_and_preserves_both_versions() {
         let mut clicked = false;
         for _ in 0..200 {
             if let Some(review) = named(dialog.upcast_ref(), "conflict-review") {
-                review.emit_clicked();
+                review.downcast::<gtk::Button>().unwrap().emit_clicked();
                 let resolver = gtk::Window::list_toplevels()
                     .into_iter()
                     .find(|window| named(window, "conflict-keep-local").is_some())
                     .unwrap();
                 let button = named(&resolver, "conflict-keep-local").unwrap();
-                button.emit_clicked();
-                named(&resolver, "conflict-confirm").unwrap().emit_clicked();
+                button
+                    .downcast::<gtk::CheckButton>()
+                    .unwrap()
+                    .set_active(true);
+                named(&resolver, "conflict-confirm")
+                    .unwrap()
+                    .downcast::<gtk::Button>()
+                    .unwrap()
+                    .emit_clicked();
+                gtk::Window::list_toplevels()
+                    .into_iter()
+                    .find_map(|window| window.downcast::<adw::MessageDialog>().ok())
+                    .unwrap()
+                    .response("replace");
                 clicked = true;
                 break;
             }

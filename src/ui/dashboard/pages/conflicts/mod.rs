@@ -1,4 +1,5 @@
 //! Real conflict review. Buttons submit revision-bound Engine choices, never simulated outcomes.
+mod components;
 mod resolver;
 use adw::{gtk, prelude::*};
 use drivesync_engine::{
@@ -187,6 +188,10 @@ pub(in crate::ui::dashboard) fn populate(
                 review.set_widget_name("conflict-review");
                 row.append(&review);
                 let engine = engine.clone();
+                let account_label = account
+                    .email
+                    .clone()
+                    .unwrap_or_else(|| account.provider_user_id.clone());
                 let account = account.id.clone();
                 let message = message.downgrade();
                 let open = open.downgrade();
@@ -206,6 +211,7 @@ pub(in crate::ui::dashboard) fn populate(
                         id: conflict.id.0.clone(),
                         revision: conflict.revision,
                         name: path.clone(),
+                        account: account_label.clone(),
                         differences: reason.clone(),
                         local: version_text(&conflict.local),
                         remote: version_text(&conflict.remote),
@@ -273,12 +279,12 @@ pub(in crate::ui::dashboard) fn populate(
 }
 
 fn version_text(version: &ConflictVersion) -> String {
-    let mut facts = Vec::new();
+    let mut facts = vec![match version.size {
+        Some(size) => format!("{}: {}", gettext("Size"), gtk::glib::format_size(size)),
+        None => gettext("Size unavailable"),
+    }];
     if let Some(number) = version.provider_version {
         facts.push(gettext("Version {version}").replace("{version}", &number.to_string()));
-    }
-    if let Some(size) = version.size {
-        facts.push(gtk::glib::format_size(size).into());
     }
     if let Some(value) = &version.checksum {
         facts.push(format!("{} {}", value.algorithm, value.value));
@@ -288,8 +294,11 @@ fn version_text(version: &ConflictVersion) -> String {
             .and_then(|date| date.to_local())
             .and_then(|date| date.format("%x %X"))
         {
-            facts.push(date.into());
+            facts.push(format!("{}: {}", gettext("Last modified"), date));
         }
+    }
+    if version.modified_at.is_none() {
+        facts.push(gettext("Modification time unavailable"));
     }
     facts.join("\n")
 }
